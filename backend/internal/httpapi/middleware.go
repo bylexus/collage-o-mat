@@ -7,6 +7,8 @@ import (
 	"runtime/debug"
 	"strings"
 	"time"
+
+	"collageomat/internal/apperr"
 )
 
 // statusRecorder captures the status code written by a handler.
@@ -48,7 +50,7 @@ func Recover(next http.Handler) http.Handler {
 					panic(v)
 				}
 				slog.Error("panic in handler", "panic", v, "stack", string(debug.Stack()))
-				WriteError(w, http.StatusInternalServerError, "internal server error")
+				WriteError(w, http.StatusInternalServerError, apperr.KeyInternal, "internal server error")
 			}
 		}()
 		next.ServeHTTP(w, r)
@@ -77,7 +79,7 @@ func Recover(next http.Handler) http.Handler {
 func RequireJSON(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/") && needsJSONContentType(r) && !allowedContentType(r) {
-			WriteError(w, http.StatusUnsupportedMediaType, "Content-Type must be application/json")
+			WriteError(w, http.StatusUnsupportedMediaType, apperr.KeyUnsupportedMediaType, "Content-Type must be application/json")
 			return
 		}
 		next.ServeHTTP(w, r)

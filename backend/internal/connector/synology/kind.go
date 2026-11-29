@@ -75,7 +75,7 @@ func (k *Kind) BuildConfig(input, stored json.RawMessage) (json.RawMessage, erro
 		return nil, err
 	}
 	if cfg.Account == "" {
-		return nil, apperr.Validation("account is required")
+		return nil, apperr.Validation("synology.accountRequired", nil, "account is required")
 	}
 	if cfg.Password == "" && stored != nil {
 		old, err := ParseConfig(stored)
@@ -85,7 +85,7 @@ func (k *Kind) BuildConfig(input, stored json.RawMessage) (json.RawMessage, erro
 		cfg.Password = old.Password
 	}
 	if cfg.Password == "" {
-		return nil, apperr.Validation("password is required")
+		return nil, apperr.Validation("synology.passwordRequired", nil, "password is required")
 	}
 	out, err := json.Marshal(cfg)
 	if err != nil {
@@ -126,7 +126,7 @@ func (k *Kind) Test(ctx context.Context, stored json.RawMessage) (connector.Test
 	client := newClient(cfg, k.httpClient(cfg), &session{}, &passphraseCache{})
 	defer client.Logout(context.WithoutCancel(ctx))
 	if err := client.probeAlbums(ctx); err != nil {
-		return connector.TestResult{OK: false, Error: err.Error()}, nil
+		return connector.FailedTest(upstream(err)), nil
 	}
 	return connector.TestResult{OK: true}, nil
 }
@@ -166,13 +166,13 @@ func ParseConfig(stored json.RawMessage) (Config, error) {
 func decodeInput(input json.RawMessage) (Config, error) {
 	trimmed := bytes.TrimSpace(input)
 	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
-		return Config{}, apperr.Validation("config is required")
+		return Config{}, apperr.Validation(apperr.KeyInvalidRequest, nil, "config is required")
 	}
 	dec := json.NewDecoder(bytes.NewReader(trimmed))
 	dec.DisallowUnknownFields()
 	var in Config
 	if err := dec.Decode(&in); err != nil {
-		return Config{}, apperr.Validation(
+		return Config{}, apperr.Validation(apperr.KeyInvalidRequest, nil,
 			"invalid Synology config: expected {\"url\": \"...\", \"account\": \"...\", \"password\": \"...\", \"skipTlsVerify\": false}")
 	}
 	return in, nil
@@ -184,14 +184,14 @@ func decodeInput(input json.RawMessage) (Config, error) {
 func normalizeURL(s string) (string, error) {
 	s = strings.TrimSpace(s)
 	if s == "" {
-		return "", apperr.Validation("URL is required")
+		return "", apperr.Validation("synology.urlRequired", nil, "URL is required")
 	}
 	u, err := url.Parse(s)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return "", apperr.Validation("URL must be an http or https URL, e.g. https://nas.example.com:5001")
+		return "", apperr.Validation("synology.urlInvalid", nil, "URL must be an http or https URL, e.g. https://nas.example.com:5001")
 	}
 	if u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
-		return "", apperr.Validation("URL must not contain a user name, query or fragment")
+		return "", apperr.Validation("synology.urlExtraParts", nil, "URL must not contain a user name, query or fragment")
 	}
 	return u.Scheme + "://" + u.Host, nil
 }

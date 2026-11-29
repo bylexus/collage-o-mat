@@ -1,5 +1,6 @@
 /** DTOs of the Google Photos pick routes `/api/connectors/{id}/googlephotos/picks...`. */
 
+import { ErrorParams } from './api-error';
 import { SourceAsset } from './source';
 
 /** Answer of `POST .../googlephotos/picks`: a new pick (one Google picker session). */
@@ -26,8 +27,12 @@ export interface GooglePhotosPick {
   status: GooglePhotosPickStatus;
   /** Time until the next poll in ms (from Google, clamped by the backend to 1–10 s). */
   pollIntervalMs: number;
-  /** User-safe reason of status `error`. */
+  /** User-safe reason (English) of status `error`. */
   error?: string;
+  /** Error key of `error` (same keys as API error bodies, see `ApiErrorBody`). */
+  errorKey?: string;
+  /** Params of `errorKey`; missing when empty. */
+  params?: ErrorParams;
   /** Picked photos; empty unless the status is `done`. */
   items: GooglePhotosItem[];
   /** Number of picked videos (and other non-photo items) that were dropped. */

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+
+	"collageomat/internal/apperr"
 )
 
 // Kind implements the type-specific behaviour of one connector type (for
@@ -41,8 +43,22 @@ type TestResult struct {
 	OK bool `json:"ok"`
 	// ServerVersion is the version of the remote server, if known.
 	ServerVersion string `json:"serverVersion,omitempty"`
-	// Error is a message for the user when OK is false.
+	// Error is a message for the user (English) when OK is false.
 	Error string `json:"error,omitempty"`
+	// ErrorKey is the error key of Error (the same keys as the API error
+	// bodies, see apperr), empty when OK is true.
+	ErrorKey string `json:"errorKey,omitempty"`
+	// Params are the params of ErrorKey (omitted when empty).
+	Params apperr.Params `json:"params,omitempty"`
+}
+
+// FailedTest returns a failed TestResult for err (an error of the client of
+// an external service). Message, key and params are the same as in the
+// error body of apperr.UpstreamFrom(err): the key of the outermost keyed
+// error in err's chain, else apperr.KeyUpstream with the param "detail".
+func FailedTest(err error) TestResult {
+	d, _ := apperr.DetailOf(apperr.UpstreamFrom(err))
+	return TestResult{OK: false, Error: d.Message, ErrorKey: d.Key, Params: d.Params}
 }
 
 // Registry maps connector type names to their Kind.

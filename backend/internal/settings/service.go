@@ -32,7 +32,7 @@ func Defaults() Settings {
 // validate checks the rules of all settings.
 func (s Settings) validate() error {
 	if s.MaxUserStorageBytes < 0 {
-		return apperr.Validation("maxUserStorageBytes must be 0 (unlimited) or more")
+		return apperr.Validation("settings.maxUserStorageNegative", nil, "maxUserStorageBytes must be 0 (unlimited) or more")
 	}
 	return nil
 }

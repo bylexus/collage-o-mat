@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"collageomat/internal/apperr"
 	"collageomat/internal/auth"
 	"collageomat/internal/httpapi"
 )
@@ -56,8 +57,13 @@ type pickResponse struct {
 	// Status is "signin", "picking", "done" or "error".
 	Status         string `json:"status"`
 	PollIntervalMs int64  `json:"pollIntervalMs"`
-	// Error is the user-safe reason of status "error".
+	// Error is the user-safe reason (English) of status "error".
 	Error string `json:"error,omitempty"`
+	// ErrorKey is the error key of Error (the same keys as the API error
+	// bodies, see apperr).
+	ErrorKey string `json:"errorKey,omitempty"`
+	// Params are the params of ErrorKey (omitted when empty).
+	Params apperr.Params `json:"params,omitempty"`
 	// Items is empty unless the status is "done".
 	Items         []itemResponse `json:"items"`
 	SkippedVideos int            `json:"skippedVideos"`
@@ -67,7 +73,9 @@ func toPickResponse(p PickStatus) pickResponse {
 	resp := pickResponse{
 		Status:         p.Status,
 		PollIntervalMs: p.PollInterval.Milliseconds(),
-		Error:          p.Error,
+		Error:          p.Error.Message,
+		ErrorKey:       p.Error.Key,
+		Params:         p.Error.Params,
 		Items:          make([]itemResponse, len(p.Items)),
 		SkippedVideos:  p.SkippedVideos,
 	}

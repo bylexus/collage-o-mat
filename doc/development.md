@@ -92,13 +92,35 @@ in the OAuth client. Enter client ID and secret only in the connector form; neve
 the repo. Tokens, sign-ins and picks are in server memory only: a backend restart (e.g. `make backend-run`
 again) needs a new sign-in and a new pick. See [architecture.md](architecture.md#google-photos-connector).
 
+## Translations
+
+UI languages: English (source locale `en`) and German (`de`). Concept: [architecture.md](architecture.md#ui-language-runtime-i18n).
+
+1. Mark every new UI text with `i18n="@@<feature>.<key>"` or `$localize` (English).
+2. Extract the source messages (writes `src/locale/messages.json`):
+
+   ```sh
+   cd frontend && npx ng extract-i18n --format json --output-path src/locale
+   ```
+
+3. Add the new IDs with their German text to `src/locale/messages.de.json` (same JSON format,
+   `"locale": "de"`). Swiss spelling (`ss`, never `ß`), "du" form, keep all placeholders (`{$...}`, ICU
+   parts) and leading/trailing spaces exactly. Remove IDs that no longer exist. No check script exists: a
+   missing ID shows the English text (console warning only).
+4. A new backend error key (see [architecture.md](architecture.md#error-responses)) needs a text in
+   `frontend/src/app/shared/error-texts.ts` (`@@error.<errorKey>`) and its German translation (steps 2–3).
+   Without it, the UI shows the English `msg`.
+
+Test German: set the browser language to German (browser settings, or DevTools → Sensors → Locale) and
+reload, or sign in and set Profile → Language → "Deutsch" (the user setting wins over the browser).
+
 ## Conventions
 
 See [architecture.md](architecture.md) for the backend layering and frontend structure. Also:
 
 - Go: stdlib style, doc comments on exported identifiers, `gofmt`/`go vet` clean.
 - Angular: standalone components, signals, `inject()`, `@if`/`@for`, Angular Material.
-- i18n: every UI text has an `i18n="@@<feature>.<key>"` attribute or uses `$localize`.
+- i18n: every UI text has an `i18n="@@<feature>.<key>"` attribute or uses `$localize` (English source text; German in `messages.de.json`, see [Translations](#translations)).
 - Keep dependencies small. New libraries need the developer's approval.
 - Use common clean code conventions (DRY, separation of concern), but don't over-use it: we need a clean architecture, which is maintainable, but small deviations for simpler readability is ok.
 

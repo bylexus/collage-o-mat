@@ -88,7 +88,7 @@ func (k *Kind) BuildConfig(input, stored json.RawMessage) (json.RawMessage, erro
 		ClientSecret: strings.TrimSpace(in.ClientSecret),
 	}
 	if cfg.ClientID == "" {
-		return nil, apperr.Validation("client ID is required")
+		return nil, apperr.Validation("googlePhotos.clientIdRequired", nil, "client ID is required")
 	}
 	if cfg.RedirectURI, err = validateRedirectURI(in.RedirectURI); err != nil {
 		return nil, err
@@ -101,7 +101,7 @@ func (k *Kind) BuildConfig(input, stored json.RawMessage) (json.RawMessage, erro
 		cfg.ClientSecret = old.ClientSecret
 	}
 	if cfg.ClientSecret == "" {
-		return nil, apperr.Validation("client secret is required")
+		return nil, apperr.Validation("googlePhotos.clientSecretRequired", nil, "client secret is required")
 	}
 	out, err := json.Marshal(cfg)
 	if err != nil {
@@ -150,23 +150,27 @@ func (k *Kind) Test(ctx context.Context, stored json.RawMessage) (connector.Test
 	}
 	var re *oauth2.RetrieveError
 	if !errors.As(err, &re) {
-		return connector.TestResult{OK: false, Error: unreachableMessage(err)}, nil
+		return connector.FailedTest(unreachableError(err)), nil
 	}
 	switch re.ErrorCode {
 	case "invalid_grant":
 		return connector.TestResult{OK: true}, nil
 	case "invalid_client", "unauthorized_client":
-		return connector.TestResult{OK: false, Error: "Client ID or client secret is wrong"}, nil
+		return connector.FailedTest(apperr.Upstream("googlePhotos.testClientInvalid", nil,
+			"Client ID or client secret is wrong")), nil
 	case "redirect_uri_mismatch":
-		return connector.TestResult{OK: false, Error: "Redirect URI is not registered in Google Cloud"}, nil
+		return connector.FailedTest(apperr.Upstream("googlePhotos.testRedirectUriNotRegistered", nil,
+			"Redirect URI is not registered in Google Cloud")), nil
 	case "":
 		status := 0
 		if re.Response != nil {
 			status = re.Response.StatusCode
 		}
-		return connector.TestResult{OK: false, Error: fmt.Sprintf("Google answered with HTTP status %d", status)}, nil
+		return connector.FailedTest(apperr.Upstream("googlePhotos.testHttpStatus", apperr.Params{"status": status},
+			"Google answered with HTTP status %d", status)), nil
 	default:
-		return connector.TestResult{OK: false, Error: "Google answered: " + re.ErrorCode}, nil
+		return connector.FailedTest(apperr.Upstream("googlePhotos.testAnswer", apperr.Params{"detail": re.ErrorCode},
+			"Google answered: %s", re.ErrorCode)), nil
 	}
 }
 
@@ -182,6 +186,22 @@ func unreachableMessage(err error) string {
 		return "Google cannot be reached: " + ue.Err.Error()
 	}
 	return "Google cannot be reached"
+}
+
+// unreachableError returns the upstream error with the message of
+// unreachableMessage: key "googlePhotos.oauthTimeout",
+// "googlePhotos.oauthUnreachable" (param "detail") or
+// "googlePhotos.oauthUnreachableUnknown".
+func unreachableError(err error) error {
+	msg := unreachableMessage(err)
+	if errors.Is(err, context.DeadlineExceeded) {
+		return apperr.Upstream("googlePhotos.oauthTimeout", nil, "%s", msg)
+	}
+	var ue *url.Error
+	if errors.As(err, &ue) && ue.Err != nil {
+		return apperr.Upstream("googlePhotos.oauthUnreachable", apperr.Params{"detail": ue.Err.Error()}, "%s", msg)
+	}
+	return apperr.Upstream("googlePhotos.oauthUnreachableUnknown", nil, "%s", msg)
 }
 
 // OAuthConfig returns the OAuth 2.0 config (Google endpoints, Picker scope)
@@ -214,13 +234,13 @@ func ParseConfig(stored json.RawMessage) (Config, error) {
 func decodeInput(input json.RawMessage) (Config, error) {
 	trimmed := bytes.TrimSpace(input)
 	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
-		return Config{}, apperr.Validation("config is required")
+		return Config{}, apperr.Validation(apperr.KeyInvalidRequest, nil, "config is required")
 	}
 	dec := json.NewDecoder(bytes.NewReader(trimmed))
 	dec.DisallowUnknownFields()
 	var in Config
 	if err := dec.Decode(&in); err != nil {
-		return Config{}, apperr.Validation(
+		return Config{}, apperr.Validation(apperr.KeyInvalidRequest, nil,
 			"invalid Google Photos config: expected {\"clientId\": \"...\", \"clientSecret\": \"...\", \"redirectUri\": \"...\"}")
 	}
 	return in, nil
@@ -233,26 +253,33 @@ func decodeInput(input json.RawMessage) (Config, error) {
 func validateRedirectURI(s string) (string, error) {
 	s = strings.TrimSpace(s)
 	if s == "" {
-		return "", apperr.Validation("redirect URI is required")
+		return "", apperr.Validation("googlePhotos.redirectUriRequired", nil, "redirect URI is required")
 	}
 	u, err := url.Parse(s)
 	if err != nil || !u.IsAbs() || u.Host == "" || u.Opaque != "" {
-		return "", apperr.Validation("redirect URI must be an absolute URL")
+		return "", apperr.Validation("googlePhotos.redirectUriNotAbsolute", nil, "redirect URI must be an absolute URL")
 	}
 	if u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.Contains(s, "#") {
-		return "", apperr.Validation("redirect URI must not contain a user name, query or fragment")
+		return "", apperr.Validation("googlePhotos.redirectUriExtraParts", nil, "redirect URI must not contain a user name, query or fragment")
 	}
 	if u.Path != CallbackPath || (u.RawPath != "" && u.RawPath != CallbackPath) {
-		return "", apperr.Validation("redirect URI must have the path " + CallbackPath)
+		return "", apperr.Validation("googlePhotos.redirectUriPath", apperr.Params{"path": CallbackPath},
+			"redirect URI must have the path %s", CallbackPath)
 	}
 	switch u.Scheme {
 	case "https":
 	case "http":
 		if host := u.Hostname(); host != "localhost" && host != "127.0.0.1" {
-			return "", apperr.Validation("redirect URI must use https (http only for localhost)")
+			return "", errRedirectURIScheme()
 		}
 	default:
-		return "", apperr.Validation("redirect URI must use https (http only for localhost)")
+		return "", errRedirectURIScheme()
 	}
 	return s, nil
+}
+
+// errRedirectURIScheme is the validation error for a redirect URI with a
+// scheme other than https (or http for localhost).
+func errRedirectURIScheme() error {
+	return apperr.Validation("googlePhotos.redirectUriScheme", nil, "redirect URI must use https (http only for localhost)")
 }

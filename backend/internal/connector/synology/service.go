@@ -269,7 +269,7 @@ func (s *Service) Thumbnail(ctx context.Context, userID, connectorID uint, asset
 		return nil, "", err
 	}
 	if !validCacheKey(cacheKey) {
-		return nil, "", apperr.Validation("invalid thumbnail key")
+		return nil, "", apperr.Validation(apperr.KeyInvalidRequest, nil, "invalid thumbnail key")
 	}
 	client, err := s.client(ctx, userID, connectorID)
 	if err != nil {
@@ -285,7 +285,8 @@ func (s *Service) Thumbnail(ctx context.Context, userID, connectorID uint, asset
 	}
 	if mediaType, _, _ := mime.ParseMediaType(contentType); !strings.HasPrefix(mediaType, "image/") {
 		body.Close()
-		return nil, "", apperr.Upstream("the NAS returned no image for item %d (Content-Type %q)", ref.ItemID, contentType)
+		return nil, "", apperr.Upstream("synology.noImage", apperr.Params{"itemId": ref.ItemID, "contentType": contentType},
+			"the NAS returned no image for item %d (Content-Type %q)", ref.ItemID, contentType)
 	}
 	return body, contentType, nil
 }
@@ -308,7 +309,7 @@ func (s *Service) client(ctx context.Context, userID, connectorID uint) (*Client
 		return nil, err
 	}
 	if c.Type != Type {
-		return nil, apperr.Validation("connector %d is not a Synology connector", connectorID)
+		return nil, apperr.Validation(apperr.KeyInvalidRequest, nil, "connector %d is not a Synology connector", connectorID)
 	}
 	return s.kind.Client(connectorID, config)
 }
@@ -435,7 +436,7 @@ func (r assetRef) passphrase(ctx context.Context, client *Client) (string, error
 // positive decimals in canonical form (no sign, no leading zeros), so that
 // the same photo always has the same source asset id.
 func parseAssetRef(assetID string) (assetRef, error) {
-	invalid := apperr.Validation("invalid Synology asset id %q", assetID)
+	invalid := apperr.Validation(apperr.KeyInvalidRequest, nil, "invalid Synology asset id %q", assetID)
 	if itemPart, ok := strings.CutPrefix(assetID, sharedSpaceAssetPrefix); ok {
 		id, ok := parseCanonicalID(itemPart)
 		if !ok {
@@ -538,16 +539,17 @@ func listAll[T any](ctx context.Context, fetch func(ctx context.Context, offset,
 			return all, nil
 		}
 	}
-	return nil, fmt.Errorf("the NAS returned more than %d entries", maxListPages*listPageSize)
+	return nil, apperr.WithKey("synology.tooManyEntries", apperr.Params{"max": maxListPages * listPageSize},
+		fmt.Errorf("the NAS returned more than %d entries", maxListPages*listPageSize))
 }
 
 // checkPage checks a 1-based page number.
 func checkPage(page int) error {
 	if page < 1 {
-		return apperr.Validation("page must be a positive number")
+		return apperr.Validation(apperr.KeyInvalidRequest, nil, "page must be a positive number")
 	}
 	if page > maxItemPage {
-		return apperr.Validation("page is too large")
+		return apperr.Validation(apperr.KeyInvalidRequest, nil, "page is too large")
 	}
 	return nil
 }
@@ -597,7 +599,19 @@ func MimeType(filename string) string {
 
 // upstream marks an error of the Synology client as an upstream error. The
 // client's messages are safe to show (they never contain the password or
-// the session id).
+// the session id). The key comes from an *APIError or *StatusError in
+// err's chain, else from the client error (apperr.WithKey), else
+// apperr.KeyUpstream.
 func upstream(err error) error {
-	return apperr.Upstream("%w", err)
+	var ae *APIError
+	if errors.As(err, &ae) {
+		key, params := ae.errorKey()
+		return apperr.Upstream(key, params, "%w", err)
+	}
+	var se *StatusError
+	if errors.As(err, &se) {
+		key, params := se.errorKey()
+		return apperr.Upstream(key, params, "%w", err)
+	}
+	return apperr.UpstreamFrom(err)
 }

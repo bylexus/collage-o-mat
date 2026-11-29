@@ -15,6 +15,8 @@ import (
 	"net/http"
 	"net/url"
 	"time"
+
+	"collageomat/internal/apperr"
 )
 
 const (
@@ -79,6 +81,28 @@ func (e *APIError) Error() string {
 		return fmt.Sprintf("Google Photos: %s failed with HTTP %d (%s)", e.Op, e.StatusCode, e.Status)
 	default:
 		return fmt.Sprintf("Google Photos: %s failed with HTTP %d", e.Op, e.StatusCode)
+	}
+}
+
+// errorKey returns the error key and params of the error (same cases as
+// Error): "googlePhotos.signinRejected", "googlePhotos.noGooglePhotos",
+// "googlePhotos.rateLimited", "googlePhotos.forbidden" (no params),
+// "googlePhotos.requestFailedStatus" (params "op", "status",
+// "googleStatus") or "googlePhotos.requestFailed" ("op", "status").
+func (e *APIError) errorKey() (string, apperr.Params) {
+	switch {
+	case e.StatusCode == http.StatusUnauthorized:
+		return "googlePhotos.signinRejected", nil
+	case e.Op == opCreateSession && e.Status == "FAILED_PRECONDITION":
+		return "googlePhotos.noGooglePhotos", nil
+	case e.Status == "RESOURCE_EXHAUSTED":
+		return "googlePhotos.rateLimited", nil
+	case e.StatusCode == http.StatusForbidden:
+		return "googlePhotos.forbidden", nil
+	case e.Status != "":
+		return "googlePhotos.requestFailedStatus", apperr.Params{"op": e.Op, "status": e.StatusCode, "googleStatus": e.Status}
+	default:
+		return "googlePhotos.requestFailed", apperr.Params{"op": e.Op, "status": e.StatusCode}
 	}
 }
 
@@ -212,7 +236,8 @@ func (c *Client) doJSON(ctx context.Context, token, op, method, rawURL string, b
 	}
 	defer resp.Body.Close()
 	if mediaType, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type")); mediaType != "application/json" {
-		return fmt.Errorf("Google Photos: unexpected answer to %s (not JSON)", op)
+		return apperr.WithKey("googlePhotos.notJson", apperr.Params{"op": op},
+			fmt.Errorf("Google Photos: unexpected answer to %s (not JSON)", op))
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxJSONResponse)).Decode(out); err != nil {
 		return fmt.Errorf("Google Photos: cannot read the answer to %s: %w", op, err)
@@ -251,22 +276,32 @@ func (c *Client) do(ctx context.Context, token, op, method, rawURL string, body 
 }
 
 // transportError returns a user-safe error for a request that got no HTTP
-// answer. The URL of the *url.Error is dropped.
+// answer. The URL of the *url.Error is dropped. Error keys (see
+// apperr.WithKey): "googlePhotos.timeout", "googlePhotos.cancelled",
+// "googlePhotos.unreachable" (param "detail"),
+// "googlePhotos.unreachableUnknown"; all have the param "op".
 func transportError(op string, err error) error {
+	timeout := func() error {
+		return apperr.WithKey("googlePhotos.timeout", apperr.Params{"op": op},
+			fmt.Errorf("Google Photos cannot be reached (%s): timeout", op))
+	}
 	if errors.Is(err, context.DeadlineExceeded) {
-		return fmt.Errorf("Google Photos cannot be reached (%s): timeout", op)
+		return timeout()
 	}
 	if errors.Is(err, context.Canceled) {
-		return fmt.Errorf("Google Photos: %s was cancelled", op)
+		return apperr.WithKey("googlePhotos.cancelled", apperr.Params{"op": op},
+			fmt.Errorf("Google Photos: %s was cancelled", op))
 	}
 	var ue *url.Error
 	if errors.As(err, &ue) && ue.Err != nil {
 		if ue.Timeout() {
-			return fmt.Errorf("Google Photos cannot be reached (%s): timeout", op)
+			return timeout()
 		}
-		return fmt.Errorf("Google Photos cannot be reached (%s): %v", op, ue.Err)
+		return apperr.WithKey("googlePhotos.unreachable", apperr.Params{"op": op, "detail": ue.Err.Error()},
+			fmt.Errorf("Google Photos cannot be reached (%s): %v", op, ue.Err))
 	}
-	return fmt.Errorf("Google Photos cannot be reached (%s)", op)
+	return apperr.WithKey("googlePhotos.unreachableUnknown", apperr.Params{"op": op},
+		fmt.Errorf("Google Photos cannot be reached (%s)", op))
 }
 
 // isHTTPS reports whether s is an absolute https URL with a host.

@@ -2,18 +2,24 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { computed, inject, Injectable, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { AuthApi } from './api/auth.api';
+import { INITIAL_USER } from './initial-user';
 import { User } from './models/user';
 
 @Injectable({ providedIn: 'root' })
 export class AuthService {
   private readonly api = inject(AuthApi);
-  private readonly user = signal<User | null>(null);
-  private loaded: Promise<void> | null = null;
+  private readonly initialUser = inject(INITIAL_USER);
+  private readonly user = signal<User | null>(this.initialUser ?? null);
+  /** Already settled if `main.ts` provided the initial user, so `/me` is not called again. */
+  private loaded: Promise<void> | null = this.initialUser === undefined ? null : Promise.resolve();
 
   readonly currentUser = this.user.asReadonly();
   readonly isLoggedIn = computed(() => this.user() !== null);
 
-  /** Resolves when the initial `/api/auth/me` check has finished (runs it once). */
+  /**
+   * Resolves when the initial user is known. Uses `INITIAL_USER` from the bootstrap; only without
+   * it, the `/api/auth/me` check runs (once).
+   */
   ensureLoaded(): Promise<void> {
     this.loaded ??= this.loadMe();
     return this.loaded;
@@ -31,7 +37,10 @@ export class AuthService {
     }
   }
 
-  /** Throws the `HttpErrorResponse` on failure (401 = wrong credentials). */
+  /**
+   * Throws the `HttpErrorResponse` on failure (401 = wrong credentials). The caller reloads the
+   * page after success, so that the UI language of the user is applied.
+   */
   async login(username: string, password: string): Promise<User> {
     const user = await firstValueFrom(this.api.login(username, password));
     this.user.set(user);
@@ -39,7 +48,10 @@ export class AuthService {
     return user;
   }
 
-  /** Ends the session on the server. The local user is cleared also if the request fails. */
+  /**
+   * Ends the session on the server. The local user is cleared also if the request fails. The
+   * caller reloads the page to `/login` after it (browser language again).
+   */
   async logout(): Promise<void> {
     try {
       await firstValueFrom(this.api.logout());

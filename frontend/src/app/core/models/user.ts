@@ -1,3 +1,5 @@
+import { Language } from '../i18n/languages';
+
 /** Logged-in user as returned by `/api/auth/login`, `/api/auth/me` and the avatar endpoints. */
 export interface User {
   id: number;
@@ -7,6 +9,8 @@ export interface User {
   createdAt: string;
   /** Version of the avatar (unix ms of its last change), `null` if the user has no avatar. */
   avatarVersion: number | null;
+  /** Own UI language setting (`en`, `de`); `null` = browser default. */
+  language: Language | null;
 }
 
 /** Photo storage of the logged-in user (`/api/profile/storage`). */

@@ -63,7 +63,7 @@ func (s *Service) Albums(ctx context.Context, userID, connectorID uint) ([]Album
 // AlbumAssets returns one page (1-based) of the images of an album.
 func (s *Service) AlbumAssets(ctx context.Context, userID, connectorID uint, albumID string, page int) (AssetPage, error) {
 	if page < 1 {
-		return AssetPage{}, apperr.Validation("page must be a positive number")
+		return AssetPage{}, apperr.Validation(apperr.KeyInvalidRequest, nil, "page must be a positive number")
 	}
 	client, err := s.client(ctx, userID, connectorID)
 	if err != nil {
@@ -91,7 +91,8 @@ func (s *Service) Thumbnail(ctx context.Context, userID, connectorID uint, asset
 	}
 	if mediaType, _, _ := mime.ParseMediaType(contentType); !strings.HasPrefix(mediaType, "image/") {
 		body.Close()
-		return nil, "", apperr.Upstream("Immich returned no image for asset %q (Content-Type %q)", assetID, contentType)
+		return nil, "", apperr.Upstream("immich.noImage", apperr.Params{"assetId": assetID, "contentType": contentType},
+			"Immich returned no image for asset %q (Content-Type %q)", assetID, contentType)
 	}
 	return body, contentType, nil
 }
@@ -114,7 +115,7 @@ func (s *Service) client(ctx context.Context, userID, connectorID uint) (*Client
 		return nil, err
 	}
 	if c.Type != Type {
-		return nil, apperr.Validation("connector %d is not an Immich connector", connectorID)
+		return nil, apperr.Validation(apperr.KeyInvalidRequest, nil, "connector %d is not an Immich connector", connectorID)
 	}
 	return s.kind.Client(config)
 }
@@ -136,7 +137,8 @@ func (p imageSource) Image(ctx context.Context, assetID string, size photo.Image
 	if err != nil {
 		var se *StatusError
 		if errors.As(err, &se) && se.StatusCode == http.StatusForbidden && strings.HasSuffix(se.Path, "/original") {
-			return photo.SourceImage{}, apperr.Upstream("Original size needs the permission asset.download on the Immich API key")
+			return photo.SourceImage{}, apperr.Upstream("immich.originalPermission", nil,
+				"Original size needs the permission asset.download on the Immich API key")
 		}
 		return photo.SourceImage{}, upstream(err)
 	}
@@ -144,7 +146,9 @@ func (p imageSource) Image(ctx context.Context, assetID string, size photo.Image
 }
 
 // upstream marks an error of the Immich client as an upstream error. The
-// client's messages are safe to show (they never contain the API key).
+// client's messages are safe to show (they never contain the API key). The
+// key comes from the client error (see apperr.WithKey in client.go), else
+// apperr.KeyUpstream.
 func upstream(err error) error {
-	return apperr.Upstream("%w", err)
+	return apperr.UpstreamFrom(err)
 }

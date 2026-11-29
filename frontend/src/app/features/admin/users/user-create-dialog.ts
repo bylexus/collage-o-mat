@@ -7,6 +7,8 @@ import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/materia
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
+import { MatSelectModule } from '@angular/material/select';
+import { Language } from '../../../core/i18n/languages';
 import { CreateUserRequest } from '../../../core/models/admin';
 import { errorMessage } from '../../../shared/error-message';
 import { formatStorageLimit } from '../../../shared/storage-size';
@@ -24,6 +26,7 @@ import {
   storageLimitRules,
   storageLimitValues,
 } from './storage-limit';
+import { LANGUAGE_OPTIONS, userLanguageLabel } from './user-language';
 
 /** Input of the create user dialog. */
 export interface UserCreateDialogData {
@@ -37,7 +40,8 @@ export interface UserCreateDialogData {
 }
 
 /**
- * "New user" dialog: username, password + repeat, admin role, storage limit. New users are active.
+ * "New user" dialog: username, password + repeat, admin role, storage limit, language. New users
+ * are active.
  */
 @Component({
   selector: 'app-user-create-dialog',
@@ -49,6 +53,7 @@ export interface UserCreateDialogData {
     MatFormFieldModule,
     MatInputModule,
     MatProgressSpinnerModule,
+    MatSelectModule,
   ],
   template: `
     <h2 mat-dialog-title i18n="@@admin.create.title">New user</h2>
@@ -134,6 +139,15 @@ export interface UserCreateDialogData {
           }
         </mat-form-field>
 
+        <mat-form-field>
+          <mat-label i18n="@@admin.user.language">Language</mat-label>
+          <mat-select formControlName="language" [canSelectNullableOptions]="true">
+            @for (option of languageOptions; track option) {
+              <mat-option [value]="option">{{ languageLabel(option) }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+
         @if (error(); as message) {
           <p class="dialog-error" role="alert">{{ message }}</p>
         }
@@ -162,6 +176,8 @@ export class UserCreateDialog {
   protected readonly minChars = PASSWORD_MIN_CHARS;
   protected readonly maxBytes = PASSWORD_MAX_BYTES;
   protected readonly defaultLimit = formatStorageLimit(this.data.defaultStorageBytes);
+  protected readonly languageOptions = LANGUAGE_OPTIONS;
+  protected readonly languageLabel = userLanguageLabel;
   protected readonly saving = signal(false);
   protected readonly error = signal<string | null>(null);
 
@@ -175,6 +191,7 @@ export class UserCreateDialog {
       storageLimitValues(null, this.data.defaultStorageBytes).storageLimitGb,
       storageLimitRules,
     ],
+    language: [null as Language | null],
   });
 
   constructor() {
@@ -193,7 +210,7 @@ export class UserCreateDialog {
       this.form.markAllAsTouched();
       return;
     }
-    const { username, password, isAdmin, useDefaultStorage, storageLimitGb } =
+    const { username, password, isAdmin, useDefaultStorage, storageLimitGb, language } =
       this.form.getRawValue();
     this.setSaving(true);
     this.error.set(null);
@@ -203,6 +220,7 @@ export class UserCreateDialog {
         password,
         isAdmin,
         maxStorageBytes: storageLimitRequest(useDefaultStorage, storageLimitGb),
+        language,
       });
       this.ref.close(true);
     } catch (err) {

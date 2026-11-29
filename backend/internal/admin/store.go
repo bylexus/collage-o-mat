@@ -67,18 +67,22 @@ func (s *GormStore) CreateUser(ctx context.Context, u *auth.User) error {
 }
 
 // UpdateUser sets the admin and active flags, the own storage limit (nil
-// = NULL = server default) and UpdatedAt of the user id. A non-empty
-// passwordHash also replaces the password hash. A map update is used, so
-// that false and NULL values are written.
-func (s *GormStore) UpdateUser(
-	ctx context.Context, id uint, isAdmin, isActive bool, maxStorageBytes *int64, passwordHash string,
-) error {
-	fields := map[string]any{"is_admin": isAdmin, "is_active": isActive, "max_storage_bytes": nil}
-	if maxStorageBytes != nil {
-		fields["max_storage_bytes"] = *maxStorageBytes
+// = NULL = server default), the UI language (nil = NULL = browser language
+// preference) and UpdatedAt of the user id. A non-empty PasswordHash also
+// replaces the password hash. A map update is used, so that false and NULL
+// values are written.
+func (s *GormStore) UpdateUser(ctx context.Context, id uint, upd UserUpdate) error {
+	fields := map[string]any{
+		"is_admin": upd.IsAdmin, "is_active": upd.IsActive, "max_storage_bytes": nil, "language": nil,
 	}
-	if passwordHash != "" {
-		fields["password_hash"] = passwordHash
+	if upd.MaxStorageBytes != nil {
+		fields["max_storage_bytes"] = *upd.MaxStorageBytes
+	}
+	if upd.Language != nil {
+		fields["language"] = *upd.Language
+	}
+	if upd.PasswordHash != "" {
+		fields["password_hash"] = upd.PasswordHash
 	}
 	res := db.Conn(ctx, s.db).Model(&auth.User{}).Where("id = ?", id).Updates(fields)
 	if res.Error != nil {

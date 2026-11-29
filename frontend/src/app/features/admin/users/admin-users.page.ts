@@ -14,6 +14,7 @@ import { NotificationService } from '../../../shared/notification.service';
 import { formatGb, formatStorageLimit } from '../../../shared/storage-size';
 import { UserAvatar } from '../../../shared/user-avatar';
 import { AdminDialogs } from './admin-dialogs.service';
+import { userLanguageLabel } from './user-language';
 
 /** Admin tab "Users": list of all users with create, edit and delete. */
 @Component({
@@ -41,6 +42,7 @@ export class AdminUsersPage {
   protected readonly loadError = signal<string | null>(null);
   /** Server default of the storage limit in bytes (0 = unlimited); the dialogs show it. */
   private defaultStorageBytes = 0;
+  protected readonly languageLabel = userLanguageLabel;
   protected readonly columns = [
     'avatar',
     'username',
@@ -50,6 +52,7 @@ export class AdminUsersPage {
     'collageCount',
     'photoCount',
     'storage',
+    'language',
     'actions',
   ];
 

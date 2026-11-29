@@ -2,10 +2,10 @@ package admin
 
 import (
 	"bytes"
-	"encoding/json"
 	"net/http"
 	"time"
 
+	"collageomat/internal/apperr"
 	"collageomat/internal/auth"
 	"collageomat/internal/httpapi"
 )
@@ -39,37 +39,26 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux, requireAuth httpapi.Middlew
 const avatarCacheControl = "private, max-age=31536000, immutable"
 
 // createRequest is the create dialog. A missing or null maxStorageBytes
-// gives the user the server default limit.
+// gives the user the server default limit; a missing or null language
+// gives the browser language preference.
 type createRequest struct {
-	Username        string `json:"username"`
-	Password        string `json:"password"`
-	IsAdmin         bool   `json:"isAdmin"`
-	MaxStorageBytes *int64 `json:"maxStorageBytes"`
+	Username        string  `json:"username"`
+	Password        string  `json:"password"`
+	IsAdmin         bool    `json:"isAdmin"`
+	MaxStorageBytes *int64  `json:"maxStorageBytes"`
+	Language        *string `json:"language"`
 }
 
-// updateRequest is the edit dialog. isAdmin, isActive and maxStorageBytes
-// are required (maxStorageBytes null = server default); an empty or
-// missing newPassword keeps the password.
+// updateRequest is the edit dialog. isAdmin, isActive, maxStorageBytes and
+// language are required (maxStorageBytes null = server default, language
+// null = browser language preference); an empty or missing newPassword
+// keeps the password.
 type updateRequest struct {
-	IsAdmin         *bool         `json:"isAdmin"`
-	IsActive        *bool         `json:"isActive"`
-	MaxStorageBytes nullableInt64 `json:"maxStorageBytes"`
-	NewPassword     string        `json:"newPassword"`
-}
-
-// nullableInt64 is a JSON number field that tells a missing field (Set
-// false) from null (Set true, Value nil).
-type nullableInt64 struct {
-	Set   bool
-	Value *int64
-}
-
-// UnmarshalJSON implements json.Unmarshaler. It is called only for a
-// present field, also for null.
-func (n *nullableInt64) UnmarshalJSON(b []byte) error {
-	n.Set = true
-	n.Value = nil
-	return json.Unmarshal(b, &n.Value)
+	IsAdmin         *bool                    `json:"isAdmin"`
+	IsActive        *bool                    `json:"isActive"`
+	MaxStorageBytes httpapi.Nullable[int64]  `json:"maxStorageBytes"`
+	Language        httpapi.Nullable[string] `json:"language"`
+	NewPassword     string                   `json:"newPassword"`
 }
 
 // userResponse is a user of the admin user list; create and update return
@@ -96,6 +85,9 @@ type userResponse struct {
 	// EffectiveMaxStorageBytes is the own limit or the server default;
 	// 0 = unlimited.
 	EffectiveMaxStorageBytes int64 `json:"effectiveMaxStorageBytes"`
+	// Language is the UI language setting ("en", "de"), or null for the
+	// browser language preference.
+	Language *string `json:"language"`
 }
 
 func newUserResponse(u *UserSummary) userResponse {
@@ -113,6 +105,7 @@ func newUserResponse(u *UserSummary) userResponse {
 		UsedStorageBytes:         u.UsedStorageBytes,
 		MaxStorageBytes:          u.MaxStorageBytes,
 		EffectiveMaxStorageBytes: u.EffectiveMaxStorageBytes,
+		Language:                 u.Language,
 	}
 }
 
@@ -134,7 +127,7 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 	if !httpapi.DecodeJSON(w, r, &req) {
 		return
 	}
-	u, err := h.service.CreateUser(r.Context(), req.Username, req.Password, req.IsAdmin, req.MaxStorageBytes)
+	u, err := h.service.CreateUser(r.Context(), req.Username, req.Password, req.IsAdmin, req.MaxStorageBytes, req.Language)
 	if err != nil {
 		httpapi.WriteServiceError(w, err)
 		return
@@ -152,14 +145,16 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request) {
 	if !httpapi.DecodeJSON(w, r, &req) {
 		return
 	}
-	if req.IsAdmin == nil || req.IsActive == nil || !req.MaxStorageBytes.Set {
-		httpapi.WriteError(w, http.StatusBadRequest, "isAdmin, isActive and maxStorageBytes are required")
+	if req.IsAdmin == nil || req.IsActive == nil || !req.MaxStorageBytes.Set || !req.Language.Set {
+		httpapi.WriteError(w, http.StatusBadRequest, apperr.KeyInvalidRequest,
+			"isAdmin, isActive, maxStorageBytes and language are required")
 		return
 	}
 	u, err := h.service.UpdateUser(r.Context(), auth.UserID(r), id, Update{
 		IsAdmin:         *req.IsAdmin,
 		IsActive:        *req.IsActive,
 		MaxStorageBytes: req.MaxStorageBytes.Value,
+		Language:        req.Language.Value,
 		NewPassword:     req.NewPassword,
 	})
 	if err != nil {

@@ -71,7 +71,7 @@ func (k *Kind) BuildConfig(input, stored json.RawMessage) (json.RawMessage, erro
 		cfg.APIKey = old.APIKey
 	}
 	if cfg.APIKey == "" {
-		return nil, apperr.Validation("API key is required")
+		return nil, apperr.Validation("immich.apiKeyRequired", nil, "API key is required")
 	}
 	out, err := json.Marshal(cfg)
 	if err != nil {
@@ -102,15 +102,14 @@ func (k *Kind) Test(ctx context.Context, stored json.RawMessage) (connector.Test
 	}
 	version, err := client.ServerVersion(ctx)
 	if err != nil {
-		return connector.TestResult{OK: false, Error: err.Error()}, nil
+		return connector.FailedTest(err), nil
 	}
-	res := connector.TestResult{ServerVersion: version.String()}
 	if _, err := client.ListAlbums(ctx); err != nil {
-		res.Error = err.Error()
+		res := connector.FailedTest(err)
+		res.ServerVersion = version.String()
 		return res, nil
 	}
-	res.OK = true
-	return res, nil
+	return connector.TestResult{OK: true, ServerVersion: version.String()}, nil
 }
 
 // Client returns an Immich client for a stored (decrypted) config, e.g. from
@@ -137,13 +136,13 @@ func ParseConfig(stored json.RawMessage) (Config, error) {
 func decodeInput(input json.RawMessage) (Config, error) {
 	trimmed := bytes.TrimSpace(input)
 	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
-		return Config{}, apperr.Validation("config is required")
+		return Config{}, apperr.Validation(apperr.KeyInvalidRequest, nil, "config is required")
 	}
 	dec := json.NewDecoder(bytes.NewReader(trimmed))
 	dec.DisallowUnknownFields()
 	var in Config
 	if err := dec.Decode(&in); err != nil {
-		return Config{}, apperr.Validation("invalid Immich config: expected {\"url\": \"...\", \"apiKey\": \"...\"}")
+		return Config{}, apperr.Validation(apperr.KeyInvalidRequest, nil, "invalid Immich config: expected {\"url\": \"...\", \"apiKey\": \"...\"}")
 	}
 	return in, nil
 }
@@ -153,14 +152,14 @@ func decodeInput(input json.RawMessage) (Config, error) {
 func normalizeURL(s string) (string, error) {
 	s = strings.TrimSpace(s)
 	if s == "" {
-		return "", apperr.Validation("URL is required")
+		return "", apperr.Validation("immich.urlRequired", nil, "URL is required")
 	}
 	u, err := url.Parse(s)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return "", apperr.Validation("URL must be an http or https URL, e.g. https://immich.example.com")
+		return "", apperr.Validation("immich.urlInvalid", nil, "URL must be an http or https URL, e.g. https://immich.example.com")
 	}
 	if u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
-		return "", apperr.Validation("URL must not contain a user name, query or fragment")
+		return "", apperr.Validation("immich.urlExtraParts", nil, "URL must not contain a user name, query or fragment")
 	}
 	return strings.TrimRight(u.String(), "/"), nil
 }

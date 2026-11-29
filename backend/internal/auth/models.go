@@ -25,8 +25,11 @@ type User struct {
 	// has the server default (settings.Settings.MaxUserStorageBytes). See
 	// the quota package.
 	MaxStorageBytes *int64
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
+	// Language is the UI language of the user (column language, nullable):
+	// one of SupportedLanguages. NULL: the browser language preference.
+	Language  *string `gorm:"size:8"`
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 // TableName sets the table name.

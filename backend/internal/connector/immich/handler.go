@@ -148,7 +148,7 @@ func pageParam(r *http.Request) (int, error) {
 	}
 	page, err := strconv.Atoi(s)
 	if err != nil {
-		return 0, apperr.Validation("page must be a number")
+		return 0, apperr.Validation(apperr.KeyInvalidRequest, nil, "page must be a number")
 	}
 	return page, nil
 }

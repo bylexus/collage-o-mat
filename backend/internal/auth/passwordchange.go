@@ -9,7 +9,11 @@ import (
 	"collageomat/internal/apperr"
 )
 
-const msgWrongCurrentPassword = "current password is wrong"
+// errWrongCurrentPassword returns the validation error for a wrong current
+// password.
+func errWrongCurrentPassword() error {
+	return apperr.Validation("auth.wrongCurrentPassword", nil, "current password is wrong")
+}
 
 // PasswordChanger changes the password of a logged-in user (implements
 // profile.Passwords). Wrong current passwords count in the same
@@ -38,10 +42,10 @@ func (c *PasswordChanger) ChangePassword(
 	// Reject oversized input before the limiter, the DB and bcrypt; no
 	// limiter entry is stored for it.
 	if len(currentPassword) > maxPasswordLen {
-		return apperr.Validation(msgWrongCurrentPassword)
+		return errWrongCurrentPassword()
 	}
 	if len(newPassword) > maxPasswordLen {
-		return apperr.Validation("%s", ValidatePassword(newPassword).Error())
+		return ValidatePassword(newPassword)
 	}
 
 	db := c.db.WithContext(ctx)
@@ -52,16 +56,16 @@ func (c *PasswordChanger) ChangePassword(
 
 	key := LoginKey(user.Username, clientIP)
 	if remaining, blocked := c.limiter.Blocked(key); blocked {
-		return apperr.TooManyRequests("%s", blockedLoginMessage(remaining))
+		return blockedLoginError(remaining)
 	}
 	if !checkPassword(user.PasswordHash, currentPassword) {
 		c.limiter.Fail(key)
-		return apperr.Validation(msgWrongCurrentPassword)
+		return errWrongCurrentPassword()
 	}
 	c.limiter.Reset(key)
 
 	if err := ValidatePassword(newPassword); err != nil {
-		return apperr.Validation("%s", err.Error())
+		return err
 	}
 	hash, err := HashPassword(newPassword)
 	if err != nil {

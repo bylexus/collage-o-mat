@@ -1,12 +1,13 @@
 package auth
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 	"unicode/utf8"
 
 	"golang.org/x/crypto/bcrypt"
+
+	"collageomat/internal/apperr"
 )
 
 const (
@@ -16,25 +17,29 @@ const (
 )
 
 // NormalizeUsername trims the username and checks that it is not empty and
-// at most 64 characters long.
+// at most 64 characters long (else an apperr validation error).
 func NormalizeUsername(username string) (string, error) {
 	u := strings.TrimSpace(username)
 	if u == "" {
-		return "", errors.New("username must not be empty")
+		return "", apperr.Validation("auth.usernameEmpty", nil, "username must not be empty")
 	}
 	if utf8.RuneCountInString(u) > maxUsernameLen {
-		return "", fmt.Errorf("username must be at most %d characters", maxUsernameLen)
+		return "", apperr.Validation("auth.usernameTooLong", apperr.Params{"max": maxUsernameLen},
+			"username must be at most %d characters", maxUsernameLen)
 	}
 	return u, nil
 }
 
-// ValidatePassword checks the password length rules.
+// ValidatePassword checks the password length rules. It returns an apperr
+// validation error if a rule is broken.
 func ValidatePassword(password string) error {
 	if utf8.RuneCountInString(password) < minPasswordLen {
-		return fmt.Errorf("password must be at least %d characters", minPasswordLen)
+		return apperr.Validation("auth.passwordTooShort", apperr.Params{"min": minPasswordLen},
+			"password must be at least %d characters", minPasswordLen)
 	}
 	if len(password) > maxPasswordLen {
-		return fmt.Errorf("password must be at most %d bytes", maxPasswordLen)
+		return apperr.Validation("auth.passwordTooLong", apperr.Params{"max": maxPasswordLen},
+			"password must be at most %d bytes", maxPasswordLen)
 	}
 	return nil
 }

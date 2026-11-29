@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"collageomat/internal/apperr"
 )
 
 const (
@@ -42,6 +44,16 @@ func (e *StatusError) Error() string {
 		return fmt.Sprintf("Immich rejected the request: invalid API key or missing permission (HTTP %d)", e.StatusCode)
 	}
 	return fmt.Sprintf("Immich request %s %s failed with HTTP %d", e.Method, e.Path, e.StatusCode)
+}
+
+// errorKey returns the error key, params and the error itself for
+// apperr.WithKey: "immich.rejected" (param "status") for 401/403, else
+// "immich.requestFailed" (params "method", "path", "status").
+func (e *StatusError) errorKey() (string, apperr.Params, error) {
+	if e.StatusCode == http.StatusUnauthorized || e.StatusCode == http.StatusForbidden {
+		return "immich.rejected", apperr.Params{"status": e.StatusCode}, e
+	}
+	return "immich.requestFailed", apperr.Params{"method": e.Method, "path": e.Path, "status": e.StatusCode}, e
 }
 
 // Client calls the Immich API of one server with one API key. It is safe for
@@ -194,8 +206,9 @@ func (c *Client) doJSON(ctx context.Context, method, path string, body, out any)
 	defer resp.Body.Close()
 	// A wrong server URL often returns an HTML page with status 200.
 	if mediaType, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type")); mediaType != "application/json" {
-		return fmt.Errorf("unexpected answer from %s (not JSON): check that the URL is the Immich server URL",
-			resp.Request.URL.Redacted())
+		u := resp.Request.URL.Redacted()
+		return apperr.WithKey("immich.notJson", apperr.Params{"url": u},
+			fmt.Errorf("unexpected answer from %s (not JSON): check that the URL is the Immich server URL", u))
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxJSONResponse)).Decode(out); err != nil {
 		return fmt.Errorf("immich: decode response of %s %s: %w", method, resp.Request.URL.Path, err)
@@ -217,12 +230,14 @@ func (c *Client) do(ctx context.Context, method, path string, body io.Reader) (*
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("cannot reach the Immich server: %w", err)
+		return nil, apperr.WithKey("immich.unreachable", apperr.Params{"detail": err.Error()},
+			fmt.Errorf("cannot reach the Immich server: %w", err))
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 		resp.Body.Close()
-		return nil, &StatusError{Method: resp.Request.Method, Path: resp.Request.URL.Path, StatusCode: resp.StatusCode}
+		se := &StatusError{Method: resp.Request.Method, Path: resp.Request.URL.Path, StatusCode: resp.StatusCode}
+		return nil, apperr.WithKey(se.errorKey())
 	}
 	return resp, nil
 }

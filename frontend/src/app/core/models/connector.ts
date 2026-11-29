@@ -1,3 +1,5 @@
+import { ErrorParams } from './api-error';
+
 /** Connector types known to the frontend (the backend registry has the same names). */
 export type ConnectorType = 'immich' | 'synology' | 'googlephotos';
 
@@ -108,5 +110,10 @@ export interface UpdateConnectorRequest {
 export interface ConnectorTestResult {
   ok: boolean;
   serverVersion?: string;
+  /** English reason when `ok` is false. */
   error?: string;
+  /** Error key of `error` (same keys as API error bodies, see `ApiErrorBody`). */
+  errorKey?: string;
+  /** Params of `errorKey`; missing when empty. */
+  params?: ErrorParams;
 }

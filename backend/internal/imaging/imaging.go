@@ -34,9 +34,42 @@ var formats = map[string]string{
 	"image/webp": "webp",
 }
 
-// errUnsupported is the client message for an image that is not JPEG, PNG
-// or WebP.
-const errUnsupported = "unsupported image format; use JPEG, PNG or WebP"
+// errUnsupported returns the validation error for an image that is not
+// JPEG, PNG or WebP.
+func errUnsupported() error {
+	return apperr.Validation("image.unsupported", nil, "unsupported image format; use JPEG, PNG or WebP")
+}
+
+// ErrUnreadable returns the error for image data that cannot be decoded
+// (key "image.unreadable", param "detail" = the decoder error). upstream
+// selects apperr.Upstream instead of apperr.Validation.
+func ErrUnreadable(err error, upstream bool) error {
+	return imageError(upstream, "image.unreadable", apperr.Params{"detail": err.Error()},
+		"unreadable image: %v", err)
+}
+
+// ErrTypeMismatch returns the error for image data of another format than
+// its Content-Type (key "image.typeMismatch", params "decoded" = decoder
+// format name, "contentType" = the given type). upstream selects
+// apperr.Upstream instead of apperr.Validation.
+func ErrTypeMismatch(decoded, contentType string, upstream bool) error {
+	return imageError(upstream, "image.typeMismatch", apperr.Params{"decoded": decoded, "contentType": contentType},
+		"image data is %s, but Content-Type is %s", decoded, contentType)
+}
+
+// ErrNoPixelSize returns the error for an image with width or height 0
+// (key "image.noPixelSize"). upstream selects apperr.Upstream instead of
+// apperr.Validation.
+func ErrNoPixelSize(upstream bool) error {
+	return imageError(upstream, "image.noPixelSize", nil, "image has no pixel size")
+}
+
+func imageError(upstream bool, key string, params apperr.Params, format string, args ...any) error {
+	if upstream {
+		return apperr.Upstream(key, params, format, args...)
+	}
+	return apperr.Validation(key, params, format, args...)
+}
 
 // Options controls the output of Process.
 type Options struct {
@@ -67,11 +100,11 @@ type Result struct {
 func Format(contentType string) (string, error) {
 	mediaType, _, err := mime.ParseMediaType(contentType)
 	if err != nil {
-		return "", apperr.Validation(errUnsupported)
+		return "", errUnsupported()
 	}
 	format, ok := formats[mediaType]
 	if !ok {
-		return "", apperr.Validation(errUnsupported)
+		return "", errUnsupported()
 	}
 	return format, nil
 }
@@ -87,7 +120,7 @@ func Process(data []byte, format string, opts Options) (Result, error) {
 	}
 	src, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
-		return Result{}, apperr.Validation("unreadable image: %v", err)
+		return Result{}, ErrUnreadable(err, false)
 	}
 	orientation := 1
 	if format == "jpeg" {
@@ -122,19 +155,20 @@ func Process(data []byte, format string, opts Options) (Result, error) {
 func checkConfig(data []byte, format string) error {
 	cfg, decoded, err := image.DecodeConfig(bytes.NewReader(data))
 	if errors.Is(err, image.ErrFormat) {
-		return apperr.Validation(errUnsupported)
+		return errUnsupported()
 	}
 	if err != nil {
-		return apperr.Validation("unreadable image: %v", err)
+		return ErrUnreadable(err, false)
 	}
 	if decoded != format {
-		return apperr.Validation("image data is %s, but Content-Type is image/%s", decoded, format)
+		return ErrTypeMismatch(decoded, "image/"+format, false)
 	}
 	if cfg.Width <= 0 || cfg.Height <= 0 {
-		return apperr.Validation("image has no pixel size")
+		return ErrNoPixelSize(false)
 	}
 	if int64(cfg.Width)*int64(cfg.Height) > MaxPixels {
-		return apperr.Validation("image has more than %d megapixels", MaxPixels/1_000_000)
+		return apperr.Validation("image.tooManyPixels", apperr.Params{"maxMegapixels": MaxPixels / 1_000_000},
+			"image has more than %d megapixels", MaxPixels/1_000_000)
 	}
 	return nil
 }

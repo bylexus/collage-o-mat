@@ -72,7 +72,7 @@ func (c *CollagePhotos) UpdateProps(ctx context.Context, collageID uint, updates
 			return err
 		}
 		if !found {
-			return apperr.Validation("unknown photo id %d", u.ID)
+			return apperr.Validation(apperr.KeyInvalidRequest, nil, "unknown photo id %d", u.ID)
 		}
 	}
 	return nil

@@ -41,7 +41,7 @@ func (s *SourcesByType) Source(ctx context.Context, userID, connectorID uint) (S
 	}
 	sources, ok := s.byType[c.Type]
 	if !ok {
-		return nil, apperr.Validation("photos cannot be imported from connectors of type %q", c.Type)
+		return nil, apperr.Validation(apperr.KeyInvalidRequest, nil, "photos cannot be imported from connectors of type %q", c.Type)
 	}
 	return sources.Source(ctx, userID, connectorID)
 }

@@ -8,6 +8,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
+import { MatSelectModule } from '@angular/material/select';
 import { AdminUser, UpdateUserRequest } from '../../../core/models/admin';
 import { errorMessage } from '../../../shared/error-message';
 import { formatStorageLimit } from '../../../shared/storage-size';
@@ -23,6 +24,7 @@ import {
   storageLimitRules,
   storageLimitValues,
 } from './storage-limit';
+import { LANGUAGE_OPTIONS, userLanguageLabel } from './user-language';
 
 /** Input of the edit user dialog. */
 export interface UserEditDialogData {
@@ -47,7 +49,8 @@ export interface UserEditDialogData {
 export type UserEditDialogResult = 'saved' | 'deleted';
 
 /**
- * Edit dialog of a user: admin role, active flag, storage limit, new password (optional), delete.
+ * Edit dialog of a user: admin role, active flag, storage limit, language, new password (optional),
+ * delete.
  */
 @Component({
   selector: 'app-user-edit-dialog',
@@ -60,6 +63,7 @@ export type UserEditDialogResult = 'saved' | 'deleted';
     MatIconModule,
     MatInputModule,
     MatProgressSpinnerModule,
+    MatSelectModule,
   ],
   template: `
     <h2 mat-dialog-title i18n="@@admin.edit.title">Edit user "{{ data.user.username }}"</h2>
@@ -98,6 +102,15 @@ export type UserEditDialogResult = 'saved' | 'deleted';
           } @else if (form.controls.storageLimitGb.hasError('min')) {
             <mat-error i18n="@@admin.user.storageLimitMin">Enter 0 or more</mat-error>
           }
+        </mat-form-field>
+
+        <mat-form-field>
+          <mat-label i18n="@@admin.user.language">Language</mat-label>
+          <mat-select formControlName="language" [canSelectNullableOptions]="true">
+            @for (option of languageOptions; track option) {
+              <mat-option [value]="option">{{ languageLabel(option) }}</mat-option>
+            }
+          </mat-select>
         </mat-form-field>
 
         @if (!data.isSelf) {
@@ -176,6 +189,8 @@ export class UserEditDialog {
   protected readonly minChars = PASSWORD_MIN_CHARS;
   protected readonly maxBytes = PASSWORD_MAX_BYTES;
   protected readonly defaultLimit = formatStorageLimit(this.data.defaultStorageBytes);
+  protected readonly languageOptions = LANGUAGE_OPTIONS;
+  protected readonly languageLabel = userLanguageLabel;
   protected readonly saving = signal(false);
   protected readonly error = signal<string | null>(null);
 
@@ -189,6 +204,7 @@ export class UserEditDialog {
     isActive: [this.data.user.isActive],
     useDefaultStorage: [this.storageStart.useDefaultStorage],
     storageLimitGb: [this.storageStart.storageLimitGb, storageLimitRules],
+    language: [this.data.user.language],
     newPassword: ['', passwordRules],
     repeatPassword: ['', matchesPassword('newPassword')],
   });
@@ -210,12 +226,13 @@ export class UserEditDialog {
       this.form.markAllAsTouched();
       return;
     }
-    const { isAdmin, isActive, useDefaultStorage, storageLimitGb, newPassword } =
+    const { isAdmin, isActive, useDefaultStorage, storageLimitGb, language, newPassword } =
       this.form.getRawValue();
     const request: UpdateUserRequest = {
       isAdmin,
       isActive,
       maxStorageBytes: storageLimitRequest(useDefaultStorage, storageLimitGb),
+      language,
     };
     if (!this.data.isSelf && newPassword !== '') {
       request.newPassword = newPassword;

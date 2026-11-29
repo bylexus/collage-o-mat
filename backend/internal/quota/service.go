@@ -122,23 +122,28 @@ func Full(used, limit int64) bool {
 
 // FullError returns the apperr conflict (HTTP 409) for a user who is
 // already at or over the limit, e.g. "storage limit reached: 2 GB of 2 GB
-// used".
+// used". Key "quota.full", params "usedBytes", "limitBytes" (int64).
 func FullError(used, limit int64) error {
-	return apperr.Conflict("storage limit reached: %s of %s used", FormatBytes(used), FormatBytes(limit))
+	return apperr.Conflict("quota.full", apperr.Params{"usedBytes": used, "limitBytes": limit},
+		"storage limit reached: %s of %s used", FormatBytes(used), FormatBytes(limit))
 }
 
 // PhotoError returns the apperr conflict (HTTP 409) for a new photo of
 // needed bytes that does not fit, e.g. "storage limit reached: 1.95 GB of
-// 2 GB used, the photo needs 3.1 MB". used is without the photo.
+// 2 GB used, the photo needs 3.1 MB". used is without the photo. Key
+// "quota.photo", params "usedBytes", "limitBytes", "neededBytes" (int64).
 func PhotoError(used, limit, needed int64) error {
-	return apperr.Conflict("storage limit reached: %s of %s used, the photo needs %s",
+	return apperr.Conflict("quota.photo", apperr.Params{"usedBytes": used, "limitBytes": limit, "neededBytes": needed},
+		"storage limit reached: %s of %s used, the photo needs %s",
 		FormatBytes(used), FormatBytes(limit), FormatBytes(needed))
 }
 
 // CopyError returns the apperr conflict (HTTP 409) for a collage copy of
-// needed bytes that does not fit ("..., the copy needs 120 MB").
+// needed bytes that does not fit ("..., the copy needs 120 MB"). Key
+// "quota.copy", params "usedBytes", "limitBytes", "neededBytes" (int64).
 func CopyError(used, limit, needed int64) error {
-	return apperr.Conflict("storage limit reached: %s of %s used, the copy needs %s",
+	return apperr.Conflict("quota.copy", apperr.Params{"usedBytes": used, "limitBytes": limit, "neededBytes": needed},
+		"storage limit reached: %s of %s used, the copy needs %s",
 		FormatBytes(used), FormatBytes(limit), FormatBytes(needed))
 }
 

@@ -10,6 +10,7 @@ import (
 	_ "golang.org/x/image/webp" // registers the WebP decoder for image.DecodeConfig
 
 	"collageomat/internal/apperr"
+	"collageomat/internal/imaging"
 )
 
 // maxPreviewBytes limits the size of one downloaded image (preview or
@@ -45,24 +46,25 @@ func readPreview(r io.Reader, contentType string) (preview, error) {
 	mimeType, _, _ := mime.ParseMediaType(contentType)
 	format, ok := previewFormats[mimeType]
 	if !ok {
-		return preview{}, apperr.Upstream("unsupported image type %q (expected image/jpeg or image/webp)", contentType)
+		return preview{}, apperr.Upstream("photo.previewTypeUnsupported", apperr.Params{"contentType": contentType},
+			"unsupported image type %q (expected image/jpeg or image/webp)", contentType)
 	}
 	data, err := io.ReadAll(io.LimitReader(r, maxPreviewBytes+1))
 	if err != nil {
-		return preview{}, apperr.Upstream("download failed: %w", err)
+		return preview{}, errDownloadFailed(err)
 	}
 	if len(data) > maxPreviewBytes {
-		return preview{}, apperr.Upstream("image is larger than %d MiB", maxPreviewBytes>>20)
+		return preview{}, errImageTooLarge()
 	}
 	cfg, decoded, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
-		return preview{}, apperr.Upstream("unreadable image: %w", err)
+		return preview{}, imaging.ErrUnreadable(err, true)
 	}
 	if decoded != format.decode {
-		return preview{}, apperr.Upstream("image data is %s, but Content-Type is %s", decoded, mimeType)
+		return preview{}, imaging.ErrTypeMismatch(decoded, mimeType, true)
 	}
 	if cfg.Width <= 0 || cfg.Height <= 0 {
-		return preview{}, apperr.Upstream("image has no pixel size")
+		return preview{}, imaging.ErrNoPixelSize(true)
 	}
 	return preview{data: data, mimeType: mimeType, ext: format.ext, width: cfg.Width, height: cfg.Height}, nil
 }

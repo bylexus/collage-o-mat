@@ -60,7 +60,8 @@ func (s *Service) processUpload(ctx context.Context, data []byte, format string)
 func (s *Service) processOriginal(ctx context.Context, r io.Reader, contentType string) (preview, error) {
 	format, err := imaging.Format(contentType)
 	if err != nil {
-		return preview{}, apperr.Upstream("unsupported image type %q in original size (expected JPEG, PNG or WebP)", contentType)
+		return preview{}, apperr.Upstream("photo.originalTypeUnsupported", apperr.Params{"contentType": contentType},
+			"unsupported image type %q in original size (expected JPEG, PNG or WebP)", contentType)
 	}
 	data, err := readOriginal(r)
 	if err != nil {
@@ -76,7 +77,7 @@ func (s *Service) processOriginal(ctx context.Context, r io.Reader, contentType 
 		return err
 	})
 	if v, ok := apperr.AsValidation(err); ok {
-		return preview{}, apperr.Upstream("%s", v.Message)
+		return preview{}, apperr.Upstream(v.Key, v.Params, "%s", v.Message)
 	}
 	if err != nil {
 		return preview{}, fmt.Errorf("process original image: %w", err)
@@ -94,13 +95,26 @@ func (s *Service) processOriginal(ctx context.Context, r io.Reader, contentType 
 func readOriginal(r io.Reader) ([]byte, error) {
 	data, err := io.ReadAll(io.LimitReader(r, maxPreviewBytes+1))
 	if err != nil {
-		return nil, apperr.Upstream("download failed: %w", err)
+		return nil, errDownloadFailed(err)
 	}
 	if len(data) > maxPreviewBytes {
-		return nil, apperr.Upstream("image is larger than %d MiB", maxPreviewBytes>>20)
+		return nil, errImageTooLarge()
 	}
 	if len(data) == 0 {
-		return nil, apperr.Upstream("image is empty")
+		return nil, apperr.Upstream("photo.imageEmpty", nil, "image is empty")
 	}
 	return data, nil
+}
+
+// errDownloadFailed is the upstream error for a failed image download
+// (param "detail" = the read error).
+func errDownloadFailed(err error) error {
+	return apperr.Upstream("photo.downloadFailed", apperr.Params{"detail": err.Error()}, "download failed: %w", err)
+}
+
+// errImageTooLarge is the upstream error for a source image larger than
+// maxPreviewBytes (param "maxMiB").
+func errImageTooLarge() error {
+	return apperr.Upstream("photo.imageTooLarge", apperr.Params{"maxMiB": maxPreviewBytes >> 20},
+		"image is larger than %d MiB", maxPreviewBytes>>20)
 }

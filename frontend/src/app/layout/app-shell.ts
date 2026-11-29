@@ -5,7 +5,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatMenuModule } from '@angular/material/menu';
 import { MatToolbarModule } from '@angular/material/toolbar';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { AuthService } from '../core/auth.service';
 import { UserAvatar } from '../shared/user-avatar';
 
@@ -28,15 +28,15 @@ import { UserAvatar } from '../shared/user-avatar';
   styleUrl: './app-shell.scss',
 })
 export class AppShell {
-  private readonly router = inject(Router);
   protected readonly auth = inject(AuthService);
 
+  /** Ends the session, then a full page reload to `/login` (UI language = browser language). */
   protected async logout(): Promise<void> {
     try {
       await this.auth.logout();
     } catch (err) {
       console.error('Logout request failed', err);
     }
-    await this.router.navigate(['/login']);
+    location.assign('/login');
   }
 }

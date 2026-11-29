@@ -1,5 +1,5 @@
 // Package profile contains the profile of the logged-in user: password
-// change, avatar and storage usage. The password rules and the brute-force
+// change, avatar, UI language and storage usage. The password rules and the brute-force
 // limiter live in the auth package; profile reaches them only through the
 // Passwords interface. The storage usage comes from the quota package
 // through the Storage interface.
@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"collageomat/internal/apperr"
+	"collageomat/internal/auth"
 	"collageomat/internal/imaging"
 )
 
@@ -59,6 +60,9 @@ type Store interface {
 	UpsertAvatar(ctx context.Context, a *Avatar) error
 	// DeleteAvatar deletes the avatar; no avatar is not an error.
 	DeleteAvatar(ctx context.Context, userID uint) error
+	// SetLanguage sets users.language (nil = NULL) and returns the updated
+	// user, or apperr.ErrNotFound if the user does not exist.
+	SetLanguage(ctx context.Context, userID uint, language *string) (*auth.User, error)
 }
 
 // Service holds the profile use cases.
@@ -89,6 +93,16 @@ func (s *Service) ChangePassword(
 // limit of the user (0 = unlimited).
 func (s *Service) StorageUsage(ctx context.Context, userID uint) (used, limit int64, err error) {
 	return s.storage.Usage(ctx, userID)
+}
+
+// SetLanguage sets the UI language of the user (one of
+// auth.SupportedLanguages, or nil for the browser language preference) and
+// returns the updated user. Another value gives an apperr validation error.
+func (s *Service) SetLanguage(ctx context.Context, userID uint, language *string) (*auth.User, error) {
+	if err := auth.ValidateLanguage(language); err != nil {
+		return nil, err
+	}
+	return s.store.SetLanguage(ctx, userID, language)
 }
 
 // SetAvatar sets or replaces the avatar of the user. body is an image of
@@ -159,7 +173,7 @@ func readAvatar(body io.Reader) ([]byte, error) {
 		return nil, fmt.Errorf("avatar is larger than %d MiB: %w", MaxAvatarBytes>>20, apperr.ErrTooLarge)
 	}
 	if len(data) == 0 {
-		return nil, apperr.Validation("the uploaded file is empty")
+		return nil, apperr.Validation("upload.empty", nil, "the uploaded file is empty")
 	}
 	return data, nil
 }

@@ -6,7 +6,7 @@ import { MatCardModule } from '@angular/material/card';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute } from '@angular/router';
 import { AuthService } from '../../core/auth.service';
 import { CopyrightNotice } from '../../shared/copyright-notice';
 import { errorMessage } from '../../shared/error-message';
@@ -38,7 +38,6 @@ const BACKDROP_IMAGE = BACKDROP_IMAGES[Math.floor(Math.random() * BACKDROP_IMAGE
 })
 export class LoginPage {
   private readonly auth = inject(AuthService);
-  private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
 
   protected readonly form = inject(NonNullableFormBuilder).group({
@@ -63,7 +62,8 @@ export class LoginPage {
     this.form.disable();
     try {
       await this.auth.login(username, password);
-      await this.router.navigateByUrl(this.returnUrl());
+      // Full page reload: the new page load applies the UI language of the user.
+      location.assign(this.returnUrl());
     } catch (err) {
       this.error.set(
         err instanceof HttpErrorResponse && err.status === 401

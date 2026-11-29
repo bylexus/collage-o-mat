@@ -12,10 +12,14 @@ import (
 
 	"gorm.io/gorm"
 
+	"collageomat/internal/apperr"
 	"collageomat/internal/httpapi"
 )
 
-const msgInvalidLogin = "invalid username or password"
+const (
+	keyInvalidLogin = "auth.invalidLogin"
+	msgInvalidLogin = "invalid username or password"
+)
 
 // Handler serves the auth API and provides the RequireAuth and RequireAdmin
 // middleware.
@@ -70,14 +74,14 @@ func (h *Handler) RequireAuth(next http.Handler) http.Handler {
 		raw, sess, err := h.lookupSession(r)
 		if err != nil {
 			slog.Error("session lookup", "err", err)
-			httpapi.WriteError(w, http.StatusInternalServerError, "internal server error")
+			httpapi.WriteError(w, http.StatusInternalServerError, apperr.KeyInternal, "internal server error")
 			return
 		}
 		if sess == nil {
 			if raw != "" {
 				h.clearCookie(w)
 			}
-			httpapi.WriteError(w, http.StatusUnauthorized, "unauthorized")
+			httpapi.WriteError(w, http.StatusUnauthorized, apperr.KeyUnauthorized, "unauthorized")
 			return
 		}
 		if err := h.extendSession(w, raw, sess); err != nil {
@@ -104,11 +108,11 @@ func (h *Handler) RequireAdmin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		user := UserFromContext(r.Context())
 		if user == nil {
-			httpapi.WriteError(w, http.StatusUnauthorized, "unauthorized")
+			httpapi.WriteError(w, http.StatusUnauthorized, apperr.KeyUnauthorized, "unauthorized")
 			return
 		}
 		if !user.IsAdmin {
-			httpapi.WriteError(w, http.StatusForbidden, "forbidden")
+			httpapi.WriteError(w, http.StatusForbidden, apperr.KeyForbidden, "forbidden")
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -121,7 +125,7 @@ type loginRequest struct {
 }
 
 // UserResponse is the user DTO of the login and me responses (and of the
-// profile avatar responses).
+// profile avatar and language responses).
 type UserResponse struct {
 	ID        uint      `json:"id"`
 	Username  string    `json:"username"`
@@ -130,6 +134,9 @@ type UserResponse struct {
 	// AvatarVersion is the unix milliseconds of the last avatar change, or
 	// null if the user has no avatar.
 	AvatarVersion *int64 `json:"avatarVersion"`
+	// Language is the UI language setting ("en", "de"), or null for the
+	// browser language preference.
+	Language *string `json:"language"`
 }
 
 // NewUserResponse returns the user DTO of u; avatars gives the avatar
@@ -145,6 +152,7 @@ func NewUserResponse(ctx context.Context, u *User, avatars AvatarVersions) (User
 		IsAdmin:       u.IsAdmin,
 		CreatedAt:     u.CreatedAt,
 		AvatarVersion: version,
+		Language:      u.Language,
 	}, nil
 }
 
@@ -157,14 +165,14 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 	// Reject oversized input before the limiter, the DB and bcrypt; no
 	// limiter entry is stored for it.
 	if loginInputTooLong(req.Username, req.Password) {
-		httpapi.WriteError(w, http.StatusUnauthorized, msgInvalidLogin)
+		httpapi.WriteError(w, http.StatusUnauthorized, keyInvalidLogin, msgInvalidLogin)
 		return
 	}
 	username := strings.TrimSpace(req.Username)
 
 	key := LoginKey(username, ClientIP(r))
 	if remaining, blocked := h.limiter.Blocked(key); blocked {
-		httpapi.WriteError(w, http.StatusTooManyRequests, blockedLoginMessage(remaining))
+		httpapi.WriteServiceError(w, blockedLoginError(remaining))
 		return
 	}
 
@@ -173,12 +181,12 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		checkPassword(h.dummyHash, req.Password)
 		h.limiter.Fail(key)
-		httpapi.WriteError(w, http.StatusUnauthorized, msgInvalidLogin)
+		httpapi.WriteError(w, http.StatusUnauthorized, keyInvalidLogin, msgInvalidLogin)
 		return
 	}
 	if err != nil {
 		slog.Error("login: load user", "err", err)
-		httpapi.WriteError(w, http.StatusInternalServerError, "internal server error")
+		httpapi.WriteError(w, http.StatusInternalServerError, apperr.KeyInternal, "internal server error")
 		return
 	}
 	// An inactive user gets the same answer as a wrong password (no account
@@ -186,7 +194,7 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 	// same.
 	if !checkPassword(user.PasswordHash, req.Password) || !user.IsActive {
 		h.limiter.Fail(key)
-		httpapi.WriteError(w, http.StatusUnauthorized, msgInvalidLogin)
+		httpapi.WriteError(w, http.StatusUnauthorized, keyInvalidLogin, msgInvalidLogin)
 		return
 	}
 
@@ -203,7 +211,7 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 
 	if err := h.createSession(w, user.ID); err != nil {
 		slog.Error("login: create session", "err", err)
-		httpapi.WriteError(w, http.StatusInternalServerError, "internal server error")
+		httpapi.WriteError(w, http.StatusInternalServerError, apperr.KeyInternal, "internal server error")
 		return
 	}
 	// A login is activity. An error here does not block the login.
@@ -222,18 +230,19 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 	httpapi.WriteJSON(w, http.StatusOK, resp)
 }
 
-// blockedLoginMessage is the 429 text; the remaining time is rounded up to
-// whole minutes, at least 1.
-func blockedLoginMessage(remaining time.Duration) string {
+// blockedLoginError is the 429 error (key "auth.loginBlocked", param
+// "minutes"); the remaining time is rounded up to whole minutes, at least 1.
+func blockedLoginError(remaining time.Duration) error {
 	minutes := max(int((remaining+time.Minute-1)/time.Minute), 1)
-	return fmt.Sprintf("Too many failed logins. Try again in %d minutes.", minutes)
+	return apperr.TooManyRequests("auth.loginBlocked", apperr.Params{"minutes": minutes},
+		"Too many failed logins. Try again in %d minutes.", minutes)
 }
 
 func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(h.cookie.Name); err == nil {
 		if err := h.deleteSessionByToken(c.Value); err != nil {
 			slog.Error("logout: delete session", "err", err)
-			httpapi.WriteError(w, http.StatusInternalServerError, "internal server error")
+			httpapi.WriteError(w, http.StatusInternalServerError, apperr.KeyInternal, "internal server error")
 			return
 		}
 	}

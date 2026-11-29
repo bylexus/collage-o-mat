@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"net/http"
 
+	"collageomat/internal/apperr"
 	"collageomat/internal/auth"
 	"collageomat/internal/httpapi"
 )
@@ -25,6 +26,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux, requireAuth httpapi.Middlew
 	mux.Handle("PUT /api/profile/avatar", requireAuth(http.HandlerFunc(h.setAvatar)))
 	mux.Handle("DELETE /api/profile/avatar", requireAuth(http.HandlerFunc(h.deleteAvatar)))
 	mux.Handle("GET /api/profile/avatar", requireAuth(http.HandlerFunc(h.avatar)))
+	mux.Handle("PUT /api/profile/language", requireAuth(http.HandlerFunc(h.setLanguage)))
 	mux.Handle("GET /api/profile/storage", requireAuth(http.HandlerFunc(h.storage)))
 }
 
@@ -49,6 +51,36 @@ func (h *Handler) changePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// languageRequest sets the UI language. language is required: "en", "de"
+// or null (browser language preference).
+type languageRequest struct {
+	Language httpapi.Nullable[string] `json:"language"`
+}
+
+// setLanguage sets the UI language of the logged-in user and answers with
+// the user DTO.
+func (h *Handler) setLanguage(w http.ResponseWriter, r *http.Request) {
+	var req languageRequest
+	if !httpapi.DecodeJSON(w, r, &req) {
+		return
+	}
+	if !req.Language.Set {
+		httpapi.WriteError(w, http.StatusBadRequest, apperr.KeyInvalidRequest, "language is required")
+		return
+	}
+	u, err := h.service.SetLanguage(r.Context(), auth.UserID(r), req.Language.Value)
+	if err != nil {
+		httpapi.WriteServiceError(w, err)
+		return
+	}
+	resp, err := auth.NewUserResponse(r.Context(), u, h.service)
+	if err != nil {
+		httpapi.WriteServiceError(w, err)
+		return
+	}
+	httpapi.WriteJSON(w, http.StatusOK, resp)
 }
 
 // storageResponse is the photo storage usage of the logged-in user.

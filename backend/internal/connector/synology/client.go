@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"collageomat/internal/apperr"
 )
 
 const (
@@ -58,6 +60,46 @@ func (e *APIError) Error() string {
 	return fmt.Sprintf("Synology request %s failed (error code %d)", e.API, e.Code)
 }
 
+// errorKey returns the error key and params of the error (see
+// apperr.Params): login errors "synology.login*" (see loginErrorKey),
+// "synology.noPermission" (params "api", "code"), "synology.sessionInvalid"
+// ("code"), "synology.apiNotSupported" ("api", "code"), else
+// "synology.requestFailed" ("api", "code").
+func (e *APIError) errorKey() (string, apperr.Params) {
+	if e.Login {
+		return loginErrorKey(e.Code), apperr.Params{"code": e.Code}
+	}
+	switch e.Code {
+	case codeNoPermission:
+		return "synology.noPermission", apperr.Params{"api": e.API, "code": e.Code}
+	case codeSessionTimeout, codeSessionInterrupted, codeInvalidSession:
+		return "synology.sessionInvalid", apperr.Params{"code": e.Code}
+	case codeAPINotExist, codeMethodNotExist, codeVersionNotSupported:
+		return "synology.apiNotSupported", apperr.Params{"api": e.API, "code": e.Code}
+	}
+	return "synology.requestFailed", apperr.Params{"api": e.API, "code": e.Code}
+}
+
+// loginErrorKey returns the error key for a login error code (same cases
+// as loginErrorText).
+func loginErrorKey(code int) string {
+	switch code {
+	case codeLoginWrongPassword:
+		return "synology.loginWrongPassword"
+	case codeLoginDisabled:
+		return "synology.loginDisabled"
+	case codeLoginDenied:
+		return "synology.loginDenied"
+	case codeLogin2FARequired, codeLogin2FAFailed, codeLogin2FAEnforced:
+		return "synology.login2fa"
+	case codeLoginBlockedIP:
+		return "synology.loginBlockedIp"
+	case codeLoginExpiredNoChange, codeLoginExpired, codeLoginMustChange:
+		return "synology.loginPasswordExpired"
+	}
+	return "synology.loginFailed"
+}
+
 // loginErrorText returns the user message for a login error code.
 func loginErrorText(code int) string {
 	switch code {
@@ -97,6 +139,12 @@ type StatusError struct {
 // user.
 func (e *StatusError) Error() string {
 	return fmt.Sprintf("Synology request %s failed with HTTP %d", e.API, e.StatusCode)
+}
+
+// errorKey returns the error key "synology.httpFailed" and its params
+// "api", "status".
+func (e *StatusError) errorKey() (string, apperr.Params) {
+	return "synology.httpFailed", apperr.Params{"api": e.API, "status": e.StatusCode}
 }
 
 // Client calls the Web API of one NAS with one account. It is safe for
@@ -357,7 +405,8 @@ func (c *Client) download(ctx context.Context, httpMethod string, params url.Val
 		if _, err := c.decodeEnvelope(resp, params.Get("api")); err != nil {
 			return err
 		}
-		return fmt.Errorf("Synology request %s returned no file", params.Get("api"))
+		return apperr.WithKey("synology.noFile", apperr.Params{"api": params.Get("api")},
+			fmt.Errorf("Synology request %s returned no file", params.Get("api")))
 	})
 	if err != nil {
 		return nil, "", err
@@ -406,7 +455,8 @@ func (c *Client) login(ctx context.Context) (string, error) {
 	}
 	var login loginData
 	if err := json.Unmarshal(data, &login); err != nil || login.SID == "" {
-		return "", errors.New("Synology login failed: the NAS returned no session")
+		return "", apperr.WithKey("synology.noSession", nil,
+			errors.New("Synology login failed: the NAS returned no session"))
 	}
 	return login.SID, nil
 }
@@ -435,7 +485,8 @@ func (c *Client) send(ctx context.Context, httpMethod string, params url.Values)
 	}
 	req, err := http.NewRequestWithContext(ctx, httpMethod, target, body)
 	if err != nil {
-		return nil, errors.New("synology: cannot build the request: check the NAS URL")
+		return nil, apperr.WithKey("synology.badUrl", nil,
+			errors.New("synology: cannot build the request: check the NAS URL"))
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -462,9 +513,11 @@ func reachError(err error) error {
 	}
 	var certErr *tls.CertificateVerificationError
 	if errors.As(err, &certErr) {
-		return fmt.Errorf("cannot reach the Synology NAS: %w (for a self-signed certificate, enable \"Skip TLS certificate verification\")", err)
+		return apperr.WithKey("synology.unreachableCertificate", apperr.Params{"detail": err.Error()},
+			fmt.Errorf("cannot reach the Synology NAS: %w (for a self-signed certificate, enable \"Skip TLS certificate verification\")", err))
 	}
-	return fmt.Errorf("cannot reach the Synology NAS: %w", err)
+	return apperr.WithKey("synology.unreachable", apperr.Params{"detail": err.Error()},
+		fmt.Errorf("cannot reach the Synology NAS: %w", err))
 }
 
 // decodeEnvelope reads the JSON answer of resp, closes the body and
@@ -473,8 +526,9 @@ func (c *Client) decodeEnvelope(resp *http.Response, api string) (json.RawMessag
 	defer resp.Body.Close()
 	// A wrong URL often returns an HTML page with status 200.
 	if !isJSON(resp.Header.Get("Content-Type")) {
-		return nil, fmt.Errorf("unexpected answer from %s (not JSON): check that the URL is the DSM address of the NAS, e.g. https://nas.example.com:5001",
-			c.baseURL)
+		return nil, apperr.WithKey("synology.notJson", apperr.Params{"url": c.baseURL},
+			fmt.Errorf("unexpected answer from %s (not JSON): check that the URL is the DSM address of the NAS, e.g. https://nas.example.com:5001",
+				c.baseURL))
 	}
 	var env envelope
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxJSONResponse)).Decode(&env); err != nil {

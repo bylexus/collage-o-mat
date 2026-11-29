@@ -21,6 +21,7 @@ import {
 } from '../../../core/models/google-photos';
 import { ImportResult, ImportSize } from '../../../core/models/photo';
 import { errorMessage } from '../../../shared/error-message';
+import { localizeError } from '../../../shared/error-texts';
 import { AssetGrid } from './asset-grid';
 import { ImportDialogData } from './import-dialog';
 import { readStoredSize, storeSize } from './import-size';
@@ -286,7 +287,7 @@ export class GooglePhotosImportDialog {
       case 'error':
         this.endActive();
         this.deletePick(pickId);
-        this.showError(pick.error || errorMessage(null));
+        this.showError(localizeError(pick.errorKey, pick.params, pick.error || errorMessage(null)));
         break;
       default:
         this.schedulePoll(generation, pick.pollIntervalMs || DEFAULT_POLL_INTERVAL_MS);

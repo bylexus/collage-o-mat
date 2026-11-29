@@ -334,7 +334,7 @@ func (h *Handler) thumbnail(w http.ResponseWriter, r *http.Request) {
 func pathInt64(r *http.Request, name string) (int64, error) {
 	id, err := strconv.ParseInt(r.PathValue(name), 10, 64)
 	if err != nil || id <= 0 {
-		return 0, apperr.Validation("invalid %s", name)
+		return 0, apperr.Validation(apperr.KeyInvalidRequest, nil, "invalid %s", name)
 	}
 	return id, nil
 }
@@ -357,7 +357,7 @@ func pageParam(r *http.Request) (int, error) {
 	}
 	page, err := strconv.Atoi(s)
 	if err != nil {
-		return 0, apperr.Validation("page must be a number")
+		return 0, apperr.Validation(apperr.KeyInvalidRequest, nil, "page must be a number")
 	}
 	return page, nil
 }

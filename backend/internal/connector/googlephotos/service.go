@@ -30,16 +30,17 @@ const (
 	deleteTimeout = 10 * time.Second
 )
 
-// User-safe messages of pick and import errors.
-const (
-	msgSigninExpired    = "Google sign-in expired. Start again."
-	msgSigninTimeout    = "The Google sign-in was not finished in time. Start again."
-	msgSelectionExpired = "The Google Photos selection expired. Pick the photos again."
-	msgImportSignin     = "The Google sign-in expired. Pick the photos again."
-	msgPickerTimeout    = "The Google Photos picker timed out. Start again."
-	msgPickerExpired    = "The Google Photos picker session expired. Start again."
-	msgStateInvalid     = "the sign-in link is invalid or expired"
-	msgSigninCancelled  = "the sign-in was cancelled"
+// User-safe errors of picks (pick status "error"): error key and English
+// message, like an API error body. Never change their Params (shared).
+var (
+	pickSigninExpired = apperr.Detail{Key: "googlePhotos.pickSigninExpired",
+		Message: "Google sign-in expired. Start again."}
+	pickSigninTimeout = apperr.Detail{Key: "googlePhotos.pickSigninTimeout",
+		Message: "The Google sign-in was not finished in time. Start again."}
+	pickPickerTimeout = apperr.Detail{Key: "googlePhotos.pickPickerTimeout",
+		Message: "The Google Photos picker timed out. Start again."}
+	pickPickerExpired = apperr.Detail{Key: "googlePhotos.pickPickerExpired",
+		Message: "The Google Photos picker session expired. Start again."}
 )
 
 // originalTypes are the Content-Types of originals that the photo import
@@ -86,9 +87,10 @@ func NewService(connectors Connectors) *Service {
 
 // PickStatus is the state of a pick as shown to the client.
 type PickStatus struct {
-	Status        string
-	PollInterval  time.Duration
-	Error         string
+	Status       string
+	PollInterval time.Duration
+	// Error is the reason of status "error" (zero otherwise).
+	Error         apperr.Detail
 	Items         []Item
 	SkippedVideos int
 }
@@ -146,12 +148,11 @@ func (s *Service) Callback(ctx context.Context, userID uint, oauthState, code, o
 	s.sweep()
 	st, ok := s.state.consumeState(oauthState, userID)
 	if !ok {
-		return "", apperr.Validation(msgStateInvalid)
+		return "", apperr.Validation("googlePhotos.stateInvalid", nil, "the sign-in link is invalid or expired")
 	}
 	url, err := s.finishSignin(ctx, st, code, oauthError)
 	if err != nil {
-		reason, _ := signinFailureReason(err)
-		s.state.failPick(st.pickID, "Sign-in failed: "+reason+".")
+		s.state.failPick(st.pickID, signinFailedDetail(err))
 		return "", err
 	}
 	return url, nil
@@ -161,16 +162,17 @@ func (s *Service) Callback(ctx context.Context, userID uint, oauthState, code, o
 func (s *Service) finishSignin(ctx context.Context, st pendingState, code, oauthError string) (string, error) {
 	switch {
 	case oauthError == "access_denied":
-		return "", apperr.Validation(msgSigninCancelled)
+		return "", apperr.Validation("googlePhotos.signinCancelled", nil, "the sign-in was cancelled")
 	case oauthError != "":
-		return "", apperr.Validation("Google answered %q", truncate(oauthError, 64))
+		return "", apperr.Validation("googlePhotos.oauthError", apperr.Params{"detail": truncate(oauthError, 64)},
+			"Google answered %q", truncate(oauthError, 64))
 	case code == "":
-		return "", apperr.Validation("Google sent no authorization code")
+		return "", apperr.Validation("googlePhotos.noCode", nil, "Google sent no authorization code")
 	}
 	cfg, hash, err := s.config(ctx, st.userID, st.connectorID)
 	if err != nil {
 		if errors.Is(err, apperr.ErrNotFound) {
-			return "", apperr.Validation("the connector does not exist any more")
+			return "", apperr.Validation("googlePhotos.connectorGone", nil, "the connector does not exist any more")
 		}
 		return "", err
 	}
@@ -187,7 +189,7 @@ func (s *Service) finishSignin(ctx context.Context, st pendingState, code, oauth
 	if !s.state.setSession(st.pickID, sess) {
 		// The dialog was closed (pick deleted) during the sign-in.
 		s.deleteSession(ctx, token.AccessToken, sess.ID)
-		return "", apperr.Validation("the selection was closed")
+		return "", apperr.Validation("googlePhotos.selectionClosed", nil, "the selection was closed")
 	}
 	return autocloseURL(sess.PickerURI), nil
 }
@@ -203,18 +205,20 @@ func (s *Service) exchange(ctx context.Context, cfg Config, code string) (*oauth
 		var re *oauth2.RetrieveError
 		if errors.As(err, &re) {
 			if re.ErrorCode != "" {
-				return nil, apperr.Upstream("Google refused the sign-in (%s)", truncate(re.ErrorCode, 64))
+				return nil, apperr.Upstream("googlePhotos.signinRefused", apperr.Params{"detail": truncate(re.ErrorCode, 64)},
+					"Google refused the sign-in (%s)", truncate(re.ErrorCode, 64))
 			}
 			status := 0
 			if re.Response != nil {
 				status = re.Response.StatusCode
 			}
-			return nil, apperr.Upstream("Google refused the sign-in (HTTP %d)", status)
+			return nil, apperr.Upstream("googlePhotos.signinRefusedStatus", apperr.Params{"status": status},
+				"Google refused the sign-in (HTTP %d)", status)
 		}
-		return nil, apperr.Upstream("%s", unreachableMessage(err))
+		return nil, unreachableError(err)
 	}
 	if token.AccessToken == "" {
-		return nil, apperr.Upstream("Google sent no access token")
+		return nil, apperr.Upstream("googlePhotos.noAccessToken", nil, "Google sent no access token")
 	}
 	return token, nil
 }
@@ -249,7 +253,7 @@ func (s *Service) Pick(ctx context.Context, userID, connectorID uint, pickID str
 func (s *Service) poll(ctx context.Context, connectorID uint, hash configHash, pickID, sessionID string) {
 	token, ok := s.state.token(connectorID, hash)
 	if !ok {
-		s.state.failPick(pickID, msgSigninExpired)
+		s.state.failPick(pickID, pickSigninExpired)
 		return
 	}
 	sess, err := s.client.getSession(ctx, token, sessionID)
@@ -260,7 +264,7 @@ func (s *Service) poll(ctx context.Context, connectorID uint, hash configHash, p
 	if !sess.MediaItemsSet {
 		interval := pollInterval(sess.PollingConfig)
 		if sessionTimedOut(sess, time.Now()) {
-			s.state.failPick(pickID, msgPickerTimeout)
+			s.state.failPick(pickID, pickPickerTimeout)
 			return
 		}
 		s.state.update(pickID, func(p *pick) { p.pollInterval = interval })
@@ -294,13 +298,14 @@ func (s *Service) poll(ctx context.Context, connectorID uint, hash configHash, p
 func (s *Service) pollFailed(pickID string, err error) {
 	switch {
 	case isStatus(err, http.StatusUnauthorized):
-		s.state.failPick(pickID, msgSigninExpired)
+		s.state.failPick(pickID, pickSigninExpired)
 	case isStatus(err, http.StatusNotFound):
-		s.state.failPick(pickID, msgPickerExpired)
+		s.state.failPick(pickID, pickPickerExpired)
 	case isTransient(err):
 		slog.Warn("googlephotos: poll picker session", "err", err)
 	default:
-		s.state.failPick(pickID, err.Error())
+		d, _ := apperr.DetailOf(upstream(err))
+		s.state.failPick(pickID, d)
 	}
 }
 
@@ -337,7 +342,7 @@ func (s *Service) Thumbnail(ctx context.Context, userID, connectorID uint, pickI
 	}
 	token, ok := s.state.token(connectorID, hash)
 	if !ok {
-		return nil, "", apperr.Validation(msgImportSignin)
+		return nil, "", errImportSignin()
 	}
 	body, contentType, err := s.client.download(ctx, token, item.BaseURL, sizeThumbnail)
 	if err != nil {
@@ -345,7 +350,7 @@ func (s *Service) Thumbnail(ctx context.Context, userID, connectorID uint, pickI
 	}
 	if !isImage(contentType) {
 		body.Close()
-		return nil, "", apperr.Upstream("Google Photos returned no image (Content-Type %q)", contentType)
+		return nil, "", errNoImage(contentType)
 	}
 	return body, contentType, nil
 }
@@ -369,7 +374,7 @@ func (s *Service) config(ctx context.Context, userID, connectorID uint) (Config,
 		return Config{}, configHash{}, err
 	}
 	if c.Type != Type {
-		return Config{}, configHash{}, apperr.Validation("connector %d is not a Google Photos connector", connectorID)
+		return Config{}, configHash{}, apperr.Validation(apperr.KeyInvalidRequest, nil, "connector %d is not a Google Photos connector", connectorID)
 	}
 	cfg, err := ParseConfig(stored)
 	if err != nil {
@@ -419,11 +424,12 @@ type imageSource struct {
 func (p imageSource) Image(ctx context.Context, assetID string, size photo.ImageSize) (photo.SourceImage, error) {
 	item, ok := p.svc.state.item(p.userID, p.connectorID, assetID)
 	if !ok {
-		return photo.SourceImage{}, apperr.Validation(msgSelectionExpired)
+		return photo.SourceImage{}, apperr.Validation("googlePhotos.selectionExpired", nil,
+			"The Google Photos selection expired. Pick the photos again.")
 	}
 	token, ok := p.svc.state.token(p.connectorID, p.hash)
 	if !ok {
-		return photo.SourceImage{}, apperr.Validation(msgImportSignin)
+		return photo.SourceImage{}, errImportSignin()
 	}
 	if size != photo.SizeOriginal {
 		return p.download(ctx, token, item, sizePreview)
@@ -449,13 +455,13 @@ func (p imageSource) download(ctx context.Context, token string, item mediaItem,
 	body, contentType, err := p.svc.client.download(ctx, token, item.BaseURL, size)
 	if err != nil {
 		if isStatus(err, http.StatusUnauthorized) {
-			return photo.SourceImage{}, apperr.Validation(msgImportSignin)
+			return photo.SourceImage{}, errImportSignin()
 		}
 		return photo.SourceImage{}, upstream(err)
 	}
 	if !isImage(contentType) {
 		body.Close()
-		return photo.SourceImage{}, apperr.Upstream("Google Photos returned no image (Content-Type %q)", contentType)
+		return photo.SourceImage{}, errNoImage(contentType)
 	}
 	return photo.SourceImage{Body: body, ContentType: contentType}, nil
 }
@@ -534,6 +540,36 @@ func signinFailureReason(err error) (reason string, known bool) {
 	return "internal error", false
 }
 
+// signinFailedDetail returns the pick error of a failed sign-in (a Callback
+// error): key "googlePhotos.signinFailed", params "detail" (the reason, see
+// signinFailureReason), "reasonKey" and "reasonParams" (key and params of
+// the reason, "reasonParams" only if not empty; "reasonKey" is
+// apperr.KeyInternal for an unexpected error), like photo.importAssetFailed.
+func signinFailedDetail(err error) apperr.Detail {
+	reason, known := signinFailureReason(err)
+	params := apperr.Params{"detail": reason, "reasonKey": apperr.KeyInternal}
+	if d, ok := apperr.DetailOf(err); known && ok {
+		params["reasonKey"] = d.Key
+		if len(d.Params) > 0 {
+			params["reasonParams"] = d.Params
+		}
+	}
+	return apperr.Detail{Key: "googlePhotos.signinFailed", Message: "Sign-in failed: " + reason + ".", Params: params}
+}
+
+// errImportSignin is the validation error for an import or thumbnail whose
+// Google sign-in expired.
+func errImportSignin() error {
+	return apperr.Validation("googlePhotos.importSigninExpired", nil, "The Google sign-in expired. Pick the photos again.")
+}
+
+// errNoImage is the upstream error for a Google answer that is not an
+// image (param "contentType").
+func errNoImage(contentType string) error {
+	return apperr.Upstream("googlePhotos.noImage", apperr.Params{"contentType": contentType},
+		"Google Photos returned no image (Content-Type %q)", contentType)
+}
+
 // truncate shortens s to at most n bytes (for values from the query
 // string that end up in messages).
 func truncate(s string, n int) string {
@@ -546,5 +582,10 @@ func truncate(s string, n int) string {
 // upstream marks an error of the client as an upstream error. The client's
 // messages are safe to show (they never contain the token).
 func upstream(err error) error {
-	return apperr.Upstream("%w", err)
+	var ae *APIError
+	if errors.As(err, &ae) {
+		key, params := ae.errorKey()
+		return apperr.Upstream(key, params, "%w", err)
+	}
+	return apperr.UpstreamFrom(err)
 }

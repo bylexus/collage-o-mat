@@ -3,6 +3,8 @@ package httpapi
 
 import (
 	"net/http"
+
+	"collageomat/internal/apperr"
 )
 
 // Middleware wraps a handler.
@@ -32,7 +34,7 @@ func NewRouter(static http.Handler, requireAuth Middleware, modules ...Module) h
 
 	// Unknown API paths always get a JSON 404, never the SPA.
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
-		WriteError(w, http.StatusNotFound, "not found")
+		WriteError(w, http.StatusNotFound, apperr.KeyNotFound, "not found")
 	})
 
 	mux.Handle("/", static)

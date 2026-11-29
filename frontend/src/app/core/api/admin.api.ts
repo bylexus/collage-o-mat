@@ -19,7 +19,7 @@ export class AdminApi {
   }
 
   /**
-   * Changes admin role, active flag, storage limit and (optional) password in one request. Fails with 409 for the
+   * Changes admin role, active flag, storage limit, language and (optional) password in one request. Fails with 409 for the
    * own account or if no active admin would remain.
    */
   updateUser(id: number, request: UpdateUserRequest): Observable<AdminUser> {

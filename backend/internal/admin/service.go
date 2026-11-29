@@ -1,6 +1,6 @@
 // Package admin contains the user management of the admin section: list,
-// create, edit (admin role, active flag, new password, storage limit) and
-// delete users. The users and sessions tables belong to the auth package;
+// create, edit (admin role, active flag, new password, storage limit, UI
+// language) and delete users. The users and sessions tables belong to the auth package;
 // the collages, photos, storage usage and avatars of a user are reached
 // only through the interfaces Collages, Usage, Quotas and Avatars.
 package admin
@@ -17,14 +17,26 @@ import (
 	"collageomat/internal/quota"
 )
 
-const (
-	msgSelfAdmin    = "you cannot change your own admin role"
-	msgSelfActive   = "you cannot deactivate your own account"
-	msgSelfPassword = "you cannot set your own password here; use the Profile page"
-	msgSelfDelete   = "you cannot delete your own account"
-	msgLastAdmin    = "at least one active admin must remain"
-	msgMaxStorage   = "maxStorageBytes must be 0 (unlimited) or more"
-)
+// Errors of the admin rules (fixed message, no params).
+func errSelfAdmin() error {
+	return apperr.Conflict("admin.selfAdmin", nil, "you cannot change your own admin role")
+}
+
+func errSelfActive() error {
+	return apperr.Conflict("admin.selfActive", nil, "you cannot deactivate your own account")
+}
+
+func errSelfPassword() error {
+	return apperr.Conflict("admin.selfPassword", nil, "you cannot set your own password here; use the Profile page")
+}
+
+func errSelfDelete() error {
+	return apperr.Conflict("admin.selfDelete", nil, "you cannot delete your own account")
+}
+
+func errLastAdmin() error {
+	return apperr.Conflict("admin.lastAdmin", nil, "at least one active admin must remain")
+}
 
 // Store is the persistence the service needs (implemented by GormStore).
 type Store interface {
@@ -35,8 +47,9 @@ type Store interface {
 	CreateUser(ctx context.Context, u *auth.User) error
 	// UpdateUser returns apperr.ErrNotFound if the user does not exist. An
 	// empty passwordHash keeps the password; a nil maxStorageBytes sets the
-	// server default (NULL).
-	UpdateUser(ctx context.Context, id uint, isAdmin, isActive bool, maxStorageBytes *int64, passwordHash string) error
+	// server default (NULL); a nil language sets the browser language
+	// preference (NULL).
+	UpdateUser(ctx context.Context, id uint, upd UserUpdate) error
 	DeleteSessions(ctx context.Context, userID uint) error
 	// DeleteUser returns apperr.ErrNotFound if the user does not exist.
 	DeleteUser(ctx context.Context, id uint) error
@@ -110,8 +123,23 @@ type Update struct {
 	// MaxStorageBytes is the own storage limit in bytes (0 = unlimited);
 	// nil sets the server default.
 	MaxStorageBytes *int64
+	// Language is the UI language (one of auth.SupportedLanguages); nil
+	// sets the browser language preference.
+	Language *string
 	// NewPassword is the new password; empty keeps the password.
 	NewPassword string
+}
+
+// UserUpdate is the new column state of a user for Store.UpdateUser.
+type UserUpdate struct {
+	IsAdmin  bool
+	IsActive bool
+	// MaxStorageBytes nil = NULL (server default).
+	MaxStorageBytes *int64
+	// Language nil = NULL (browser language preference).
+	Language *string
+	// PasswordHash empty keeps the password.
+	PasswordHash string
 }
 
 // Service holds the user management rules. Every changing method takes the
@@ -165,17 +193,21 @@ func (s *Service) ListUsers(ctx context.Context) ([]UserSummary, error) {
 }
 
 // CreateUser creates a new active user. maxStorageBytes is the own storage
-// limit (0 = unlimited) or nil for the server default. An invalid username,
-// password or limit gives an apperr validation error, an existing username
-// apperr.Conflict.
+// limit (0 = unlimited) or nil for the server default. language is the UI
+// language or nil for the browser language preference. An invalid
+// username, password, limit or language gives an apperr validation error,
+// an existing username apperr.Conflict.
 func (s *Service) CreateUser(
-	ctx context.Context, username, password string, isAdmin bool, maxStorageBytes *int64,
+	ctx context.Context, username, password string, isAdmin bool, maxStorageBytes *int64, language *string,
 ) (*UserSummary, error) {
 	name, err := auth.NormalizeUsername(username)
 	if err != nil {
-		return nil, apperr.Validation("%s", err.Error())
+		return nil, err
 	}
 	if err := validateMaxStorage(maxStorageBytes); err != nil {
+		return nil, err
+	}
+	if err := auth.ValidateLanguage(language); err != nil {
 		return nil, err
 	}
 	hash, err := hashValidPassword(password)
@@ -184,6 +216,7 @@ func (s *Service) CreateUser(
 	}
 	u := auth.User{
 		Username: name, PasswordHash: hash, IsAdmin: isAdmin, IsActive: true, MaxStorageBytes: maxStorageBytes,
+		Language: language,
 	}
 	err = s.tx.InTx(ctx, func(ctx context.Context) error {
 		exists, err := s.store.UsernameExists(ctx, name)
@@ -191,7 +224,8 @@ func (s *Service) CreateUser(
 			return err
 		}
 		if exists {
-			return apperr.Conflict("username %q is already taken", name)
+			return apperr.Conflict("admin.usernameTaken", apperr.Params{"username": name},
+				"username %q is already taken", name)
 		}
 		return s.store.CreateUser(ctx, &u)
 	})
@@ -205,22 +239,25 @@ func (s *Service) CreateUser(
 	return &UserSummary{User: u, EffectiveMaxStorageBytes: quota.Effective(u.MaxStorageBytes, def)}, nil
 }
 
-// UpdateUser sets the admin and active flags, the own storage limit and,
-// if given, a new password of the user id in one transaction. An admin may
-// change their own storage limit. Deactivating the user or setting a new
+// UpdateUser sets the admin and active flags, the own storage limit, the UI
+// language and, if given, a new password of the user id in one transaction. An admin may
+// change their own storage limit and language. Deactivating the user or setting a new
 // password deletes all sessions of the user. Errors: apperr.ErrNotFound
 // for an unknown user, apperr.Conflict for a self-protection rule or if no
 // active admin would remain, an apperr validation error for an invalid
-// password or limit.
+// password, limit or language.
 func (s *Service) UpdateUser(ctx context.Context, actorID, id uint, upd Update) (*UserSummary, error) {
 	self := actorID == id
 	if err := validateMaxStorage(upd.MaxStorageBytes); err != nil {
 		return nil, err
 	}
+	if err := auth.ValidateLanguage(upd.Language); err != nil {
+		return nil, err
+	}
 	var hash string
 	if upd.NewPassword != "" {
 		if self {
-			return nil, apperr.Conflict(msgSelfPassword)
+			return nil, errSelfPassword()
 		}
 		var err error
 		if hash, err = hashValidPassword(upd.NewPassword); err != nil {
@@ -233,12 +270,16 @@ func (s *Service) UpdateUser(ctx context.Context, actorID, id uint, upd Update) 
 			return err
 		}
 		if self && upd.IsAdmin != u.IsAdmin {
-			return apperr.Conflict(msgSelfAdmin)
+			return errSelfAdmin()
 		}
 		if self && upd.IsActive != u.IsActive {
-			return apperr.Conflict(msgSelfActive)
+			return errSelfActive()
 		}
-		if err := s.store.UpdateUser(ctx, id, upd.IsAdmin, upd.IsActive, upd.MaxStorageBytes, hash); err != nil {
+		err = s.store.UpdateUser(ctx, id, UserUpdate{
+			IsAdmin: upd.IsAdmin, IsActive: upd.IsActive, MaxStorageBytes: upd.MaxStorageBytes,
+			Language: upd.Language, PasswordHash: hash,
+		})
+		if err != nil {
 			return err
 		}
 		if !upd.IsActive || hash != "" {
@@ -262,7 +303,7 @@ func (s *Service) UpdateUser(ctx context.Context, actorID, id uint, upd Update) 
 // apperr.Conflict for the own account or if no active admin would remain.
 func (s *Service) DeleteUser(ctx context.Context, actorID, id uint) error {
 	if actorID == id {
-		return apperr.Conflict(msgSelfDelete)
+		return errSelfDelete()
 	}
 	// Check the rules before any data is removed, and log the user out so
 	// that no new collages appear while they are deleted.
@@ -277,7 +318,7 @@ func (s *Service) DeleteUser(ctx context.Context, actorID, id uint) error {
 				return err
 			}
 			if n <= 1 {
-				return apperr.Conflict(msgLastAdmin)
+				return errLastAdmin()
 			}
 		}
 		return s.store.DeleteSessions(ctx, id)
@@ -356,7 +397,7 @@ func (s *Service) ensureActiveAdmin(ctx context.Context) error {
 		return err
 	}
 	if n == 0 {
-		return apperr.Conflict(msgLastAdmin)
+		return errLastAdmin()
 	}
 	return nil
 }
@@ -365,7 +406,7 @@ func (s *Service) ensureActiveAdmin(ctx context.Context) error {
 // storage limit; nil (server default) is valid.
 func validateMaxStorage(maxStorageBytes *int64) error {
 	if maxStorageBytes != nil && *maxStorageBytes < 0 {
-		return apperr.Validation(msgMaxStorage)
+		return apperr.Validation("admin.maxStorageNegative", nil, "maxStorageBytes must be 0 (unlimited) or more")
 	}
 	return nil
 }
@@ -374,7 +415,7 @@ func validateMaxStorage(maxStorageBytes *int64) error {
 // and returns the bcrypt hash.
 func hashValidPassword(password string) (string, error) {
 	if err := auth.ValidatePassword(password); err != nil {
-		return "", apperr.Validation("%s", err.Error())
+		return "", err
 	}
 	return auth.HashPassword(password)
 }

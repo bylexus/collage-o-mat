@@ -40,7 +40,7 @@ const (
 	statusPicking pickStatus = "picking"
 	// statusDone: the items are listed.
 	statusDone pickStatus = "done"
-	// statusError: the pick failed (errMsg says why).
+	// statusError: the pick failed (errDetail says why).
 	statusError pickStatus = "error"
 )
 
@@ -88,7 +88,7 @@ type pick struct {
 	googleSessionID string
 	pickerURI       string
 	status          pickStatus
-	errMsg          string
+	errDetail       apperr.Detail
 	pollInterval    time.Duration
 	items           []mediaItem
 	skippedVideos   int
@@ -102,7 +102,7 @@ type pick struct {
 // pickView is a copy of the public data of a pick.
 type pickView struct {
 	Status        pickStatus
-	Error         string
+	Error         apperr.Detail
 	PollInterval  time.Duration
 	Items         []mediaItem
 	SkippedVideos int
@@ -111,7 +111,7 @@ type pickView struct {
 func (p *pick) view() pickView {
 	return pickView{
 		Status:        p.status,
-		Error:         p.errMsg,
+		Error:         p.errDetail,
 		PollInterval:  p.pollInterval,
 		Items:         p.items, // never changed after done; safe to share
 		SkippedVideos: p.skippedVideos,
@@ -206,7 +206,8 @@ func (s *state) addPick(userID, connectorID uint, sess *pickingSession) (pickID,
 		}
 	}
 	if n >= maxPicksPerUser {
-		return "", "", apperr.TooManyRequests("Too many open Google Photos selections. Close the import dialog and try again.")
+		return "", "", apperr.TooManyRequests("googlePhotos.tooManyPicks", nil,
+			"Too many open Google Photos selections. Close the import dialog and try again.")
 	}
 	p := &pick{
 		id:           randomID(18),
@@ -326,12 +327,13 @@ func (s *state) setSession(pickID string, sess pickingSession) bool {
 	return true
 }
 
-// failPick sets a pick (not done) to status error with a user-safe message.
-func (s *state) failPick(pickID, msg string) {
+// failPick sets a pick (not done) to status error with a user-safe error
+// (key, English message, params).
+func (s *state) failPick(pickID string, detail apperr.Detail) {
 	s.update(pickID, func(p *pick) {
 		if p.status != statusDone {
 			p.status = statusError
-			p.errMsg = msg
+			p.errDetail = detail
 		}
 	})
 }
@@ -441,7 +443,7 @@ func (s *state) sweep() []staleSession {
 		// The user did not finish the sign-in in time.
 		if p, ok := s.picks[st.pickID]; ok && p.status == statusSignin {
 			p.status = statusError
-			p.errMsg = msgSigninTimeout
+			p.errDetail = pickSigninTimeout
 		}
 	}
 	for id, t := range s.tokens {

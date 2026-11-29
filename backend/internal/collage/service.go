@@ -199,7 +199,7 @@ func (s *Service) Create(ctx context.Context, userID uint, name string, settings
 		return nil, err
 	}
 	if !settings.IsObject() {
-		return nil, apperr.Validation("settings must be a JSON object")
+		return nil, apperr.Validation(apperr.KeyInvalidRequest, nil, "settings must be a JSON object")
 	}
 	c := Collage{UserID: userID, Name: name, Settings: settings}
 	if err := s.store.Create(ctx, &c); err != nil {
@@ -312,7 +312,7 @@ func (s *Service) replaceTexts(ctx context.Context, collageID uint, texts []Text
 		return err
 	}
 	if len(foreign) > 0 {
-		return apperr.Validation("text id %q belongs to another collage", foreign[0])
+		return apperr.Validation(apperr.KeyInvalidRequest, nil, "text id %q belongs to another collage", foreign[0])
 	}
 	return s.store.ReplaceTexts(ctx, collageID, rows)
 }
@@ -321,7 +321,7 @@ func (s *Service) replaceTexts(ctx context.Context, collageID uint, texts []Text
 // database.
 func validLayout(layout Layout) error {
 	if !layout.Settings.IsObject() {
-		return apperr.Validation("settings must be a JSON object")
+		return apperr.Validation(apperr.KeyInvalidRequest, nil, "settings must be a JSON object")
 	}
 	if err := validPhotoUpdates(layout.Photos); err != nil {
 		return err
@@ -332,16 +332,16 @@ func validLayout(layout Layout) error {
 // validPhotoUpdates checks the photo list of a layout save.
 func validPhotoUpdates(photos []PhotoPropsUpdate) error {
 	if photos == nil {
-		return apperr.Validation("photos must be a list")
+		return apperr.Validation(apperr.KeyInvalidRequest, nil, "photos must be a list")
 	}
 	seen := make(map[uint]bool, len(photos))
 	for _, p := range photos {
 		if seen[p.ID] {
-			return apperr.Validation("duplicate photo id %d", p.ID)
+			return apperr.Validation(apperr.KeyInvalidRequest, nil, "duplicate photo id %d", p.ID)
 		}
 		seen[p.ID] = true
 		if !p.Props.IsObject() {
-			return apperr.Validation("props of photo %d must be a JSON object", p.ID)
+			return apperr.Validation(apperr.KeyInvalidRequest, nil, "props of photo %d must be a JSON object", p.ID)
 		}
 	}
 	return nil
@@ -350,22 +350,22 @@ func validPhotoUpdates(photos []PhotoPropsUpdate) error {
 // validTexts checks the text list of a layout save.
 func validTexts(texts []TextData) error {
 	if texts == nil {
-		return apperr.Validation("texts must be a list")
+		return apperr.Validation(apperr.KeyInvalidRequest, nil, "texts must be a list")
 	}
 	seen := make(map[string]bool, len(texts))
 	for _, t := range texts {
 		if t.ID == "" {
-			return apperr.Validation("text id is required")
+			return apperr.Validation(apperr.KeyInvalidRequest, nil, "text id is required")
 		}
 		if len(t.ID) > MaxTextIDLength {
-			return apperr.Validation("text id must be at most %d characters", MaxTextIDLength)
+			return apperr.Validation(apperr.KeyInvalidRequest, nil, "text id must be at most %d characters", MaxTextIDLength)
 		}
 		if seen[t.ID] {
-			return apperr.Validation("duplicate text id %q", t.ID)
+			return apperr.Validation(apperr.KeyInvalidRequest, nil, "duplicate text id %q", t.ID)
 		}
 		seen[t.ID] = true
 		if !t.Props.IsObject() {
-			return apperr.Validation("props of text %q must be a JSON object", t.ID)
+			return apperr.Validation(apperr.KeyInvalidRequest, nil, "props of text %q must be a JSON object", t.ID)
 		}
 	}
 	return nil
@@ -385,10 +385,11 @@ func textData(texts []CollageText) []TextData {
 func validName(name string) (string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return "", apperr.Validation("name is required")
+		return "", apperr.Validation("collage.nameRequired", nil, "name is required")
 	}
 	if utf8.RuneCountInString(name) > MaxNameLength {
-		return "", apperr.Validation("name must be at most %d characters", MaxNameLength)
+		return "", apperr.Validation("collage.nameTooLong", apperr.Params{"max": MaxNameLength},
+			"name must be at most %d characters", MaxNameLength)
 	}
 	return name, nil
 }

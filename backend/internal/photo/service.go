@@ -153,7 +153,7 @@ func ParseImageSize(s string) (ImageSize, error) {
 	case SizeOriginal:
 		return SizeOriginal, nil
 	}
-	return "", apperr.Validation("size must be %q or %q", SizePreview, SizeOriginal)
+	return "", apperr.Validation(apperr.KeyInvalidRequest, nil, "size must be %q or %q", SizePreview, SizeOriginal)
 }
 
 // ImportResult is the result of an import or upload.
@@ -226,10 +226,10 @@ func (s *Service) Import(ctx context.Context, userID, collageID, connectorID uin
 	}
 	q := Quota{UserID: userID, Limit: limit}
 	if connectorID == 0 {
-		return ImportResult{}, apperr.Validation("connectorId is required")
+		return ImportResult{}, apperr.Validation(apperr.KeyInvalidRequest, nil, "connectorId is required")
 	}
 	if size != SizePreview && size != SizeOriginal {
-		return ImportResult{}, apperr.Validation("size must be %q or %q", SizePreview, SizeOriginal)
+		return ImportResult{}, apperr.Validation(apperr.KeyInvalidRequest, nil, "size must be %q or %q", SizePreview, SizeOriginal)
 	}
 	ids, err := normalizeAssetIDs(assetIDs)
 	if err != nil {
@@ -410,7 +410,7 @@ func readUpload(body io.Reader) ([]byte, error) {
 		return nil, fmt.Errorf("upload is larger than %d MiB: %w", MaxUploadBytes>>20, apperr.ErrTooLarge)
 	}
 	if len(data) == 0 {
-		return nil, apperr.Validation("the uploaded file is empty")
+		return nil, apperr.Validation("upload.empty", nil, "the uploaded file is empty")
 	}
 	return data, nil
 }
@@ -441,10 +441,17 @@ func (s *Service) download(ctx context.Context, src Source, assetID string, size
 }
 
 // assetError adds the asset ID to an import error. Upstream errors keep
-// their kind, so the client sees the asset ID and the reason.
+// their kind, so the client sees the asset ID and the reason: key
+// "photo.importAssetFailed", params "assetId", "detail" (message of the
+// reason), "reasonKey" and "reasonParams" (key and params of the reason,
+// "reasonParams" only if not empty).
 func assetError(assetID string, err error) error {
-	if _, ok := apperr.AsUpstream(err); ok {
-		return apperr.Upstream("import of asset %q failed: %w", assetID, err)
+	if u, ok := apperr.AsUpstream(err); ok {
+		params := apperr.Params{"assetId": assetID, "detail": u.Message, "reasonKey": u.Key}
+		if len(u.Params) > 0 {
+			params["reasonParams"] = u.Params
+		}
+		return apperr.Upstream("photo.importAssetFailed", params, "import of asset %q failed: %w", assetID, err)
 	}
 	return fmt.Errorf("import asset %q: %w", assetID, err)
 }
@@ -501,10 +508,10 @@ func normalizeAssetIDs(assetIDs []string) ([]string, error) {
 	for _, id := range assetIDs {
 		id = strings.TrimSpace(id)
 		if id == "" {
-			return nil, apperr.Validation("assetIds must not contain empty values")
+			return nil, apperr.Validation(apperr.KeyInvalidRequest, nil, "assetIds must not contain empty values")
 		}
 		if len(id) > maxAssetIDLength {
-			return nil, apperr.Validation("asset ID is longer than %d characters", maxAssetIDLength)
+			return nil, apperr.Validation(apperr.KeyInvalidRequest, nil, "asset ID is longer than %d characters", maxAssetIDLength)
 		}
 		if !seen[id] {
 			seen[id] = true
@@ -512,10 +519,11 @@ func normalizeAssetIDs(assetIDs []string) ([]string, error) {
 		}
 	}
 	if len(ids) == 0 {
-		return nil, apperr.Validation("assetIds must contain at least one asset ID")
+		return nil, apperr.Validation(apperr.KeyInvalidRequest, nil, "assetIds must contain at least one asset ID")
 	}
 	if len(ids) > MaxImportAssets {
-		return nil, apperr.Validation("at most %d assets can be imported at once", MaxImportAssets)
+		return nil, apperr.Validation("photo.tooManyAssets", apperr.Params{"max": MaxImportAssets},
+			"at most %d assets can be imported at once", MaxImportAssets)
 	}
 	return ids, nil
 }

@@ -46,15 +46,15 @@ package-level mutable state.
 
 | Package | Responsibility |
 |---|---|
-| `auth` | Users, sessions (cookie token, SHA-256 hash in DB), login rate limit (`LoginLimiter`), `RequireAuth` (rejects inactive users; updates `users.last_active_at` max. once per hour), `RequireAdmin` (403 for non-admins, used after `RequireAuth`), `auth.UserID(r)`, `auth.SessionID(r)`. `PasswordChanger` (implements `profile.Passwords`, uses the same `LoginLimiter` instance as the login). Declares `AvatarVersions` (implemented by `profile.Service`) for the user DTO. Older code, no store/service split |
+| `auth` | Users (incl. the language setting: `language.go` with the allowed values and `ValidateLanguage`), sessions (cookie token, SHA-256 hash in DB), login rate limit (`LoginLimiter`), `RequireAuth` (rejects inactive users; updates `users.last_active_at` max. once per hour), `RequireAdmin` (403 for non-admins, used after `RequireAuth`), `auth.UserID(r)`, `auth.SessionID(r)`. `PasswordChanger` (implements `profile.Passwords`, uses the same `LoginLimiter` instance as the login). Declares `AvatarVersions` (implemented by `profile.Service`) for the user DTO. Older code, no store/service split |
 | `collage` | Collages, texts, layout save (one transaction) |
 | `photo` | Photo rows and files, connector import (preview: stored as downloaded; original: `process.go` calls `imaging`, no scaling; `SourcesByType` in `sources.go` picks the `Sources` of the connector type), local upload (`process.go`: calls `imaging`, long edge ≤ 2560 px), file serving. Stores the file size in `photos.size_bytes` and checks the storage limit when a photo is stored (see [Storage quota](#storage-quota)); `RecalcSizes` (`recalc.go`) for the CLI `photos recalc-size` |
 | `connector` | Connectors per user, `Kind` registry (strategy per connector type), config encrypted with `secretbox` |
 | `connector/immich` | Immich HTTP client, album/asset listing, thumbnail proxy |
 | `connector/synology` | Synology Photos (DSM 7) Web API client with session cache, album/folder/item listing (Personal Space, shared albums, Shared Space), thumbnail proxy, import source. See [Synology connector](#synology-connector) |
 | `connector/googlephotos` | Google Photos Picker API: OAuth sign-in per import (`golang.org/x/oauth2`), in-memory token cache and picks (selections), picker session client, thumbnail proxy, import source. See [Google Photos connector](#google-photos-connector) |
-| `profile` | Profile of the session user: password change (through the `Passwords` interface), avatar (upload → `imaging` square ≤ 500×500 JPEG, store, serve, delete), own storage usage (through the `Storage` interface, `*quota.Service`) |
-| `admin` | User management for admins (`/api/admin/users...`): list with usage counts and storage usage, create, update (admin/active flags, own storage limit, new password), delete with all data. Rules: an admin cannot change (except the own storage limit), set the password of or delete the own account; at least one active admin always remains (checked in the same transaction). Deactivate and new password delete the user's sessions. Delete: each collage through `collage.Service.Delete` (rows + photo directory), then the `users` row (FK cascade). Interfaces: `Collages` (`*collage.Service`), `Usage` (`collage.UserUsage`), `Quotas` (`*quota.Service`), `Avatars` (`*profile.Service`) |
+| `profile` | Profile of the session user: password change (through the `Passwords` interface), language setting, avatar (upload → `imaging` square ≤ 500×500 JPEG, store, serve, delete), own storage usage (through the `Storage` interface, `*quota.Service`) |
+| `admin` | User management for admins (`/api/admin/users...`): list with usage counts and storage usage, create, update (admin/active flags, own storage limit, language, new password), delete with all data. Rules: an admin cannot change (except the own storage limit), set the password of or delete the own account; at least one active admin always remains (checked in the same transaction). Deactivate and new password delete the user's sessions. Delete: each collage through `collage.Service.Delete` (rows + photo directory), then the `users` row (FK cascade). Interfaces: `Collages` (`*collage.Service`), `Usage` (`collage.UserUsage`), `Quotas` (`*quota.Service`), `Avatars` (`*profile.Service`) |
 | `settings` | System-wide settings (`/api/admin/settings`): typed `Settings` struct, one `system_settings` row per field (key = JSON name), defaults in `Defaults()`, rules in `validate()`. New setting = new field, no migration. `maxUserStorageBytes` (default 2·10⁹, 0 = unlimited) is the server default storage limit per user (see [Storage quota](#storage-quota)) |
 | `quota` | Storage limit per user: effective limit (`users.max_storage_bytes` or the server default), usage (`Usage`, `UsedBytesAllUsers`), pure helpers (`Exceeds`, `Full`, `Effective`, `FormatBytes`) and the 409 errors (`FullError`, `PhotoError`, `CopyError`). No handler. Does not import `photo`, `collage`, `admin` or `profile`; they import it only for the helpers and get `*quota.Service` through own interfaces (`photo.Quotas`, `collage.Quotas`, `admin.Quotas`, `profile.Storage`). Interfaces: `Store` (own `GormStore` on `users`), `UsedBytes` (`photo.GormStore`), `Settings` (`*settings.Service`) |
 
@@ -64,15 +64,43 @@ Rules:
   in the provider package (example: `collage.Photos` implemented in `internal/photo/collage_photos.go`).
 - Ownership: service methods take the session `userID`. A missing record **or** one of another user gives
   `apperr.ErrNotFound` → 404.
-- Errors: services return `apperr` errors; `httpapi.WriteServiceError` maps them to HTTP status +
-  `{"error": "..."}`. Unknown errors → 500, real error logged. Wrap errors with context (`%w`).
+- Errors: services return `apperr` errors; `httpapi.WriteServiceError` maps them to HTTP status + the
+  error body (see [Error responses](#error-responses)). Unknown errors → 500 (`internal`), real error
+  logged. Wrap errors with context (`%w`).
+
+### Error responses
+
+Every API error has the body `{"errorKey": "<key>", "msg": "<English text>", "params": {...}}` (`params`
+omitted when empty). The backend stays language-free; the frontend shows a translated text per key.
+
+- **`errorKey`:** stable string, independent of the HTTP status. Own keys `<domain>.<camelCaseKey>` (e.g.
+  `auth.invalidLogin`, `quota.photo`) for errors that a user can cause in the UI. Generic keys for
+  technical errors that the UI never sends (`request.invalid`, `request.invalidJson`,
+  `request.unsupportedMediaType`, `request.tooLarge`, `notFound`, `conflict`, `tooManyRequests`,
+  `upstream`, `internal`, `auth.unauthorized`, `auth.forbidden`); the English detail stays in `msg`.
+- **`params`:** raw values that the frontend formats in the UI locale (numbers as numbers, e.g. bytes,
+  minutes; names as strings). Text of a third-party service (Immich, Synology, Google, network errors) goes
+  into the param `detail` and is shown untranslated inside the translated sentence.
+- **Backend:** `apperr.Validation` / `Conflict` / `TooManyRequests` / `Upstream(key, params, format,
+  args...)`, `apperr.WithKey(key, params, err)` (key for a client error), `apperr.UpstreamFrom(err)`,
+  `apperr.DetailOf(err)`; handlers write errors with `httpapi.WriteError(w, status, errorKey, msg)` /
+  `httpapi.WriteErrorParams(..., params)`. Signatures, key rules and the generic keys: package comment of
+  `backend/internal/apperr/apperr.go`.
+- **Frontend:** `errorMessage(err, fallback?)` (`shared/error-message.ts`) → `localizeError(errorKey,
+  params, msg)` (`shared/error-texts.ts`, one `$localize` text per key, ID `@@error.<errorKey>`). Unknown
+  key or missing/wrong param → the English `msg`. Status 0 → network text; no error body → fallback.
+- The same `errorKey` + `params` (next to the English `error` text) are in the connector test result
+  (`connector.TestResult`, `POST /api/connectors/{id}/test`) and in the Google Photos pick status (`error`
+  status). The server-rendered OAuth callback failure page stays English.
+- A new user-reachable error needs an own key and a text in `frontend/src/app/shared/error-texts.ts` (and
+  its German translation, see [development.md](development.md#translations)).
 
 ### Shared packages
 
 | Package | Content |
 |---|---|
-| `httpapi` | Router (`NewRouter`), `Module` interface, JSON read/write, `PathID`, middleware (logging, recover, require JSON content type), error mapping |
-| `apperr` | `ErrNotFound`, `ErrConflict`, `ErrTooLarge`, `ErrTooManyRequests`, validation error, upstream error |
+| `httpapi` | Router (`NewRouter`), `Module` interface, JSON read/write, `Nullable[T]` (request field: missing vs. `null`), `PathID`, middleware (logging, recover, require JSON content type), error body (`WriteError`, `WriteErrorParams`) and error mapping (`WriteServiceError`) |
+| `apperr` | `ErrNotFound`, `ErrConflict`, `ErrTooLarge`, `ErrTooManyRequests`, validation error, upstream error; every client error has a `Detail` (error key, English message, params) and the generic key constants (see [Error responses](#error-responses)) |
 | `db` | Open SQLite with pragmas, `AutoMigrate`, transactor |
 | `jsoncol` | GORM column type for JSON stored as `TEXT` |
 | `imaging` | Uploaded images (JPEG, PNG, WebP): format check, header check (≤ 60 MP), decode, EXIF orientation, flatten on white, optional square center crop, downscale, JPEG encode. `DecodeLimiter`: one instance per server (made in `main.go`, 2 slots), shared by `photo` and `profile` |
@@ -132,8 +160,10 @@ Rules:
   limit (`quota.FullError`); duplicate refuses before any copy if used + size of the source collage is
   over the limit (`quota.CopyError`). A photo that does not fit stops an import like any other error;
   photos imported before stay. A duplicate stays all-or-nothing.
-- **Error:** `apperr.Conflict` → 409, e.g. `{"error": "storage limit reached: 1.95 GB of 2 GB used, the
-  photo needs 3.1 MB"}`. The frontend shows the server message.
+- **Error:** `apperr.Conflict` → 409, e.g. `{"errorKey": "quota.photo", "msg": "storage limit reached:
+  1.95 GB of 2 GB used, the photo needs 3.1 MB", "params": {"usedBytes": 1950000000, "limitBytes":
+  2000000000, "neededBytes": 3100000}}` (keys `quota.full`, `quota.photo`, `quota.copy`). The frontend
+  formats the byte params in the UI locale.
 - Lowering a limit below the used bytes keeps the existing photos; only new photos are refused.
 
 ### Synology connector
@@ -325,19 +355,46 @@ Connection test: a real test needs a sign-in, so `Test` exchanges the dummy code
 redirect URI before the code: `invalid_grant` → OK; `invalid_client` / `unauthorized_client` → "Client ID
 or client secret is wrong"; `redirect_uri_mismatch` → "Redirect URI is not registered in Google Cloud";
 other code → "Google answered: <code>"; no code → "Google answered with HTTP status N"; network error →
-"Google cannot be reached: …".
+"Google cannot be reached: …". Each result has its `errorKey` (`googlePhotos.test*`, `googlePhotos.oauth*`).
 
 ## Frontend (`frontend/`)
 
 Angular 22 standalone components, signals, `inject()`, new control flow, OnPush, Angular Material. No state
-library. UI language English, all texts marked for i18n (build-time Angular i18n, source locale `en`).
+library.
+
+### UI language (runtime i18n)
+
+UI languages: English (`en`, source locale) and German (`de`, Swiss spelling `ss`). All texts are marked for
+Angular i18n (`i18n="@@<feature>.<key>"`, `$localize`). One bundle; the translations are loaded at runtime
+(`loadTranslations()` of `@angular/localize`), not with `ng build --localize`.
+
+- **Resolution** (`main.ts`, before `bootstrapApplication`): `fetchInitialUser()` (`core/initial-user.ts`,
+  plain `fetch('/api/auth/me')`, 401/error = not signed in) → language = `users.language` of the user, else
+  the first entry of `navigator.languages` with primary subtag `en` or `de` (e.g. `['fr-CH', 'de-CH', 'en']`
+  → `de`), else `en`. The login page always uses the browser preference.
+- **Loading** (`loadLanguage`): for `de` the lazy chunks `src/locale/messages.de.json` (hashed, no stale
+  cache) and the Angular locale data `de-CH`. Sets `$localize.locale` and `<html lang>`. Format locale
+  (`LOCALE_ID`, `DatePipe`, `Intl.NumberFormat`): `en` → `en-US`, `de` → `de-CH`. A missing translation
+  shows the English source text (console warning).
+- **Bootstrap:** the app code (`app.config`, `app`) is imported dynamically after the translations are
+  loaded, so module-level `$localize` constants are translated. Static imports in `main.ts` must stay free
+  of `$localize`. The `/me` user is handed to `AuthService` with the token `INITIAL_USER` (no second `/me`).
+- **Full page reload** (`location.assign` / `location.reload`) after login, after logout, on a session 401
+  (`auth.interceptor.ts` → `/login?returnUrl=...`) and after a language change in the profile. The new page
+  load resolves the language again.
+- **Files:** `src/app/core/i18n/languages.ts` (supported languages, must match
+  `backend/internal/auth/language.go`; browser detection, `resolveLanguage`, format locales, language
+  names), `src/app/core/i18n/load-language.ts`, `src/app/core/initial-user.ts`, `src/locale/messages.json`
+  (extraction output, not used at runtime), `src/locale/messages.de.json` (German),
+  `src/app/shared/error-texts.ts` (texts of the API error keys). Workflow: [development.md](development.md#translations).
 
 | Path | Content |
 |---|---|
 | `src/app/app.routes.ts` | Routes: `login` (own layout); `AppShell` with `authGuard` and the children `collages`, `collages/:id` (editor), `settings/connectors`, `profile`, `about`, `admin` (`adminGuard`; tab children `users`, `settings`) |
 | `src/app/layout/app-shell.*` | `AppShell`: base layout of all signed-in pages (main toolbar + page outlet). Toolbar: round profile button (`UserAvatar`) opens a `mat-menu` (username, Admin badge, Profile, Log out); for admins an icon button `manage_accounts` (Administration) left of About |
 | `src/app/core/api/` | One API service per resource (`CollageApi`, `PhotoApi`, `ConnectorApi`, `ImmichApi`, `SynologyApi`, `GooglePhotosApi`, `AuthApi`, `ProfileApi`, `AdminApi`) |
-| `src/app/core/models/` | Typed DTOs and JSON props models (`collage.ts`, `photo.ts`, `text.ts`, `shadow.ts`, `layout.ts`); connector DTOs (`connector.ts`, `immich.ts`, `synology.ts`, `google-photos.ts`) and the neutral import types `SourceAlbum`, `SourceAsset`, `SourceAssetPage` (`source.ts`) |
+| `src/app/core/i18n/` | UI language: supported languages, resolution, loading of translations and locale data (see [UI language](#ui-language-runtime-i18n)) |
+| `src/app/core/models/` | Typed DTOs (incl. `api-error.ts`: error body) and JSON props models (`collage.ts`, `photo.ts`, `text.ts`, `shadow.ts`, `layout.ts`); connector DTOs (`connector.ts`, `immich.ts`, `synology.ts`, `google-photos.ts`) and the neutral import types `SourceAlbum`, `SourceAsset`, `SourceAssetPage` (`source.ts`) |
 | `src/app/features/editor/` | Editor page and store (`editor.store.ts`), undo history, auto save |
 | `features/editor/canvas/` | Konva rendering, transformers, crop mode, viewport, export renderer, adjusted/blurred image copies |
 | `features/editor/arrange/` | Pure arrangement functions (grid, center, random heap, masonry, lanes, justified lines) |
@@ -355,9 +412,9 @@ duplicates), `error` (message, "Try again", "Show picked photos" if photos are p
 deletes all its picks). All dialogs share the generic presentational components `AssetGrid<T extends SourceAsset>` (`asset-grid.ts`, thumbnail URL as function input) and (Immich, Synology) `AlbumList<T extends SourceAlbum>` (`album-list.ts`), `import-size.ts` (preview/original choice in localStorage) and `original-size.ts` |
 | `src/app/features/connectors/` | Connector settings page ("Add connector" menu per type), connector dialog, one config form per type (`immich-config-form.ts`, `synology-config-form.ts`, `google-photos-config-form.ts`: client ID, client secret, read-only redirect URI of the current origin with copy button), `connector-types.ts`; the connector card shows the URL (Immich, Synology) or the client ID (Google Photos) |
 | `features/editor/export/` | PNG/JPG export dialog |
-| `src/app/features/admin/` | Admin page (tab nav): Users tab (table with avatar, flags, last activity date (`DatePipe 'mediumDate'`, `—` if none), counts, storage "used / max" (red when full, "(default)" without own limit); create, edit and type-username delete dialogs; create and edit set an own storage limit or the server default (`storage-limit.ts`)), Settings tab (server default storage limit in GB, 1 GB = 10⁹ bytes) |
-| `src/app/features/profile/` | Profile page: info (username, Admin badge, member since, storage usage), avatar card (upload, remove), change password card |
-| `src/app/shared/` | `ConfirmDialog`, `NotificationService`, `errorMessage(err)`, `UserAvatar` (round avatar image or first letter of the username), `storage-size.ts` (GB conversion and formatting, 1 GB = 10⁹ bytes) |
+| `src/app/features/admin/` | Admin page (tab nav): Users tab (table with avatar, flags, last activity date (`DatePipe 'mediumDate'`, `—` if none), counts, storage "used / max" (red when full, "(default)" without own limit), language (Browser default / English / Deutsch); create, edit and type-username delete dialogs; create and edit set an own storage limit or the server default (`storage-limit.ts`) and the language (`user-language.ts`)), Settings tab (server default storage limit in GB, 1 GB = 10⁹ bytes) |
+| `src/app/features/profile/` | Profile page: info (username, Admin badge, member since, storage usage), avatar card (upload, remove), language card (`mat-select` Browser default / English / Deutsch; a change saves at once and reloads the page), change password card |
+| `src/app/shared/` | `ConfirmDialog`, `NotificationService`, `errorMessage(err)` + `error-texts.ts` (`localizeError`, see [Error responses](#error-responses)), `UserAvatar` (round avatar image or first letter of the username), `storage-size.ts` (GB conversion and formatting, 1 GB = 10⁹ bytes) |
 
 Rules: only `core/api` services use `HttpClient`. Page components load data and hold state; dialogs and
 presentational components use `input()`/`output()` and do no API calls.
@@ -368,7 +425,7 @@ All tables have `created_at`, `updated_at`. JSON columns are `TEXT`.
 
 | Table | Columns |
 |---|---|
-| `users` | `id`, `username` unique, `password_hash` (bcrypt), `is_admin`, `is_active` (DB default `true`), `last_active_at` (nullable; set on login and max. once per hour on authenticated requests by `RequireAuth`, without a change of `updated_at`), `max_storage_bytes` (nullable; own storage limit, 0 = unlimited, NULL = server default) |
+| `users` | `id`, `username` unique, `password_hash` (bcrypt), `is_admin`, `is_active` (DB default `true`), `last_active_at` (nullable; set on login and max. once per hour on authenticated requests by `RequireAuth`, without a change of `updated_at`), `max_storage_bytes` (nullable; own storage limit, 0 = unlimited, NULL = server default), `language` (nullable; `en` \| `de`, NULL = browser default) |
 | `system_settings` | `key` PK, `value` JSON |
 | `sessions` | `id`, `token_hash` unique, `user_id` FK, `expires_at` |
 | `user_avatars` | `user_id` PK + FK (`ON DELETE CASCADE`), `data` BLOB (JPEG, square, ≤ 500×500 px), `mime_type`. Own table, because `RequireAuth` loads the `users` row on each request |
@@ -421,13 +478,14 @@ background image always shows the original photo.
 | GET | `/api/health` | Health check (public) |
 | POST | `/api/auth/login` | Login, sets the session cookie (public) |
 | POST | `/api/auth/logout` | Logout |
-| GET | `/api/auth/me` | Session user (`id`, `username`, `isAdmin`, `createdAt`, `avatarVersion` = unix ms of the last avatar change or `null`); the login response has the same shape |
+| GET | `/api/auth/me` | Session user (`id`, `username`, `isAdmin`, `createdAt`, `avatarVersion` = unix ms of the last avatar change or `null`, `language` = `"en"` \| `"de"` \| `null` (browser default)); the login response has the same shape |
 | GET | `/api/profile/storage` | Own storage usage `{usedBytes, limitBytes}` (`limitBytes` = effective limit, 0 = unlimited) |
+| PUT | `/api/profile/language` | Set the own UI language (`{"language": "en" \| "de" \| null}`, field required; other value → 400) → user DTO |
 | PUT | `/api/profile/password` | Change the own password (`currentPassword`, `newPassword`) → 204 |
 | PUT, DELETE | `/api/profile/avatar` | Set the avatar (raw image body, max 10 MiB, max 60 MP), remove it → user DTO |
 | GET | `/api/profile/avatar?v=<avatarVersion>` | Own avatar JPEG (immutable cache), 404 if not set |
-| GET, POST | `/api/admin/users` | Admin: list users (`isActive`, `collageCount`, `photoCount`, `usedStorageBytes`, `maxStorageBytes` (own limit or `null`), `effectiveMaxStorageBytes` added to the user DTO), create (`username`, `password`, `isAdmin`, optional `maxStorageBytes`: missing or `null` = server default) → 201 |
-| PATCH, DELETE | `/api/admin/users/{id}` | Admin: update (`isAdmin`, `isActive`, `maxStorageBytes` required (number ≥ 0 or `null` = server default), `newPassword` optional), delete with all data → 204; rule violations → 409 |
+| GET, POST | `/api/admin/users` | Admin: list users (`isActive`, `collageCount`, `photoCount`, `usedStorageBytes`, `maxStorageBytes` (own limit or `null`), `effectiveMaxStorageBytes` added to the user DTO, which has `language`), create (`username`, `password`, `isAdmin`, optional `maxStorageBytes`: missing or `null` = server default, optional `language`: missing or `null` = browser default) → 201 |
+| PATCH, DELETE | `/api/admin/users/{id}` | Admin: update (`isAdmin`, `isActive`, `maxStorageBytes` required (number ≥ 0 or `null` = server default), `language` required (`"en"`, `"de"` or `null` = browser default), `newPassword` optional), delete with all data → 204; rule violations → 409 |
 | GET | `/api/admin/users/{id}/avatar?v=<avatarVersion>` | Admin: avatar JPEG of any user |
 | GET, PUT | `/api/admin/settings` | Admin: system settings (`maxUserStorageBytes`) |
 | GET, POST | `/api/collages` | List, create; a list entry (also the create, rename and duplicate result) has `id`, `name`, `settings`, `photoCount`, `sizeBytes` (sum of `photos.size_bytes`), `updatedAt` |
@@ -440,7 +498,7 @@ background image always shows the original photo.
 | DELETE | `/api/collages/{id}/photos/{photoId}` | Delete photo row and file |
 | GET, POST | `/api/connectors` | List, create |
 | PUT, DELETE | `/api/connectors/{id}` | Update, delete |
-| POST | `/api/connectors/{id}/test` | Test the connection |
+| POST | `/api/connectors/{id}/test` | Test the connection → `{ok, serverVersion?, error?, errorKey?, params?}` (`error` English, `errorKey`/`params` as in the error body) |
 | GET | `/api/connectors/{id}/immich/albums` | Immich albums |
 | GET | `/api/connectors/{id}/immich/albums/{albumId}/assets?page=N` | Album assets (images, paged); items `{id, fileName, width, height, mimeType}` (`mimeType` = Immich original MIME type) |
 | GET | `/api/connectors/{id}/immich/assets/{assetId}/thumbnail` | Proxied thumbnail |
@@ -455,12 +513,13 @@ background image always shows the original photo.
 | GET | `/api/connectors/{id}/synology/shared-space/folders/{folderId}/assets?page=N` | Direct photos of the Shared Space folder (paged, same shape as album photos; `id` = `t:<itemId>`) |
 | GET | `/api/connectors/{id}/synology/assets/{assetId}/thumbnail?key=<thumbnailKey>` | Proxied thumbnail (`m`); `assetId` = `<itemId>`, `s:<albumId>:<itemId>` or `t:<itemId>` (URL-encoded) |
 | POST | `/api/connectors/{id}/googlephotos/picks` | Start a pick → 201 `{pickId, openUrl}` (`openUrl` = Google sign-in URL, or `<pickerUri>/autoclose` with a cached token); more than 20 open picks → 429 |
-| GET | `/api/connectors/{id}/googlephotos/picks/{pickId}` | Pick state; polls Google while `picking` → `{status: "signin"\|"picking"\|"done"\|"error", pollIntervalMs, error?, items: [{id, fileName, width, height, mimeType}], skippedVideos}` (`items` empty unless `done`; `mimeType` = original MIME type); unknown, expired or foreign pick → 404 |
+| GET | `/api/connectors/{id}/googlephotos/picks/{pickId}` | Pick state; polls Google while `picking` → `{status: "signin"\|"picking"\|"done"\|"error", pollIntervalMs, error?, errorKey?, params?, items: [{id, fileName, width, height, mimeType}], skippedVideos}` (`items` empty unless `done`; `mimeType` = original MIME type); unknown, expired or foreign pick → 404 |
 | DELETE | `/api/connectors/{id}/googlephotos/picks/{pickId}` | Remove the pick and its Google picker session → 204 |
 | GET | `/api/connectors/{id}/googlephotos/picks/{pickId}/items/{itemId}/thumbnail` | Proxied thumbnail (`=w400-h400`) |
 | GET | `/api/googlephotos/oauth/callback?code&state[&error]` | OAuth redirect target (popup, needs the session): 302 to `<pickerUri>/autoclose`, or HTML failure page (400) |
 
-Unknown `/api/...` paths always return a JSON 404, never the SPA.
+Unknown `/api/...` paths always return a JSON 404 (`notFound`), never the SPA. All errors use the body
+`{errorKey, msg, params}` (see [Error responses](#error-responses)).
 
 ## Domain terms
 

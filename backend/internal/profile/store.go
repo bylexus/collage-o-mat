@@ -10,10 +10,12 @@ import (
 	"gorm.io/gorm/clause"
 
 	"collageomat/internal/apperr"
+	"collageomat/internal/auth"
 	"collageomat/internal/db"
 )
 
-// GormStore is the database repository for avatars. It is the only part of
+// GormStore is the database repository for avatars and the language
+// column of the users table (owned by the auth package). It is the only part of
 // the package that uses GORM. All methods join the transaction of ctx, if
 // any (see db.Transactor).
 type GormStore struct {
@@ -71,4 +73,26 @@ func (s *GormStore) DeleteAvatar(ctx context.Context, userID uint) error {
 		return fmt.Errorf("delete avatar of user %d: %w", userID, err)
 	}
 	return nil
+}
+
+// SetLanguage sets users.language of the user (nil = NULL) and UpdatedAt,
+// and returns the updated user, or apperr.ErrNotFound.
+func (s *GormStore) SetLanguage(ctx context.Context, userID uint, language *string) (*auth.User, error) {
+	var value any // nil writes NULL
+	if language != nil {
+		value = *language
+	}
+	conn := db.Conn(ctx, s.db)
+	res := conn.Model(&auth.User{}).Where("id = ?", userID).Update("language", value)
+	if res.Error != nil {
+		return nil, fmt.Errorf("set language of user %d: %w", userID, res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return nil, apperr.ErrNotFound
+	}
+	var u auth.User
+	if err := conn.Where("id = ?", userID).Take(&u).Error; err != nil {
+		return nil, fmt.Errorf("load user %d: %w", userID, err)
+	}
+	return &u, nil
 }

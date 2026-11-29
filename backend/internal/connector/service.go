@@ -86,7 +86,7 @@ func (s *Service) List(ctx context.Context, userID uint) ([]Summary, error) {
 func (s *Service) Create(ctx context.Context, userID uint, in CreateInput) (Summary, error) {
 	kind, ok := s.kinds.Lookup(in.Type)
 	if !ok {
-		return Summary{}, apperr.Validation("unknown connector type %q (known: %s)",
+		return Summary{}, apperr.Validation(apperr.KeyInvalidRequest, nil, "unknown connector type %q (known: %s)",
 			in.Type, strings.Join(s.kinds.Types(), ", "))
 	}
 	name, err := normalizeName(in.Name)
@@ -218,10 +218,11 @@ func (s *Service) encryptInto(c *Connector, config json.RawMessage) error {
 func normalizeName(name string) (string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return "", apperr.Validation("name is required")
+		return "", apperr.Validation("connector.nameRequired", nil, "name is required")
 	}
 	if utf8.RuneCountInString(name) > maxNameLength {
-		return "", apperr.Validation("name must be at most %d characters", maxNameLength)
+		return "", apperr.Validation("connector.nameTooLong", apperr.Params{"max": maxNameLength},
+			"name must be at most %d characters", maxNameLength)
 	}
 	return name, nil
 }

@@ -1,3 +1,4 @@
+import { Language } from '../i18n/languages';
 import { User } from './user';
 
 /** A user of the admin user list (`/api/admin/users`); create and update return it too. */
@@ -26,6 +27,8 @@ export interface CreateUserRequest {
   isAdmin: boolean;
   /** Own storage limit in bytes (0 = unlimited); `null` or missing = server default. */
   maxStorageBytes?: number | null;
+  /** Own UI language; `null` or missing = browser default. */
+  language?: Language | null;
 }
 
 /** Body of `PATCH /api/admin/users/{id}`. A missing or empty `newPassword` keeps the password. */
@@ -34,6 +37,8 @@ export interface UpdateUserRequest {
   isActive: boolean;
   /** Own storage limit in bytes (0 = unlimited); `null` = server default. Required. */
   maxStorageBytes: number | null;
+  /** Own UI language; `null` = browser default. Required. */
+  language: Language | null;
   newPassword?: string;
 }
 

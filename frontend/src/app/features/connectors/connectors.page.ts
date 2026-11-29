@@ -10,6 +10,7 @@ import { ConnectorApi } from '../../core/api/connector.api';
 import { ConnectorSummary, ConnectorTestResult, ConnectorType } from '../../core/models/connector';
 import { ConfirmService } from '../../shared/confirm-dialog/confirm.service';
 import { errorMessage } from '../../shared/error-message';
+import { localizeError } from '../../shared/error-texts';
 import { NotificationService } from '../../shared/notification.service';
 import { ConnectorDialog, ConnectorDialogData, ConnectorDialogValue } from './connector-dialog';
 import { CONNECTOR_TYPES, connectorTypeLabel } from './connector-types';
@@ -101,6 +102,12 @@ export class ConnectorsPage {
     let result: ConnectorTestResult;
     try {
       result = await firstValueFrom(this.api.test(connector.id));
+      if (!result.ok) {
+        result = {
+          ...result,
+          error: localizeError(result.errorKey, result.params, result.error ?? ''),
+        };
+      }
     } catch (err) {
       result = { ok: false, error: errorMessage(err) };
     }

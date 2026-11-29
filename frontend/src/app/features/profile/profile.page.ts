@@ -1,5 +1,13 @@
 import { DatePipe } from '@angular/common';
-import { Component, computed, ElementRef, inject, signal, viewChild } from '@angular/core';
+import {
+  Component,
+  computed,
+  ElementRef,
+  inject,
+  linkedSignal,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
   AbstractControl,
@@ -16,9 +24,16 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
+import { MatSelectModule } from '@angular/material/select';
 import { firstValueFrom } from 'rxjs';
 import { ProfileApi } from '../../core/api/profile.api';
 import { AuthService } from '../../core/auth.service';
+import {
+  Language,
+  languageName,
+  resolveLanguage,
+  SUPPORTED_LANGUAGES,
+} from '../../core/i18n/languages';
 import { StorageUsage, User } from '../../core/models/user';
 import { errorMessage } from '../../shared/error-message';
 import { NotificationService } from '../../shared/notification.service';
@@ -33,7 +48,7 @@ const AVATAR_MAX_BYTES = 10 * 1024 * 1024;
 const PASSWORD_MIN_CHARS = 8;
 const PASSWORD_MAX_BYTES = 72;
 
-/** Profile page of the logged-in user: info, storage usage, avatar and password change. */
+/** Profile page of the logged-in user: info, storage usage, avatar, language and password change. */
 @Component({
   selector: 'app-profile-page',
   imports: [
@@ -45,6 +60,7 @@ const PASSWORD_MAX_BYTES = 72;
     MatIconModule,
     MatInputModule,
     MatProgressSpinnerModule,
+    MatSelectModule,
     UserAvatar,
   ],
   templateUrl: './profile.page.html',
@@ -62,6 +78,15 @@ export class ProfilePage {
   protected readonly maxBytes = PASSWORD_MAX_BYTES;
   protected readonly avatarBusy = signal(false);
   protected readonly passwordBusy = signal(false);
+  protected readonly languageBusy = signal(false);
+  protected readonly languages = SUPPORTED_LANGUAGES;
+  protected readonly languageName = languageName;
+  /** Name of the language the browser preference gives (shown in the "Browser default" option). */
+  protected readonly browserLanguageName = languageName(resolveLanguage(null));
+  /** Selected language setting (`null` = browser default); set back to the old value on error. */
+  protected readonly language = linkedSignal<Language | null>(
+    () => this.auth.currentUser()?.language ?? null,
+  );
   /** Own storage usage; `null` while loading or if it could not be loaded (then not shown). */
   private readonly storage = signal<StorageUsage | null>(null);
 
@@ -138,6 +163,29 @@ export class ProfilePage {
       $localize`:@@profile.avatar.removed:Avatar removed`,
       $localize`:@@profile.avatar.removeError:Could not remove the avatar.`,
     );
+  }
+
+  /**
+   * Saves the new language setting at once, then reloads the page (the language applies only on a
+   * new page load). On error the select shows the old value again.
+   */
+  protected async changeLanguage(language: Language | null): Promise<void> {
+    const previous = this.language();
+    if (this.languageBusy() || language === previous) {
+      return;
+    }
+    this.language.set(language);
+    this.languageBusy.set(true);
+    try {
+      await firstValueFrom(this.api.setLanguage(language));
+      location.reload();
+    } catch (err) {
+      this.language.set(previous);
+      this.languageBusy.set(false);
+      this.notification.error(
+        errorMessage(err, $localize`:@@profile.language.error:Could not change the language.`),
+      );
+    }
   }
 
   protected async changePassword(): Promise<void> {
