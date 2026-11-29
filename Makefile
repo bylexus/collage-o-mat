@@ -67,7 +67,7 @@ backend-run: ## Run the Go server (:8080)
 	cd backend && go run ./cmd/collageomat serve
 
 frontend-serve: ## Run ng serve with /api proxy (:4200)
-	cd frontend && npx ng serve --host 0.0.0.0 --proxy-config proxy.conf.json
+	cd frontend && npx ng serve --host :: --proxy-config proxy.conf.json
 
 build: ## Build the SPA, embed it and build bin/collageomat
 	cd frontend && npx ng build

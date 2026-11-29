@@ -17,7 +17,7 @@ import {
   PASSWORD_MAX_BYTES,
   PASSWORD_MIN_CHARS,
   passwordRules,
-} from './password-validators';
+} from '../../../shared/password-validators';
 import {
   applyStorageDefault,
   storageLimitRequest,

@@ -54,6 +54,7 @@ docker buildx imagetools inspect registry.alexi.ch/collageomat:latest
 ```sh
 docker run -d --name collageomat -p 8080:8080 \
   -e COLLAGEOMAT_SECRET=<long random string> \
+  -e COLLAGEOMAT_PUBLIC_URL=https://<your domain> \
   -v collageomat-data:/data \
   registry.alexi.ch/collageomat:latest
 
@@ -66,6 +67,15 @@ docker exec -it collageomat /app/collageomat photos recalc-size --all   # or --u
   login does not work.
 - `COLLAGEOMAT_SECRET` must stay the same for the life of the data. A new secret makes stored connector
   API keys unreadable (the user must enter them again).
+- Set `COLLAGEOMAT_PUBLIC_URL` to the URL that the users open in the browser (`scheme://host[:port]`, no
+  path). It sets the RP ID (the host name) and the allowed origin of the passkeys. Without it, the dev
+  default (`localhost`) applies and the log shows a warning: passkeys then do not work on the real
+  domain. WebAuthn needs HTTPS (except on `localhost`).
+- Passkeys are bound to the domain (RP ID). A change of the domain makes all existing passkeys
+  unusable: the users must sign in with the password and add new passkeys. A passkey-only user has no
+  password; recover the account with
+  `docker exec -it collageomat /app/collageomat user passwd --username <name>` or with "new password" in
+  the admin user management. Both set a new password and turn the password login on again.
 - The container runs as uid/gid 10001. A named volume works directly. For a bind mount on a Linux host,
   run `chown 10001:10001 <dir>` first.
 - All environment variables: [development.md](development.md#environment-variables).

@@ -16,6 +16,11 @@ type User struct {
 	// GORM skips a false zero value on Create because of the default: set it
 	// to true on Create and set false only with Update("is_active", false).
 	IsActive bool `gorm:"not null;default:true"`
+	// PasswordLoginDisabled is true if the user logs in with a passkey only
+	// ("passkey only" mode). The DB default false keeps the password login
+	// of existing users. Set true only with Update (GORM skips a false zero
+	// value on Create because of the default, which is the wanted value).
+	PasswordLoginDisabled bool `gorm:"not null;default:false"`
 	// LastActiveAt is the time of the last login or authenticated request
 	// (column last_active_at, nullable). RequireAuth updates it at most once
 	// per activityInterval. NULL: no activity recorded yet.

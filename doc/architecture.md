@@ -7,7 +7,7 @@ Browser (Angular SPA, Konva canvas)
    │  JSON over /api/...  (session cookie)
    ▼
 collageomat (one Go binary)
-   ├─ /api/...   httpapi router → domain modules (auth, collage, photo, connector, immich, synology, googlephotos, profile, admin, settings)
+   ├─ /api/...   httpapi router → domain modules (auth, passkey, collage, photo, connector, immich, synology, googlephotos, profile, admin, settings)
    ├─ /*         embedded SPA (internal/web, go:embed, fallback to index.html)
    ├─ SQLite     <DATA_DIR>/collageomat.db   (WAL, foreign keys on)
    ├─ files      <DATA_DIR>/photos/<collageId>/<photoId>.<ext>
@@ -46,7 +46,8 @@ package-level mutable state.
 
 | Package | Responsibility |
 |---|---|
-| `auth` | Users (incl. the language setting: `language.go` with the allowed values and `ValidateLanguage`), sessions (cookie token, SHA-256 hash in DB), login rate limit (`LoginLimiter`), `RequireAuth` (rejects inactive users; updates `users.last_active_at` max. once per hour), `RequireAdmin` (403 for non-admins, used after `RequireAuth`), `auth.UserID(r)`, `auth.SessionID(r)`. `PasswordChanger` (implements `profile.Passwords`, uses the same `LoginLimiter` instance as the login). Declares `AvatarVersions` (implemented by `profile.Service`) for the user DTO. Older code, no store/service split |
+| `auth` | Users (incl. the language setting: `language.go` with the allowed values and `ValidateLanguage`), sessions (cookie token, SHA-256 hash in DB), login rate limit (`LoginLimiter`), `RequireAuth` (rejects inactive users; updates `users.last_active_at` max. once per hour), `RequireAdmin` (403 for non-admins, used after `RequireAuth`), `auth.UserID(r)`, `auth.SessionID(r)`. `Handler.StartSession` (session start after a successful login: housekeeping, new session + cookie, last activity, limiter reset, 200 + user DTO; used by the password login and the passkey login), `BlockedLoginError` (429 `auth.loginBlocked`), `LoginUsernameTooLong`. `PasswordColumns(hash)` (columns of a new password: hash and `password_login_disabled = false`; used by every path that sets a password). `PasswordChanger` (implements `profile.Passwords` and `passkey.Passwords`: `ChangePassword`, `VerifyPassword`, `EnablePasswordLogin`; uses the same `LoginLimiter` instance as the login). Declares `AvatarVersions` (implemented by `profile.Service`) for the user DTO. Older code, no store/service split |
+| `passkey` | Passkeys (WebAuthn, library `github.com/go-webauthn/webauthn`): registration, list and delete in the profile, passkey login (discoverable credentials), passkey-only mode. `NewWebAuthn(rpID, origins)` (RP display name `Collage-o-mat`, no attestation, resident key + user verification required, timeout 5 min), in-memory ceremony store (`ceremonies.go`, see [Passkeys](#passkeys)), user handle (`user.go`: `UserHandle` = user ID as 8-byte big-endian, `UserIDFromHandle`). Depends on `auth` (one direction only): `auth.User`, the shared `*auth.LoginLimiter`, `SessionStarter` (implemented by `*auth.Handler`), `Passwords` (implemented by `*auth.PasswordChanger`), `Transactor` (`db.Transactor`), `auth.AvatarVersions` (user DTO) |
 | `collage` | Collages, texts, layout save (one transaction) |
 | `photo` | Photo rows and files, connector import (preview: stored as downloaded; original: `process.go` calls `imaging`, no scaling; `SourcesByType` in `sources.go` picks the `Sources` of the connector type), local upload (`process.go`: calls `imaging`, long edge ≤ 2560 px), file serving. Stores the file size in `photos.size_bytes` and checks the storage limit when a photo is stored (see [Storage quota](#storage-quota)); `RecalcSizes` (`recalc.go`) for the CLI `photos recalc-size` |
 | `connector` | Connectors per user, `Kind` registry (strategy per connector type), config encrypted with `secretbox` |
@@ -110,7 +111,8 @@ omitted when empty). The backend stays language-free; the frontend shows a trans
 
 ### Security
 
-- All `/api` routes need a session, except `GET /api/health` and `POST /api/auth/login`.
+- All `/api` routes need a session, except `GET /api/health`, `POST /api/auth/login`,
+  `POST /api/auth/passkey/begin` and `POST /api/auth/passkey/finish`.
 - `/api/admin/...` routes also need `users.is_admin` (`RequireAdmin`, else 403). Inactive users
   (`users.is_active = false`) cannot log in (generic 401) and their sessions are rejected.
 - Mutating `/api` requests must have `Content-Type: application/json`. Exceptions (see
@@ -120,6 +122,25 @@ omitted when empty). The backend stays language-free; the frontend shows a trans
   in the login rate limit (same `LoginLimiter`, same key username + client IP; blocked → 429). A wrong
   current password gives 400, not 401, because the frontend logs out on 401. Success deletes all other
   sessions of the user; the current session stays.
+- Login rate limit: one `LoginLimiter` instance for the password login, the passkey login and the
+  password checks in the profile (3 failures in 15 min per key → blocked for 15 min, 429
+  `auth.loginBlocked`). Key: `LoginKey(username, ClientIP(r))` (username trimmed, lower case). The passkey
+  login uses the typed username, or an empty username for the usernameless login.
+- Password login: a wrong password, an inactive user and a passkey-only user all give the same 401
+  `auth.invalidLogin`. bcrypt runs in all cases (same timing), and the failure counts in the limiter.
+- Passkey login: step 1 of the login page (username) makes no server call, so nothing about the user
+  leaks. Every failure (unknown or expired ceremony, invalid response, unknown passkey, user handle not
+  the owner, inactive owner, owner is not the typed username) gives the same 401 `auth.passkeyFailed`
+  and counts in the limiter; the real reason is only logged. Success: the same session cookie and user DTO
+  as the password login. Details: [Passkeys](#passkeys).
+- Passkey-only mode (`users.password_login_disabled`): enable needs ≥ 1 passkey (else 409
+  `passkey.noPasskey`) and the current password (wrong password → 400 `auth.wrongCurrentPassword`, counts
+  in the limiter); other sessions stay. Disable needs a new password (password change rules); it deletes
+  the other sessions. While on: no password login, password change → 409 `auth.passwordLoginDisabled`,
+  delete of the last passkey → 409 `passkey.lastPasskey` (check + delete in one transaction).
+- Recovery of a passkey-only user (passkey lost): CLI `collageomat user passwd --username <name>` or the
+  admin "new password" (`PATCH /api/admin/users/{id}` with `newPassword`). Both set a new password and
+  `password_login_disabled = false` (`auth.PasswordColumns`).
 - Connector secrets (Immich API key, Synology password, Google OAuth client secret) are stored encrypted
   and are never returned by the API (`apiKeySet: true` / `passwordSet: true` / `clientSecretSet: true`
   only).
@@ -127,6 +148,33 @@ omitted when empty). The backend stays language-free; the frontend shows a trans
   `SameSite=Lax` cookie is sent on the top-level redirect from Google) and a valid, unexpired `state` that
   belongs to the session user (single use). Google access tokens stay in server memory only; they are never
   sent to the browser and never part of error messages or logs.
+
+### Passkeys
+
+- **Relying party:** RP ID = host name of `COLLAGEOMAT_PUBLIC_URL`, allowed origin = that URL
+  (`scheme://host[:port]`, `config.Config.RelyingParty()`). Not set → dev default: RP ID `localhost`,
+  origins `http://localhost:4200` and `http://localhost:8080`, and a warning in the log at start. An
+  invalid URL stops the start. Passkeys are bound to the RP ID: a domain change makes all stored passkeys
+  unusable (see [deployment.md](deployment.md#run)).
+- **Ceremony:** one begin/finish pair. The begin answer has a random `ceremonyId` (32 bytes, base64url) and
+  the `options` (the `publicKey` member in the JSON form of the browser). The server keeps the WebAuthn
+  session data in memory (`passkey/ceremonies.go`): TTL 5 min, one-time use (removed on the first finish,
+  also on failure), max 10,000 open ceremonies (full → 429). A registration ceremony is bound to the
+  session user (finish by another user → 400 `passkey.ceremonyExpired`). No cookie, no DB table; a
+  restart or a second instance loses the open ceremonies.
+- **Registration:** `residentKey: required`, `userVerification: required`, `attestation: none`,
+  `excludeCredentials` = the passkeys of the user. Name: trimmed, 1–64 characters (`passkey.nameInvalid`).
+  A credential ID that exists already → 409 `passkey.duplicate`; the library rejects the response → 400
+  `passkey.registrationFailed` (details logged).
+- **Login:** always discoverable (no `allowCredentials`), `userVerification: required`. The "Use passkey"
+  button of step 2 runs the same ceremony and sends the typed username; the server then checks that the
+  passkey owner has exactly this username (after trim). The handler finds the passkey by its credential ID
+  and checks that the user handle is its owner. Order in finish: username too long → 401 (no limiter
+  entry); limiter check (429); take ceremony + validate; owner active; owner = typed username; store the
+  credential (sign counter, flags) and `last_used_at`; `StartSession`.
+- **Sign counter:** stored. A counter that did not increase (`CloneWarning`, synced passkeys report 0) is
+  only logged, not rejected.
+- Deleting a user deletes the passkeys (FK `ON DELETE CASCADE`).
 
 ### Connectors and import sources
 
@@ -392,9 +440,10 @@ Angular i18n (`i18n="@@<feature>.<key>"`, `$localize`). One bundle; the translat
 |---|---|
 | `src/app/app.routes.ts` | Routes: `login` (own layout); `AppShell` with `authGuard` and the children `collages`, `collages/:id` (editor), `settings/connectors`, `profile`, `about`, `admin` (`adminGuard`; tab children `users`, `settings`) |
 | `src/app/layout/app-shell.*` | `AppShell`: base layout of all signed-in pages (main toolbar + page outlet). Toolbar: round profile button (`UserAvatar`) opens a `mat-menu` (username, Admin badge, Profile, Log out); for admins an icon button `manage_accounts` (Administration) left of About |
-| `src/app/core/api/` | One API service per resource (`CollageApi`, `PhotoApi`, `ConnectorApi`, `ImmichApi`, `SynologyApi`, `GooglePhotosApi`, `AuthApi`, `ProfileApi`, `AdminApi`) |
+| `src/app/core/api/` | One API service per resource (`CollageApi`, `PhotoApi`, `ConnectorApi`, `ImmichApi`, `SynologyApi`, `GooglePhotosApi`, `AuthApi` (incl. `beginPasskeyLogin`, `finishPasskeyLogin`), `ProfileApi`, `PasskeyApi` (`passkey.api.ts`: own passkeys list/register/delete, passkey-only on/off), `AdminApi`) |
+| `src/app/core/webauthn.ts` | Small wrapper of the WebAuthn browser API with the browser JSON helpers (`PublicKeyCredential.parseCreationOptionsFromJSON` / `parseRequestOptionsFromJSON`, `credential.toJSON()`), no library: `isWebAuthnSupported()`, `createPasskeyCredential(options)`, `getPasskeyAssertion(options)` (both resolve `null` on cancel: `NotAllowedError`, `AbortError`), `isCancelError`, `isAlreadyRegisteredError` (`InvalidStateError`). `AuthService.loginWithPasskey(username?)` uses it |
 | `src/app/core/i18n/` | UI language: supported languages, resolution, loading of translations and locale data (see [UI language](#ui-language-runtime-i18n)) |
-| `src/app/core/models/` | Typed DTOs (incl. `api-error.ts`: error body) and JSON props models (`collage.ts`, `photo.ts`, `text.ts`, `shadow.ts`, `layout.ts`); connector DTOs (`connector.ts`, `immich.ts`, `synology.ts`, `google-photos.ts`) and the neutral import types `SourceAlbum`, `SourceAsset`, `SourceAssetPage` (`source.ts`) |
+| `src/app/core/models/` | Typed DTOs (incl. `api-error.ts`: error body) and JSON props models (`collage.ts`, `photo.ts`, `text.ts`, `shadow.ts`, `layout.ts`); connector DTOs (`connector.ts`, `immich.ts`, `synology.ts`, `google-photos.ts`), passkey DTOs (`passkey.ts`) and the neutral import types `SourceAlbum`, `SourceAsset`, `SourceAssetPage` (`source.ts`) |
 | `src/app/features/editor/` | Editor page and store (`editor.store.ts`), undo history, auto save |
 | `features/editor/canvas/` | Konva rendering, transformers, crop mode, viewport, export renderer, adjusted/blurred image copies |
 | `features/editor/arrange/` | Pure arrangement functions (grid, center, random heap, masonry, lanes, justified lines) |
@@ -413,7 +462,8 @@ deletes all its picks). All dialogs share the generic presentational components 
 | `src/app/features/connectors/` | Connector settings page ("Add connector" menu per type), connector dialog, one config form per type (`immich-config-form.ts`, `synology-config-form.ts`, `google-photos-config-form.ts`: client ID, client secret, read-only redirect URI of the current origin with copy button), `connector-types.ts`; the connector card shows the URL (Immich, Synology) or the client ID (Google Photos) |
 | `features/editor/export/` | PNG/JPG export dialog |
 | `src/app/features/admin/` | Admin page (tab nav): Users tab (table with avatar, flags, last activity date (`DatePipe 'mediumDate'`, `—` if none), counts, storage "used / max" (red when full, "(default)" without own limit), language (Browser default / English / Deutsch); create, edit and type-username delete dialogs; create and edit set an own storage limit or the server default (`storage-limit.ts`) and the language (`user-language.ts`)), Settings tab (server default storage limit in GB, 1 GB = 10⁹ bytes) |
-| `src/app/features/profile/` | Profile page: info (username, Admin badge, member since, storage usage), avatar card (upload, remove), language card (`mat-select` Browser default / English / Deutsch; a change saves at once and reloads the page), change password card |
+| `src/app/features/login/` | Login page, 2 steps: step 1 username + "Next" (no server call) or "Sign in with passkey" (usernameless); step 2 shows the username with "Change", password + "Sign in", "Use passkey" (passkey of the typed user). The passkey buttons are hidden if `isWebAuthnSupported()` is false. A cancel in the browser dialog shows no error. After success: full reload to the return URL. `/api/auth/passkey/finish` is in the ignore list of `auth.interceptor.ts` (a 401 there is a failed login, not a lost session) |
+| `src/app/features/profile/` | Profile page: info (username, Admin badge, member since, storage usage), avatar card (upload, remove), language card (`mat-select` Browser default / English / Deutsch; a change saves at once and reloads the page), Passkeys card (list with name, added, last used; "Add passkey" with a name dialog `passkey-name-dialog.ts` (default `Passkey <date>`); delete with confirm dialog, disabled with a tooltip for the last passkey in the passkey-only mode; toggle "Sign in only with a passkey" with `passkey-only-dialog.ts` (on: current password; off: new password + repeat), disabled at 0 passkeys; a hint instead of the actions if the browser has no passkey support), change password card (hidden in the passkey-only mode) |
 | `src/app/shared/` | `ConfirmDialog`, `NotificationService`, `errorMessage(err)` + `error-texts.ts` (`localizeError`, see [Error responses](#error-responses)), `UserAvatar` (round avatar image or first letter of the username), `storage-size.ts` (GB conversion and formatting, 1 GB = 10⁹ bytes) |
 
 Rules: only `core/api` services use `HttpClient`. Page components load data and hold state; dialogs and
@@ -421,13 +471,14 @@ presentational components use `input()`/`output()` and do no API calls.
 
 ## Data model
 
-All tables have `created_at`, `updated_at`. JSON columns are `TEXT`.
+All tables have `created_at`, `updated_at` (except `passkeys`: `created_at` only). JSON columns are `TEXT`.
 
 | Table | Columns |
 |---|---|
-| `users` | `id`, `username` unique, `password_hash` (bcrypt), `is_admin`, `is_active` (DB default `true`), `last_active_at` (nullable; set on login and max. once per hour on authenticated requests by `RequireAuth`, without a change of `updated_at`), `max_storage_bytes` (nullable; own storage limit, 0 = unlimited, NULL = server default), `language` (nullable; `en` \| `de`, NULL = browser default) |
+| `users` | `id`, `username` unique, `password_hash` (bcrypt), `is_admin`, `is_active` (DB default `true`), `last_active_at` (nullable; set on login and max. once per hour on authenticated requests by `RequireAuth`, without a change of `updated_at`), `max_storage_bytes` (nullable; own storage limit, 0 = unlimited, NULL = server default), `language` (nullable; `en` \| `de`, NULL = browser default), `password_login_disabled` (not null, default `false`; `true` = passkey-only mode) |
 | `system_settings` | `key` PK, `value` JSON |
 | `sessions` | `id`, `token_hash` unique, `user_id` FK, `expires_at` |
+| `passkeys` | `id`, `user_id` FK (`ON DELETE CASCADE`, index), `credential_id` unique (WebAuthn credential ID, base64url without padding), `credential` JSON (`webauthn.Credential`: public key, sign counter, flags, transports), `name` (max. 64), `created_at`, `last_used_at` (nullable; last login with the passkey). No `updated_at` |
 | `user_avatars` | `user_id` PK + FK (`ON DELETE CASCADE`), `data` BLOB (JPEG, square, ≤ 500×500 px), `mime_type`. Own table, because `RequireAuth` loads the `users` row on each request |
 | `collages` | `id`, `user_id` FK, `name`, `settings` JSON |
 | `collage_texts` | `id` (UUID from frontend), `collage_id` FK, `props` JSON |
@@ -478,14 +529,21 @@ background image always shows the original photo.
 | GET | `/api/health` | Health check (public) |
 | POST | `/api/auth/login` | Login, sets the session cookie (public) |
 | POST | `/api/auth/logout` | Logout |
-| GET | `/api/auth/me` | Session user (`id`, `username`, `isAdmin`, `createdAt`, `avatarVersion` = unix ms of the last avatar change or `null`, `language` = `"en"` \| `"de"` \| `null` (browser default)); the login response has the same shape |
+| GET | `/api/auth/me` | Session user (`id`, `username`, `isAdmin`, `createdAt`, `avatarVersion` = unix ms of the last avatar change or `null`, `language` = `"en"` \| `"de"` \| `null` (browser default), `passwordLoginDisabled` = `true` in the passkey-only mode); the login response has the same shape |
+| POST | `/api/auth/passkey/begin` | Start a passkey login (public, body `{}`) → `{ceremonyId, options}` (request options, no `allowCredentials`); too many open ceremonies → 429 |
+| POST | `/api/auth/passkey/finish` | Finish a passkey login (public; `ceremonyId`, `username` optional, `credential` = `PublicKeyCredential.toJSON()`) → user DTO + session cookie; failure → 401 `auth.passkeyFailed`, blocked → 429 `auth.loginBlocked` |
 | GET | `/api/profile/storage` | Own storage usage `{usedBytes, limitBytes}` (`limitBytes` = effective limit, 0 = unlimited) |
 | PUT | `/api/profile/language` | Set the own UI language (`{"language": "en" \| "de" \| null}`, field required; other value → 400) → user DTO |
-| PUT | `/api/profile/password` | Change the own password (`currentPassword`, `newPassword`) → 204 |
+| PUT | `/api/profile/password` | Change the own password (`currentPassword`, `newPassword`) → 204; passkey-only user → 409 `auth.passwordLoginDisabled` |
+| GET | `/api/profile/passkeys` | Own passkeys, oldest first `[{id, name, createdAt, lastUsedAt}]` (`lastUsedAt` `null` if never used) |
+| POST | `/api/profile/passkeys/begin` | Start a passkey registration (`{name}`) → `{ceremonyId, options}` (creation options); invalid name → 400 `passkey.nameInvalid` |
+| POST | `/api/profile/passkeys/finish` | Finish the registration (`ceremonyId`, `credential` = `PublicKeyCredential.toJSON()`) → 201 passkey DTO; 400 `passkey.ceremonyExpired` / `passkey.registrationFailed`, 409 `passkey.duplicate` |
+| DELETE | `/api/profile/passkeys/{id}` | Delete an own passkey → 204; unknown or foreign → 404; last passkey in the passkey-only mode → 409 `passkey.lastPasskey` |
+| PUT | `/api/profile/passkey-only` | Passkey-only mode on (`{enabled: true, currentPassword}`; 0 passkeys → 409 `passkey.noPasskey`, wrong password → 400 `auth.wrongCurrentPassword`) or off (`{enabled: false, newPassword}`; already off → 409 `auth.passwordLoginEnabled`) → user DTO; missing `enabled` → 400 |
 | PUT, DELETE | `/api/profile/avatar` | Set the avatar (raw image body, max 10 MiB, max 60 MP), remove it → user DTO |
 | GET | `/api/profile/avatar?v=<avatarVersion>` | Own avatar JPEG (immutable cache), 404 if not set |
 | GET, POST | `/api/admin/users` | Admin: list users (`isActive`, `collageCount`, `photoCount`, `usedStorageBytes`, `maxStorageBytes` (own limit or `null`), `effectiveMaxStorageBytes` added to the user DTO, which has `language`), create (`username`, `password`, `isAdmin`, optional `maxStorageBytes`: missing or `null` = server default, optional `language`: missing or `null` = browser default) → 201 |
-| PATCH, DELETE | `/api/admin/users/{id}` | Admin: update (`isAdmin`, `isActive`, `maxStorageBytes` required (number ≥ 0 or `null` = server default), `language` required (`"en"`, `"de"` or `null` = browser default), `newPassword` optional), delete with all data → 204; rule violations → 409 |
+| PATCH, DELETE | `/api/admin/users/{id}` | Admin: update (`isAdmin`, `isActive`, `maxStorageBytes` required (number ≥ 0 or `null` = server default), `language` required (`"en"`, `"de"` or `null` = browser default), `newPassword` optional; also ends the passkey-only mode), delete with all data → 204; rule violations → 409 |
 | GET | `/api/admin/users/{id}/avatar?v=<avatarVersion>` | Admin: avatar JPEG of any user |
 | GET, PUT | `/api/admin/settings` | Admin: system settings (`maxUserStorageBytes`) |
 | GET, POST | `/api/collages` | List, create; a list entry (also the create, rename and duplicate result) has `id`, `name`, `settings`, `photoCount`, `sizeBytes` (sum of `photos.size_bytes`), `updatedAt` |
@@ -542,6 +600,13 @@ Unknown `/api/...` paths always return a JSON 404 (`notFound`), never the SPA. A
 - **Media item / baseUrl (Google):** a picked Google photo (`PickedMediaItem`); its `id` is the asset id
   (`photos.source_asset_id`). `baseUrl` is its short-lived (60 min) download URL; it needs the access token
   and a size suffix (`=w…-h…`, `=d`).
+- **Passkey:** a WebAuthn credential (discoverable) of a user, kept by the authenticator (device,
+  password manager or phone). Sign-in with fingerprint, face or device PIN instead of the password.
+- **RP (relying party) / RP ID:** the RP is this server; the RP ID is the domain (host name) that the
+  passkeys are bound to (from `COLLAGEOMAT_PUBLIC_URL`).
+- **Ceremony (WebAuthn):** one begin/finish pair (registration or login), identified by a `ceremonyId`.
+- **User handle:** `WebAuthnID()` of the user, stored in the passkey: the user ID as 8-byte big-endian.
+- **Passkey-only:** `users.password_login_disabled = true`: the user can sign in only with a passkey.
 - **Layout:** collage settings + all photo props + all texts, saved together.
 - **Drop shadow (photo):** drawn by an unclipped rect under the clipped photo content
   (`canvas/photo-view.ts`); offset is not rotated with the photo (same light direction for all).

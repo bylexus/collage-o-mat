@@ -242,7 +242,8 @@ func (s *Service) CreateUser(
 // UpdateUser sets the admin and active flags, the own storage limit, the UI
 // language and, if given, a new password of the user id in one transaction. An admin may
 // change their own storage limit and language. Deactivating the user or setting a new
-// password deletes all sessions of the user. Errors: apperr.ErrNotFound
+// password deletes all sessions of the user; a new password also ends the
+// passkey-only mode (recovery). Errors: apperr.ErrNotFound
 // for an unknown user, apperr.Conflict for a self-protection rule or if no
 // active admin would remain, an apperr validation error for an invalid
 // password, limit or language.

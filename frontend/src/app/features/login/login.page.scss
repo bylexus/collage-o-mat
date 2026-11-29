@@ -117,7 +117,50 @@
 }
 
 .login-actions {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
   padding: 0 16px 16px;
+}
+
+.login-or {
+  color: var(--mat-sys-on-surface-variant);
+  font: var(--mat-sys-body-small);
+  text-align: center;
+}
+
+// Step 2: the typed username with the "Change" button.
+.login-user {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 4px 8px;
+}
+
+.login-user-icon {
+  flex: none;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.login-user-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--mat-sys-on-surface);
+  font: var(--mat-sys-title-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+// Not visible, but read by password managers (autocomplete="username").
+.login-hidden-username {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
 }
 
 .login-submit {

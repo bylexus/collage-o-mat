@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/go-webauthn/webauthn/webauthn"
 	"gorm.io/gorm"
 
 	"collageomat/internal/admin"
@@ -26,6 +27,7 @@ import (
 	"collageomat/internal/db"
 	"collageomat/internal/httpapi"
 	"collageomat/internal/imaging"
+	"collageomat/internal/passkey"
 	"collageomat/internal/photo"
 	"collageomat/internal/profile"
 	"collageomat/internal/quota"
@@ -108,15 +110,21 @@ func runServe(args []string) error {
 	quotaSvc := quota.NewService(quota.NewGormStore(gdb), photo.NewGormStore(gdb), settingsSvc)
 	// The profile service is created before the auth handler: it gives the
 	// avatar version of the user DTO (auth.AvatarVersions).
-	profileSvc := profile.NewService(
-		profile.NewGormStore(gdb), auth.NewPasswordChanger(gdb, loginLimiter), quotaSvc, decoder,
-	)
+	passwordChanger := auth.NewPasswordChanger(gdb, loginLimiter)
+	profileSvc := profile.NewService(profile.NewGormStore(gdb), passwordChanger, quotaSvc, decoder)
 	authHandler, err := auth.NewHandler(
 		gdb, auth.CookieOptions{Name: cfg.CookieName, Secure: cfg.CookieSecure}, loginLimiter, profileSvc,
 	)
 	if err != nil {
 		return err
 	}
+	webAuthn, err := newWebAuthn(cfg)
+	if err != nil {
+		return err
+	}
+	passkeySvc := passkey.NewService(
+		passkey.NewGormStore(gdb), passwordChanger, db.NewTransactor(gdb), webAuthn, time.Now,
+	)
 
 	photoFiles, err := photo.NewDiskStorage(cfg.PhotosDir())
 	if err != nil {
@@ -130,7 +138,10 @@ func runServe(args []string) error {
 	if err != nil {
 		return err
 	}
-	modules := append([]httpapi.Module{authHandler}, domainModules...)
+	// The passkey login shares the login limiter and the session start of
+	// the password login.
+	passkeyHandler := passkey.NewHandler(passkeySvc, loginLimiter, authHandler, profileSvc)
+	modules := append([]httpapi.Module{authHandler, passkeyHandler}, domainModules...)
 
 	static, err := web.NewHandler()
 	if err != nil {
@@ -176,6 +187,7 @@ func models() []any {
 	return []any{
 		&auth.User{},
 		&auth.Session{},
+		&passkey.Passkey{},
 		&collage.Collage{},
 		&collage.CollageText{},
 		&connector.Connector{},
@@ -236,6 +248,18 @@ func newDomainModules(
 		admin.NewHandler(adminSvc, requireAdmin),
 		settings.NewHandler(settingsSvc, requireAdmin),
 	}, nil
+}
+
+// newWebAuthn returns the WebAuthn relying party of the passkeys from
+// COLLAGEOMAT_PUBLIC_URL. Without it, the dev default (localhost) applies and
+// a warning is logged.
+func newWebAuthn(cfg config.Config) (*webauthn.WebAuthn, error) {
+	rp := cfg.RelyingParty()
+	if rp.DevDefault {
+		slog.Warn("COLLAGEOMAT_PUBLIC_URL is not set: passkeys work only on the dev default origins",
+			"rpID", rp.ID, "origins", rp.Origins)
+	}
+	return passkey.NewWebAuthn(rp.ID, rp.Origins)
 }
 
 // newConnectorService returns the connector service with all connector

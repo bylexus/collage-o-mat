@@ -70,6 +70,24 @@
   max-width: 400px;
 }
 
+.passkeys-content {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 16px;
+}
+
+.passkey-list {
+  padding: 0;
+}
+
+.passkey-only {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+}
+
 .password-fields {
   display: flex;
   flex-direction: column;

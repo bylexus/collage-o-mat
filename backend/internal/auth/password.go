@@ -47,8 +47,14 @@ func ValidatePassword(password string) error {
 // loginInputTooLong tells if the login username or password is longer than
 // the rules of NormalizeUsername and ValidatePassword allow.
 func loginInputTooLong(username, password string) bool {
-	return utf8.RuneCountInString(strings.TrimSpace(username)) > maxUsernameLen ||
-		len(password) > maxPasswordLen
+	return LoginUsernameTooLong(username) || len(password) > maxPasswordLen
+}
+
+// LoginUsernameTooLong tells if the typed login username (trimmed) is longer
+// than NormalizeUsername allows. Such a username cannot exist; logins reject
+// it before the limiter and the DB.
+func LoginUsernameTooLong(username string) bool {
+	return utf8.RuneCountInString(strings.TrimSpace(username)) > maxUsernameLen
 }
 
 // HashPassword returns the bcrypt hash of password. The caller checks the
@@ -59,6 +65,15 @@ func HashPassword(password string) (string, error) {
 		return "", fmt.Errorf("hash password: %w", err)
 	}
 	return string(h), nil
+}
+
+// PasswordColumns returns the users columns for a new password hash: the
+// hash and password_login_disabled = false. Every path that sets a password
+// (password change, leaving the passkey-only mode, CLI "user passwd", admin
+// new password) uses it, so that a new password always enables the password
+// login again.
+func PasswordColumns(hash string) map[string]any {
+	return map[string]any{"password_hash": hash, "password_login_disabled": false}
 }
 
 func checkPassword(hash, password string) bool {

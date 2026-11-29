@@ -85,84 +85,193 @@
 
   <mat-card appearance="outlined">
     <mat-card-header>
-      <mat-card-title i18n="@@profile.password.title">Change password</mat-card-title>
+      <mat-card-title i18n="@@profile.passkeys.title">Passkeys</mat-card-title>
     </mat-card-header>
-    <form [formGroup]="form" (ngSubmit)="changePassword()">
-      <mat-card-content class="password-fields">
-        <!-- Hidden username field: helps password managers to assign the new password. -->
-        <input
-          type="text"
-          name="username"
-          autocomplete="username"
-          [value]="user.username"
-          hidden
-          readonly
-        />
-
-        <mat-form-field>
-          <mat-label i18n="@@profile.password.current">Current password</mat-label>
-          <input
-            matInput
-            type="password"
-            formControlName="currentPassword"
-            autocomplete="current-password"
-            required
-          />
-          @if (form.controls.currentPassword.hasError('required')) {
-            <mat-error i18n="@@profile.password.currentRequired"
-              >Current password is required</mat-error
-            >
+    <mat-card-content class="passkeys-content">
+      <p class="hint" i18n="@@profile.passkeys.hint">
+        Sign in with your fingerprint, face or device PIN instead of the password.
+      </p>
+      @if (passkeys(); as list) {
+        @if (list.length === 0) {
+          <p class="hint" i18n="@@profile.passkeys.empty">You have no passkeys yet.</p>
+        } @else {
+          <mat-list class="passkey-list">
+            @for (passkey of list; track passkey.id) {
+              <mat-list-item>
+                <mat-icon matListItemIcon>key</mat-icon>
+                <span matListItemTitle>{{ passkey.name }}</span>
+                <span matListItemLine>
+                  <span i18n="@@profile.passkeys.createdAt"
+                    >Added {{ passkey.createdAt | date: 'medium' }}</span
+                  >
+                  ·
+                  @if (passkey.lastUsedAt; as lastUsedAt) {
+                    <span i18n="@@profile.passkeys.lastUsedAt"
+                      >Last used {{ lastUsedAt | date: 'medium' }}</span
+                    >
+                  } @else {
+                    <span i18n="@@profile.passkeys.neverUsed">Never used</span>
+                  }
+                </span>
+                @let lastLocked = user.passwordLoginDisabled && list.length === 1;
+                <!-- Wrapper: a disabled button shows no tooltip. -->
+                <span
+                  matListItemMeta
+                  [matTooltip]="lastLockedTooltip"
+                  [matTooltipDisabled]="!lastLocked"
+                >
+                  <button
+                    matIconButton
+                    type="button"
+                    [disabled]="passkeyBusy() || lastLocked"
+                    (click)="deletePasskey(passkey)"
+                    i18n-aria-label="@@profile.passkeys.deleteLabel"
+                    aria-label="Delete passkey"
+                  >
+                    <mat-icon>delete</mat-icon>
+                  </button>
+                </span>
+              </mat-list-item>
+            }
+          </mat-list>
+        }
+      } @else if (passkeysError()) {
+        <p class="hint" i18n="@@profile.passkeys.loadError">Could not load the passkeys.</p>
+      }
+      @if (!passkeysSupported) {
+        <p class="hint" i18n="@@profile.passkeys.unsupported">
+          This browser does not support passkeys.
+        </p>
+      }
+      @if (passkeys(); as list) {
+        <div class="passkey-only">
+          <mat-slide-toggle
+            [checked]="user.passwordLoginDisabled"
+            [disabled]="passkeyBusy() || (!user.passwordLoginDisabled && list.length === 0)"
+            (change)="togglePasskeyOnly($event)"
+            i18n="@@profile.passkeys.only.label"
+            >Sign in only with a passkey</mat-slide-toggle
+          >
+          @if (user.passwordLoginDisabled) {
+            <p class="hint" i18n="@@profile.passkeys.only.onHint">
+              Password sign-in is off. To turn it on again, you set a new password.
+            </p>
+          } @else if (list.length === 0) {
+            <p class="hint" i18n="@@profile.passkeys.only.needPasskey">Add a passkey first.</p>
+          } @else {
+            <p class="hint" i18n="@@profile.passkeys.only.offHint">
+              Turn off the password sign-in for your account.
+            </p>
           }
-        </mat-form-field>
-
-        <mat-form-field>
-          <mat-label i18n="@@profile.password.new">New password</mat-label>
-          <input
-            matInput
-            type="password"
-            formControlName="newPassword"
-            autocomplete="new-password"
-            required
-          />
-          @if (form.controls.newPassword.hasError('required')) {
-            <mat-error i18n="@@profile.password.newRequired">New password is required</mat-error>
-          } @else if (form.controls.newPassword.hasError('tooShort')) {
-            <mat-error i18n="@@profile.password.tooShort"
-              >The password must have at least {{ minChars }} characters</mat-error
-            >
-          } @else if (form.controls.newPassword.hasError('tooLong')) {
-            <mat-error i18n="@@profile.password.tooLong"
-              >The password is too long (max. {{ maxBytes }} bytes)</mat-error
-            >
-          }
-        </mat-form-field>
-
-        <mat-form-field>
-          <mat-label i18n="@@profile.password.repeat">Repeat new password</mat-label>
-          <input
-            matInput
-            type="password"
-            formControlName="repeatPassword"
-            autocomplete="new-password"
-            required
-          />
-          @if (form.controls.repeatPassword.hasError('required')) {
-            <mat-error i18n="@@profile.password.repeatRequired"
-              >Please repeat the new password</mat-error
-            >
-          } @else if (form.controls.repeatPassword.hasError('mismatch')) {
-            <mat-error i18n="@@profile.password.mismatch">The passwords do not match</mat-error>
-          }
-        </mat-form-field>
-      </mat-card-content>
-      <mat-card-actions align="end">
-        <button matButton="filled" type="submit" [disabled]="passwordBusy()">
-          @if (passwordBusy()) {
-            <mat-spinner class="button-spinner" diameter="18" />
-          }
-          <span i18n="@@profile.password.submit">Change password</span>
+        </div>
+      }
+    </mat-card-content>
+    <mat-card-actions align="end">
+      @if (passkeysError()) {
+        <button matButton type="button" (click)="loadPasskeys()" i18n="@@profile.passkeys.retry">
+          Retry
         </button>
-      </mat-card-actions>
-    </form>
+      }
+      @if (passkeysSupported) {
+        <button
+          matButton="filled"
+          type="button"
+          [disabled]="passkeyBusy() || passkeys() === null"
+          (click)="addPasskey()"
+        >
+          @if (passkeyBusy()) {
+            <mat-spinner class="button-spinner" diameter="18" />
+          } @else {
+            <mat-icon>add</mat-icon>
+          }
+          <span i18n="@@profile.passkeys.add">Add passkey</span>
+        </button>
+      }
+    </mat-card-actions>
   </mat-card>
+
+  @if (!user.passwordLoginDisabled) {
+    <mat-card appearance="outlined">
+      <mat-card-header>
+        <mat-card-title i18n="@@profile.password.title">Change password</mat-card-title>
+      </mat-card-header>
+      <form [formGroup]="form" (ngSubmit)="changePassword()">
+        <mat-card-content class="password-fields">
+          <!-- Hidden username field: helps password managers to assign the new password. -->
+          <input
+            type="text"
+            name="username"
+            autocomplete="username"
+            [value]="user.username"
+            hidden
+            readonly
+          />
+
+          <mat-form-field>
+            <mat-label i18n="@@profile.password.current">Current password</mat-label>
+            <input
+              matInput
+              type="password"
+              formControlName="currentPassword"
+              autocomplete="current-password"
+              required
+            />
+            @if (form.controls.currentPassword.hasError('required')) {
+              <mat-error i18n="@@profile.password.currentRequired"
+                >Current password is required</mat-error
+              >
+            }
+          </mat-form-field>
+
+          <mat-form-field>
+            <mat-label i18n="@@profile.password.new">New password</mat-label>
+            <input
+              matInput
+              type="password"
+              formControlName="newPassword"
+              autocomplete="new-password"
+              required
+            />
+            @if (form.controls.newPassword.hasError('required')) {
+              <mat-error i18n="@@profile.password.newRequired">New password is required</mat-error>
+            } @else if (form.controls.newPassword.hasError('tooShort')) {
+              <mat-error i18n="@@profile.password.tooShort"
+                >The password must have at least {{ minChars }} characters</mat-error
+              >
+            } @else if (form.controls.newPassword.hasError('tooLong')) {
+              <mat-error i18n="@@profile.password.tooLong"
+                >The password is too long (max. {{ maxBytes }} bytes)</mat-error
+              >
+            }
+          </mat-form-field>
+
+          <mat-form-field>
+            <mat-label i18n="@@profile.password.repeat">Repeat new password</mat-label>
+            <input
+              matInput
+              type="password"
+              formControlName="repeatPassword"
+              autocomplete="new-password"
+              required
+            />
+            @if (form.controls.repeatPassword.hasError('required')) {
+              <mat-error i18n="@@profile.password.repeatRequired"
+                >Please repeat the new password</mat-error
+              >
+            } @else if (form.controls.repeatPassword.hasError('mismatch')) {
+              <mat-error i18n="@@profile.password.mismatch">The passwords do not match</mat-error>
+            }
+          </mat-form-field>
+        </mat-card-content>
+        <mat-card-actions align="end">
+          <button matButton="filled" type="submit" [disabled]="passwordBusy()">
+            @if (passwordBusy()) {
+              <mat-spinner class="button-spinner" diameter="18" />
+            }
+            <span i18n="@@profile.password.submit">Change password</span>
+          </button>
+        </mat-card-actions>
+      </form>
+    </mat-card>
+  }
 }

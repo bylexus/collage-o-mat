@@ -8,7 +8,12 @@ import { AuthService } from './auth.service';
  * 401 from these URLs is an expected result, not an expired session (logout: the caller reloads
  * to `/login` anyway).
  */
-const IGNORED_URLS = ['/api/auth/me', '/api/auth/login', '/api/auth/logout'];
+const IGNORED_URLS = [
+  '/api/auth/me',
+  '/api/auth/login',
+  '/api/auth/passkey/finish',
+  '/api/auth/logout',
+];
 
 /** Set once a reload to the login page has started, so parallel 401s do not start more. */
 let reloading = false;

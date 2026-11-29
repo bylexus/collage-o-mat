@@ -25,7 +25,7 @@ make dev-down    # stop and remove the dev container
 |---|---|
 | `make install` | `npm ci` (frontend) + `go mod download` (backend). First time and after dependency changes |
 | `make backend-run` | `go run ./cmd/collageomat serve` on `:8080` |
-| `make frontend-serve` | `ng serve --host 0.0.0.0 --proxy-config proxy.conf.json` on `:4200`, `/api` proxied to `:8080` |
+| `make frontend-serve` | `ng serve --host :: --proxy-config proxy.conf.json` on `:4200` (IPv4 + IPv6, so `localhost` works also when it resolves to `::1`; WebAuthn does not accept `127.0.0.1`), `/api` proxied to `:8080` |
 | `make build` | `ng build`, copy `frontend/dist/*/browser` to `backend/internal/web/dist/`, `CGO_ENABLED=0 go build -o bin/collageomat` |
 | `make user-add USERNAME=<name> [ADMIN=1]` | Create a user (asks for the password) |
 | `make user-passwd USERNAME=<name>` | Set a new password (logs the user out) |
@@ -55,6 +55,7 @@ Read in `backend/internal/config/config.go`.
 | `COLLAGEOMAT_LISTEN` | `:8080` | — | Listen address |
 | `COLLAGEOMAT_COOKIE_SECURE` | `true` | `false` | `Secure` flag of the session cookie |
 | `COLLAGEOMAT_COOKIE_NAME` | `collageomat_session` | — | Session cookie name (valid cookie token) |
+| `COLLAGEOMAT_PUBLIC_URL` | — (dev default) | — | Public URL of the server (`scheme://host[:port]`, http or https, no path, query, fragment or user info). RP ID of the passkeys = host name, allowed origin = this URL. Not set → dev default: RP ID `localhost`, origins `http://localhost:4200` and `http://localhost:8080`, and a warning in the log at start. Invalid value → error at start (also for the CLI commands) |
 
 Local data:
 
@@ -91,6 +92,21 @@ OAuth client (setup: README section "Connect Google Photos"). For the dev setup 
 in the OAuth client. Enter client ID and secret only in the connector form; never write them to files in
 the repo. Tokens, sign-ins and picks are in server memory only: a backend restart (e.g. `make backend-run`
 again) needs a new sign-in and a new pick. See [architecture.md](architecture.md#google-photos-connector).
+
+### Passkeys
+
+The dev default of `COLLAGEOMAT_PUBLIC_URL` works without config: open http://localhost:4200 (or
+http://localhost:8080 after `make build`). WebAuthn on `localhost` needs no HTTPS. `127.0.0.1` or another
+host name does not work with the dev default.
+
+- Use a browser with a passkey provider (Chrome, Safari, Firefox, a password manager), or the virtual
+  authenticator of Chrome: DevTools → More tools → WebAuthn → "Enable virtual authenticator environment"
+  → add an authenticator with "Supports resident keys" and "Supports user verification".
+- Add a passkey in Profile → Passkeys, sign out, then sign in with "Sign in with passkey" (step 1) or
+  "Use passkey" (step 2).
+- Open ceremonies are in server memory only: a backend restart between begin and finish gives an error;
+  try again.
+- A passkey-only test user gets the password login back with `make user-passwd USERNAME=<name>`.
 
 ## Translations
 

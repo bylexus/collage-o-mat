@@ -4,6 +4,7 @@ import { firstValueFrom } from 'rxjs';
 import { AuthApi } from './api/auth.api';
 import { INITIAL_USER } from './initial-user';
 import { User } from './models/user';
+import { getPasskeyAssertion } from './webauthn';
 
 @Injectable({ providedIn: 'root' })
 export class AuthService {
@@ -43,6 +44,27 @@ export class AuthService {
    */
   async login(username: string, password: string): Promise<User> {
     const user = await firstValueFrom(this.api.login(username, password));
+    this.user.set(user);
+    this.loaded = Promise.resolve();
+    return user;
+  }
+
+  /**
+   * Signs in with a passkey: starts the ceremony on the server, asks the browser for the passkey
+   * and sends the assertion. `username` (optional, the typed username) must be the owner of the
+   * passkey. Resolves `null` if the user cancelled the browser dialog. Throws the
+   * `HttpErrorResponse` on failure (401 `auth.passkeyFailed`, 429 `auth.loginBlocked`). The caller
+   * reloads the page after success, like after `login`.
+   */
+  async loginWithPasskey(username?: string): Promise<User | null> {
+    const start = await firstValueFrom(this.api.beginPasskeyLogin());
+    const credential = await getPasskeyAssertion(start.options);
+    if (credential === null) {
+      return null;
+    }
+    const user = await firstValueFrom(
+      this.api.finishPasskeyLogin(start.ceremonyId, credential, username),
+    );
     this.user.set(user);
     this.loaded = Promise.resolve();
     return user;

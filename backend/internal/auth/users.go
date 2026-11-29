@@ -38,8 +38,8 @@ func CreateUser(db *gorm.DB, username, password string, isAdmin bool) (*User, er
 	return user, nil
 }
 
-// SetPassword sets a new password for an existing user and deletes all
-// sessions of that user.
+// SetPassword sets a new password for an existing user, enables the password
+// login (ends the passkey-only mode) and deletes all sessions of that user.
 func SetPassword(db *gorm.DB, username, password string) error {
 	username, err := NormalizeUsername(username)
 	if err != nil {
@@ -61,7 +61,7 @@ func SetPassword(db *gorm.DB, username, password string) error {
 			}
 			return err
 		}
-		if err := tx.Model(&user).Update("password_hash", hash).Error; err != nil {
+		if err := tx.Model(&user).Updates(PasswordColumns(hash)).Error; err != nil {
 			return err
 		}
 		return tx.Where("user_id = ?", user.ID).Delete(&Session{}).Error

@@ -137,6 +137,9 @@ type UserResponse struct {
 	// Language is the UI language setting ("en", "de"), or null for the
 	// browser language preference.
 	Language *string `json:"language"`
+	// PasswordLoginDisabled is true in the passkey-only mode (no password
+	// login, no password change).
+	PasswordLoginDisabled bool `json:"passwordLoginDisabled"`
 }
 
 // NewUserResponse returns the user DTO of u; avatars gives the avatar
@@ -147,12 +150,13 @@ func NewUserResponse(ctx context.Context, u *User, avatars AvatarVersions) (User
 		return UserResponse{}, fmt.Errorf("avatar version of user %d: %w", u.ID, err)
 	}
 	return UserResponse{
-		ID:            u.ID,
-		Username:      u.Username,
-		IsAdmin:       u.IsAdmin,
-		CreatedAt:     u.CreatedAt,
-		AvatarVersion: version,
-		Language:      u.Language,
+		ID:                    u.ID,
+		Username:              u.Username,
+		IsAdmin:               u.IsAdmin,
+		CreatedAt:             u.CreatedAt,
+		AvatarVersion:         version,
+		Language:              u.Language,
+		PasswordLoginDisabled: u.PasswordLoginDisabled,
 	}, nil
 }
 
@@ -172,7 +176,7 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 
 	key := LoginKey(username, ClientIP(r))
 	if remaining, blocked := h.limiter.Blocked(key); blocked {
-		httpapi.WriteServiceError(w, blockedLoginError(remaining))
+		httpapi.WriteServiceError(w, BlockedLoginError(remaining))
 		return
 	}
 
@@ -189,15 +193,25 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		httpapi.WriteError(w, http.StatusInternalServerError, apperr.KeyInternal, "internal server error")
 		return
 	}
-	// An inactive user gets the same answer as a wrong password (no account
-	// enumeration); the password is checked first, so the timing is the
-	// same.
-	if !checkPassword(user.PasswordHash, req.Password) || !user.IsActive {
+	// An inactive or passkey-only user gets the same answer as a wrong
+	// password (no account enumeration); the password is checked first, so
+	// the timing is the same.
+	if !checkPassword(user.PasswordHash, req.Password) || !user.IsActive || user.PasswordLoginDisabled {
 		h.limiter.Fail(key)
 		httpapi.WriteError(w, http.StatusUnauthorized, keyInvalidLogin, msgInvalidLogin)
 		return
 	}
 
+	h.StartSession(w, r, &user, key)
+}
+
+// StartSession logs the user in after a successful authentication (password
+// or passkey) and writes the response: it deletes the session of an old
+// cookie and all expired sessions, creates a new session and sets the
+// cookie, updates the last activity, resets the limiter key limiterKey and
+// answers 200 with the user DTO. The caller has checked that the user is
+// active.
+func (h *Handler) StartSession(w http.ResponseWriter, r *http.Request, user *User, limiterKey string) {
 	// Housekeeping: drop the session of an old cookie and all expired
 	// sessions (of all users). Errors here do not block the login.
 	if c, err := r.Cookie(h.cookie.Name); err == nil {
@@ -220,8 +234,8 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		slog.Warn("login: update last activity", "err", err)
 	}
 	user.LastActiveAt = &now
-	h.limiter.Reset(key)
-	resp, err := NewUserResponse(r.Context(), &user, h.avatars)
+	h.limiter.Reset(limiterKey)
+	resp, err := NewUserResponse(r.Context(), user, h.avatars)
 	if err != nil {
 		// The session cookie is set; the client can load the user with /me.
 		httpapi.WriteServiceError(w, err)
@@ -230,9 +244,10 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 	httpapi.WriteJSON(w, http.StatusOK, resp)
 }
 
-// blockedLoginError is the 429 error (key "auth.loginBlocked", param
-// "minutes"); the remaining time is rounded up to whole minutes, at least 1.
-func blockedLoginError(remaining time.Duration) error {
+// BlockedLoginError is the 429 error of a blocked login key (key
+// "auth.loginBlocked", param "minutes"); the remaining time is rounded up to
+// whole minutes, at least 1. The password and passkey logins use it.
+func BlockedLoginError(remaining time.Duration) error {
 	minutes := max(int((remaining+time.Minute-1)/time.Minute), 1)
 	return apperr.TooManyRequests("auth.loginBlocked", apperr.Params{"minutes": minutes},
 		"Too many failed logins. Try again in %d minutes.", minutes)

@@ -19,7 +19,7 @@ import {
   passwordRules,
   USERNAME_MAX_CHARS,
   usernameRules,
-} from './password-validators';
+} from '../../../shared/password-validators';
 import {
   applyStorageDefault,
   storageLimitRequest,

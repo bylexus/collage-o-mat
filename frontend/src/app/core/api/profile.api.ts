@@ -10,8 +10,9 @@ export class ProfileApi {
   private readonly http = inject(HttpClient);
 
   /**
-   * Changes the own password. Fails with 400 (e.g. wrong current password, password rules) or 429
-   * (too many failed attempts); the body has an `errorKey` and a `msg`. Other sessions of the user end.
+   * Changes the own password. Fails with 400 (e.g. wrong current password, password rules), 409
+   * (`auth.passwordLoginDisabled`, passkey-only mode) or 429 (too many failed attempts); the body has
+   * an `errorKey` and a `msg`. Other sessions of the user end.
    */
   changePassword(currentPassword: string, newPassword: string): Observable<void> {
     return this.http.put<void>('/api/profile/password', { currentPassword, newPassword });

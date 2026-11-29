@@ -29,6 +29,7 @@ A Photo collage web app inspired by CollageIt! Pro, in Go / Angular.
 * Duplicate a collage (full, independent copy with all photos and texts)
 * Export final image to png, jpg
 * **Storage quota per user**: server-wide default (2 GB) set by the admin, own limit per user; usage shown in the admin user list, on the profile page and per collage
+* **Passkey login** (WebAuthn): sign in with a passkey instead of the password, with or without the username; manage passkeys in the profile; optional "passkey only" mode per user (password login disabled, recovery with `user passwd` or by an admin)
 * **single-binary server**: just deploy one single binary to your server / container!
 
 ## Connect an [Immich](https://immich.app/) server
@@ -158,6 +159,7 @@ Run the image:
 ```sh
 docker run -d --name collageomat -p 8080:8080 \
   -e COLLAGEOMAT_SECRET=<secret> \
+  -e COLLAGEOMAT_PUBLIC_URL=https://collage.example.com \
   -v collageomat-data:/data \
   registry.alexi.ch/collageomat:latest
 docker exec -it collageomat /app/collageomat user add --username alex --admin
@@ -170,5 +172,11 @@ docker exec -it collageomat /app/collageomat user add --username alex --admin
 | `COLLAGEOMAT_LISTEN` | `:8080` | Listen address |
 | `COLLAGEOMAT_COOKIE_SECURE` | `true` | Set `false` only without HTTPS |
 | `COLLAGEOMAT_COOKIE_NAME` | `collageomat_session` | Name of the session cookie |
+| `COLLAGEOMAT_PUBLIC_URL` | — (dev default) | Public URL of the app (`scheme://host[:port]`, no path), e.g. `https://collage.example.com`. Passkeys are bound to its host name: a later host change makes existing passkeys unusable. Not set: passkeys work only on `http://localhost:4200` and `http://localhost:8080` (warning in the log). |
+
+Passkeys need HTTPS (except on `localhost`) and a host name (an IP address does not work). A user in
+"passkey only" mode who lost all passkeys gets the password login back with
+`docker exec -it collageomat /app/collageomat user passwd --username <name>` or a new password set by an
+admin.
 
 The container runs as uid/gid 10001. For a bind mount on a Linux host, `chown 10001:10001 <dir>` first.

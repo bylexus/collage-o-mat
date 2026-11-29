@@ -14,27 +14,61 @@
 
   <form [formGroup]="form" (ngSubmit)="submit()">
     <mat-card-content class="login-fields">
-      <mat-form-field>
-        <mat-label i18n="@@login.username">Username</mat-label>
-        <input matInput formControlName="username" autocomplete="username" required />
-        @if (form.controls.username.hasError('required')) {
-          <mat-error i18n="@@login.usernameRequired">Username is required</mat-error>
-        }
-      </mat-form-field>
-
-      <mat-form-field>
-        <mat-label i18n="@@login.password">Password</mat-label>
+      @if (step() === 'username') {
+        <mat-form-field>
+          <mat-label i18n="@@login.username">Username</mat-label>
+          <input
+            #usernameInput
+            matInput
+            formControlName="username"
+            autocomplete="username webauthn"
+            required
+          />
+          @if (form.controls.username.hasError('required')) {
+            <mat-error i18n="@@login.usernameRequired">Username is required</mat-error>
+          }
+        </mat-form-field>
+      } @else {
+        <div class="login-user">
+          <mat-icon class="login-user-icon" aria-hidden="true">account_circle</mat-icon>
+          <span class="login-user-name">{{ username() }}</span>
+          <button
+            matButton
+            type="button"
+            (click)="changeUsername()"
+            [disabled]="busy() !== null"
+            i18n="@@login.changeUsername"
+          >
+            Change
+          </button>
+        </div>
+        <!-- For password managers: the username that belongs to the password. -->
         <input
-          matInput
-          type="password"
-          formControlName="password"
-          autocomplete="current-password"
-          required
+          class="login-hidden-username"
+          type="text"
+          name="username"
+          autocomplete="username"
+          [value]="username()"
+          readonly
+          tabindex="-1"
+          aria-hidden="true"
         />
-        @if (form.controls.password.hasError('required')) {
-          <mat-error i18n="@@login.passwordRequired">Password is required</mat-error>
-        }
-      </mat-form-field>
+
+        <mat-form-field>
+          <mat-label i18n="@@login.password">Password</mat-label>
+          <input
+            #passwordInput
+            matInput
+            type="password"
+            formControlName="password"
+            autocomplete="current-password"
+            required
+          />
+          @if (form.controls.password.hasError('required')) {
+            <mat-error i18n="@@login.passwordRequired">Password is required</mat-error>
+          }
+        </mat-form-field>
+      }
 
       @if (error(); as message) {
         <p class="login-error" role="alert">{{ message }}</p>
@@ -42,12 +76,51 @@
     </mat-card-content>
 
     <mat-card-actions class="login-actions">
-      <button class="login-submit" matButton="filled" type="submit" [disabled]="submitting()">
-        @if (submitting()) {
-          <mat-spinner class="login-spinner" diameter="18" />
+      @if (step() === 'username') {
+        <button class="login-submit" matButton="filled" type="submit" [disabled]="busy() !== null">
+          <span i18n="@@login.next">Next</span>
+        </button>
+        @if (passkeySupported) {
+          <div class="login-or" i18n="@@login.or">or</div>
+          <button
+            class="login-submit"
+            matButton="outlined"
+            type="button"
+            (click)="passkeyLogin(false)"
+            [disabled]="busy() !== null"
+          >
+            @if (busy() === 'passkey') {
+              <mat-spinner class="login-spinner" diameter="18" />
+            } @else {
+              <mat-icon>passkey</mat-icon>
+            }
+            <span i18n="@@login.passkeySignIn">Sign in with passkey</span>
+          </button>
         }
-        <span i18n="@@login.submit">Sign in</span>
-      </button>
+      } @else {
+        <button class="login-submit" matButton="filled" type="submit" [disabled]="busy() !== null">
+          @if (busy() === 'password') {
+            <mat-spinner class="login-spinner" diameter="18" />
+          }
+          <span i18n="@@login.submit">Sign in</span>
+        </button>
+        @if (passkeySupported) {
+          <button
+            class="login-submit"
+            matButton="outlined"
+            type="button"
+            (click)="passkeyLogin(true)"
+            [disabled]="busy() !== null"
+          >
+            @if (busy() === 'passkey') {
+              <mat-spinner class="login-spinner" diameter="18" />
+            } @else {
+              <mat-icon>passkey</mat-icon>
+            }
+            <span i18n="@@login.usePasskey">Use passkey</span>
+          </button>
+        }
+      }
     </mat-card-actions>
   </form>
 

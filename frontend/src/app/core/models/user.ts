@@ -11,6 +11,8 @@ export interface User {
   avatarVersion: number | null;
   /** Own UI language setting (`en`, `de`); `null` = browser default. */
   language: Language | null;
+  /** `true` in the passkey-only mode: no password sign-in and no password change. */
+  passwordLoginDisabled: boolean;
 }
 
 /** Photo storage of the logged-in user (`/api/profile/storage`). */

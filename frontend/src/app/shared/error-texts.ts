@@ -101,6 +101,8 @@ const ERROR_TEXTS: Readonly<Record<string, ErrorText>> = {
 
   // Sign-in, account and password.
   'auth.invalidLogin': () => $localize`:@@error.auth.invalidLogin:Invalid username or password.`,
+  'auth.passkeyFailed': () =>
+    $localize`:@@error.auth.passkeyFailed:Passkey sign-in failed. Please try again or use your password.`,
   'auth.loginBlocked': (p) =>
     $localize`:@@error.auth.loginBlocked:Too many failed logins. Try again in ${p.num('minutes')}:minutes: minutes.`,
   'auth.wrongCurrentPassword': () =>
@@ -115,6 +117,24 @@ const ERROR_TEXTS: Readonly<Record<string, ErrorText>> = {
     $localize`:@@error.auth.usernameTooLong:The username must be at most ${p.num('max')}:max: characters long.`,
   'auth.languageInvalid': (p) =>
     $localize`:@@error.auth.languageInvalid:The language must be one of ${p.raw('allowed')}:allowed: or empty (browser default).`,
+
+  // Passkeys.
+  'passkey.nameInvalid': (p) =>
+    $localize`:@@error.passkey.nameInvalid:The passkey name must have 1 to ${p.num('max')}:max: characters.`,
+  'passkey.ceremonyExpired': () =>
+    $localize`:@@error.passkey.ceremonyExpired:The passkey request has expired. Please try again.`,
+  'passkey.registrationFailed': () =>
+    $localize`:@@error.passkey.registrationFailed:The passkey could not be verified. Please try again.`,
+  'passkey.duplicate': () =>
+    $localize`:@@error.passkey.duplicate:This passkey is already registered.`,
+  'passkey.noPasskey': () =>
+    $localize`:@@error.passkey.noPasskey:Add a passkey before you turn off the password sign-in.`,
+  'passkey.lastPasskey': () =>
+    $localize`:@@error.passkey.lastPasskey:You cannot delete your last passkey while the password sign-in is off.`,
+  'auth.passwordLoginDisabled': () =>
+    $localize`:@@error.auth.passwordLoginDisabled:The password sign-in is off. Turn it on in the Passkeys section to set a password.`,
+  'auth.passwordLoginEnabled': () =>
+    $localize`:@@error.auth.passwordLoginEnabled:The password sign-in is already on.`,
 
   // Administration and settings.
   'admin.selfAdmin': () =>

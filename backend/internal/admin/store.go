@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 
 	"gorm.io/gorm"
 
@@ -69,7 +70,8 @@ func (s *GormStore) CreateUser(ctx context.Context, u *auth.User) error {
 // UpdateUser sets the admin and active flags, the own storage limit (nil
 // = NULL = server default), the UI language (nil = NULL = browser language
 // preference) and UpdatedAt of the user id. A non-empty PasswordHash also
-// replaces the password hash. A map update is used, so that false and NULL
+// replaces the password hash and enables the password login
+// (auth.PasswordColumns). A map update is used, so that false and NULL
 // values are written.
 func (s *GormStore) UpdateUser(ctx context.Context, id uint, upd UserUpdate) error {
 	fields := map[string]any{
@@ -82,7 +84,7 @@ func (s *GormStore) UpdateUser(ctx context.Context, id uint, upd UserUpdate) err
 		fields["language"] = *upd.Language
 	}
 	if upd.PasswordHash != "" {
-		fields["password_hash"] = upd.PasswordHash
+		maps.Copy(fields, auth.PasswordColumns(upd.PasswordHash))
 	}
 	res := db.Conn(ctx, s.db).Model(&auth.User{}).Where("id = ?", id).Updates(fields)
 	if res.Error != nil {

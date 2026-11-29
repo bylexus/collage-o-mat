@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 )
 
 const (
@@ -27,6 +29,30 @@ type Config struct {
 	Secret       string // COLLAGEOMAT_SECRET
 	CookieSecure bool   // COLLAGEOMAT_COOKIE_SECURE
 	CookieName   string // COLLAGEOMAT_COOKIE_NAME
+	// PublicURL is the normalized public URL of the server
+	// (scheme://host[:port], lower case, no trailing slash), or "" if
+	// COLLAGEOMAT_PUBLIC_URL is not set. See RelyingParty.
+	PublicURL string // COLLAGEOMAT_PUBLIC_URL
+}
+
+// devRPID and devOrigins are the WebAuthn relying party values if
+// COLLAGEOMAT_PUBLIC_URL is not set: the Angular dev server and the Go
+// server on localhost.
+var (
+	devRPID    = "localhost"
+	devOrigins = []string{"http://localhost:4200", "http://localhost:8080"}
+)
+
+// RelyingParty holds the WebAuthn relying party values (passkeys).
+type RelyingParty struct {
+	// ID is the RP ID: the host name the passkeys are bound to.
+	ID string
+	// Origins are the allowed origins (scheme://host[:port]) of the
+	// WebAuthn ceremonies.
+	Origins []string
+	// DevDefault is true if COLLAGEOMAT_PUBLIC_URL is not set and the dev
+	// default (localhost) applies.
+	DevDefault bool
 }
 
 // FromEnv reads the configuration from the environment and applies defaults.
@@ -50,7 +76,56 @@ func FromEnv() (Config, error) {
 		}
 		cfg.CookieSecure = b
 	}
+	if v := strings.TrimSpace(os.Getenv("COLLAGEOMAT_PUBLIC_URL")); v != "" {
+		publicURL, err := normalizePublicURL(v)
+		if err != nil {
+			return Config{}, fmt.Errorf("COLLAGEOMAT_PUBLIC_URL: %w", err)
+		}
+		cfg.PublicURL = publicURL
+	}
 	return cfg, nil
+}
+
+// RelyingParty returns the WebAuthn relying party values: RP ID = host name
+// and origin = PublicURL, or the dev default (RP ID localhost, origins
+// http://localhost:4200 and http://localhost:8080) if PublicURL is empty.
+func (c Config) RelyingParty() RelyingParty {
+	if c.PublicURL == "" {
+		return RelyingParty{ID: devRPID, Origins: append([]string(nil), devOrigins...), DevDefault: true}
+	}
+	// PublicURL was validated by FromEnv.
+	u, err := url.Parse(c.PublicURL)
+	if err != nil {
+		return RelyingParty{}
+	}
+	return RelyingParty{ID: u.Hostname(), Origins: []string{c.PublicURL}}
+}
+
+// normalizePublicURL checks that raw is an absolute http or https URL with a
+// host and without user info, path (other than "/"), query or fragment. It
+// returns scheme://host[:port] in lower case.
+func normalizePublicURL(raw string) (string, error) {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", fmt.Errorf("invalid URL %q", raw)
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return "", fmt.Errorf("%q: scheme must be http or https", raw)
+	}
+	if u.Hostname() == "" {
+		return "", fmt.Errorf("%q: host is missing", raw)
+	}
+	if u.User != nil {
+		return "", fmt.Errorf("%q: user info is not allowed", raw)
+	}
+	if u.Path != "" && u.Path != "/" {
+		return "", fmt.Errorf("%q: path is not allowed (use scheme://host[:port])", raw)
+	}
+	if u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.Contains(raw, "#") {
+		return "", fmt.Errorf("%q: query and fragment are not allowed", raw)
+	}
+	return scheme + "://" + strings.ToLower(u.Host), nil
 }
 
 // RequireSecret returns an error if COLLAGEOMAT_SECRET is not set.

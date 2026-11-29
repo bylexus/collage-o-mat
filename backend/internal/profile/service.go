@@ -35,8 +35,9 @@ type Passwords interface {
 	// ChangePassword checks currentPassword of the user, sets newPassword
 	// and deletes all sessions of the user except sessionID. clientIP is
 	// used for the brute-force limiter. It returns apperr.TooManyRequests
-	// if the client is blocked and an apperr validation error for a wrong
-	// current password or an invalid new password.
+	// if the client is blocked, an apperr validation error for a wrong
+	// current password or an invalid new password and apperr.Conflict for a
+	// passkey-only user.
 	ChangePassword(ctx context.Context, userID, sessionID uint, clientIP, currentPassword, newPassword string) error
 }
 
