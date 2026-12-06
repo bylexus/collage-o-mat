@@ -35,7 +35,7 @@ collage change)"
 - Generating missing thumbnails from the list page (the list never renders; it shows a placeholder).
 - A one-time generation for existing collages (they get a thumbnail on the next editor open).
 - Storage quota for thumbnails (not counted).
-- Encrypted collages (`doc/agent-plans/encrypted-photos.md`, not implemented): this feature ignores
+- Encrypted collages (`doc/agent-plans/006-encrypted-photos.md`, not implemented): this feature ignores
   encryption. A note is added to that plan (step 6).
 - A table/grid toggle (the table is removed).
 - Page format, photo count and storage size in the list (removed with the table; the data stays in the
@@ -189,7 +189,7 @@ collage change)"
 - **Card content:** image, name, last change; actions Rename / Duplicate / Delete in a three-dot menu;
   click on the card opens the editor. Page format, photo count and size are no longer shown.
 - **No thumbnail:** placeholder with a Material icon (e.g. `photo_library`) on a neutral background.
-- **Encrypted collages:** out of scope; note in `doc/agent-plans/encrypted-photos.md`.
+- **Encrypted collages:** out of scope; note in `doc/agent-plans/006-encrypted-photos.md`.
 
 ## Testing strategy
 
@@ -332,13 +332,13 @@ No automated tests (project rule). Each step: `go build ./... && go vet ./...` (
 ### Step 6 — Docs
 - **Status:** done (developer reads at the end)
 - **What:** `doc/architecture.md` (data dir `thumbs/`, model column, API rows, list DTO, editor thumbnail
-  job, leave guard); note in `doc/agent-plans/encrypted-photos.md` (encrypted collages must not have a
+  job, leave guard); note in `doc/agent-plans/006-encrypted-photos.md` (encrypted collages must not have a
   plain thumbnail; delete an existing one when encryption is turned on); set this plan to done and move
   it to `doc/agent-plans/done/`.
 - **Acceptance criteria:** developer reads the docs.
 - **Notes:** done 2026-12-06 (sub-agent): `doc/architecture.md` (overview, `collage`/`imaging` rows,
   storage quota, new section "Collage thumbnails", frontend rows, data model, API rows, CSRF exception
-  list), `doc/agent-plans/encrypted-photos.md` (section "Related features"), `doc/deployment.md`
+  list), `doc/agent-plans/006-encrypted-photos.md` (section "Related features"), `doc/deployment.md`
   (backup list incl. `thumbs/`), `doc/development.md` (`COLLAGEOMAT_DATA_DIR` row). i18n id
   `editor.thumbnail.updating` added to `messages.json` (extract) and `messages.de.json`; both have 687
   ids. The docs agent found the missing CSRF exception (see step 1 notes); fixed.

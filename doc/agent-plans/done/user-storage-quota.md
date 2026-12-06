@@ -76,7 +76,7 @@ usage on the Profile page. A CLI command recalculates the stored sizes from the 
     default 2 GB in code, decimal GB in the UI, 0 = unlimited, "Not enforced yet" hint that this feature
     removes) and decided that this feature reads the limit from `settings.Service.Get` instead of an env
     var. Per-user overrides were out of scope there; this feature adds them.
-  - `doc/agent-plans/encrypted-photos.md` (planning, not built): if built later, encrypted files are
+  - `doc/agent-plans/006-encrypted-photos.md` (planning, not built): if built later, encrypted files are
     larger; `size_bytes` must then be the stored (encrypted) size.
 - **Key files and directories (facts from the code, 2026-11-19):**
   - `backend/internal/photo/model.go` — `Photo` (no size column yet).
@@ -353,7 +353,7 @@ and/or `npx ng build`. The developer tests manually at the end (steps below).
 ## Open questions
 
 - Not tested yet: an Immich import that stops in the middle at the limit (same `CreateWithFile` path).
-- Risk: if `encrypted-photos.md` is built later, `size_bytes` must be the encrypted file size.
+- Risk: if `006-encrypted-photos.md` is built later, `size_bytes` must be the encrypted file size.
 
 ## Current state / Next action
 
