@@ -62,19 +62,25 @@ export type CornerSizeMode = 'fixed' | 'relative';
 /** All corner size modes. */
 export const CORNER_SIZE_MODES: readonly CornerSizeMode[] = ['fixed', 'relative'];
 
-/** Values of the `color` border type: a filled border of `widthMm` inside the frame. */
+/**
+ * Values of the `color` border type: a filled border of `widthMm` inside the frame. With a
+ * transparent `color`, `backdropBlurMm` (> 0) blurs what shows through the border (frosted glass);
+ * 0 = no blur. Missing in old data = 0.
+ */
 export interface ColorBorderSettings {
   widthMm: number;
   color: string;
+  backdropBlurMm: number;
 }
 
 /**
  * Values of the `polaroid` border type: a card of the `format` (scaled to the frame, thick border
- * at the bottom) in the card `color`.
+ * at the bottom) in the card `color`. `backdropBlurMm` as in `ColorBorderSettings`.
  */
 export interface PolaroidBorderSettings {
   format: PolaroidFormat;
   color: string;
+  backdropBlurMm: number;
 }
 
 /**
@@ -413,8 +419,8 @@ export function defaultCollageSettings(): CollageSettings {
     },
     defaultBorder: {
       type: 'none',
-      color: { widthMm: 3, color: '#ffffff' },
-      polaroid: { format: 'p600', color: '#ffffff' },
+      color: { widthMm: 3, color: '#ffffff', backdropBlurMm: 0 },
+      polaroid: { format: 'p600', color: '#ffffff', backdropBlurMm: 0 },
       corners: { color: '#000000', sizeMode: 'relative', sizeMm: 10, sizePercent: 12 },
     },
     defaultShadow: {
@@ -559,11 +565,13 @@ function normalizeBorder(raw: unknown, defaults: BorderSettings): BorderSettings
     color: {
       widthMm: numberOr(color['widthMm'], defaults.color.widthMm),
       color: stringOr(color['color'], defaults.color.color),
+      backdropBlurMm: numberOr(color['backdropBlurMm'], defaults.color.backdropBlurMm),
     },
     polaroid: {
       format:
         POLAROID_FORMATS.find((item) => item === polaroid['format']) ?? defaults.polaroid.format,
       color: stringOr(polaroid['color'], defaults.polaroid.color),
+      backdropBlurMm: numberOr(polaroid['backdropBlurMm'], defaults.polaroid.backdropBlurMm),
     },
     corners: {
       color: stringOr(corners['color'], defaults.corners.color),

@@ -497,12 +497,12 @@ Angular i18n (`i18n="@@<feature>.<key>"`, `$localize`). One bundle; the translat
 | `src/app/core/i18n/` | UI language: supported languages, resolution, loading of translations and locale data (see [UI language](#ui-language-runtime-i18n)) |
 | `src/app/core/models/` | Typed DTOs (incl. `api-error.ts`: error body) and JSON props models (`collage.ts`, `photo.ts`, `text.ts`, `shadow.ts`, `layout.ts`); connector DTOs (`connector.ts`, `immich.ts`, `synology.ts`, `google-photos.ts`), passkey DTOs (`passkey.ts`) and the neutral import types `SourceAlbum`, `SourceAsset`, `SourceAssetPage` (`source.ts`) |
 | `src/app/features/editor/` | Editor page and store (`editor.store.ts`), undo history, auto save, thumbnail job (`thumbnail-updater.ts`) and leave guard (`editor-leave.guard.ts`) |
-| `features/editor/canvas/` | Konva rendering, transformers, crop mode, viewport, export renderer, adjusted/blurred image copies |
+| `features/editor/canvas/` | Konva rendering, transformers, crop mode, viewport, export renderer, adjusted/blurred image copies, `backdrop-blur.ts` (frosted glass, see [Backdrop blur](#data-model)) |
 | `features/editor/arrange/` | Pure arrangement functions (grid, center, random heap, masonry, lanes, justified lines) |
 | `features/editor/toolbar/` | `SelectionToolbar`: floating toolbar below the selected photo or text (anchor from `CollageRenderer`, hidden during gestures and crop mode, only the Swap button in swap mode); actions and movable CDK overlay popovers |
 | `features/editor/photo-panel/`, `text-panel/` | Popover sections of the selection toolbar (photo: border, shadow, adjustments; text: edit, outline, shadow) |
 | `features/editor/settings-panel/` | Collage settings in the right panel (the only content of the right panel) |
-| `features/editor/fields/` | Shared form fields (colour, opacity, number, `BorderFields` + `borderFormGroup`, `ShadowFields` + `SHADOW_LIMITS`) |
+| `features/editor/fields/` | Shared form fields (colour, opacity, backdrop blur (`BackdropBlurField` + `BACKDROP_BLUR_LIMITS`), number, `BorderFields` + `borderFormGroup`, `ShadowFields` + `SHADOW_LIMITS`) |
 | `features/editor/geometry/` | Pure math: crop, units (mm/pt/px), gradients, snap grid |
 | `features/editor/import/`, `upload/` | Connector import dialogs, local file upload. The editor toolbar "Import" button opens a `mat-menu` that lists the user's connectors (name + type; loaded with `ConnectorApi.list()` each time the menu opens; "Add a connector" links to the connector settings if there is none). An entry opens the dialog of the connector's type with that connector (`ImportDialogData.connector`): Immich (`import-dialog.*`: albums) or Synology (`synology-import-dialog.*`: tabs "Albums" / "Folders" / "Shared with me" / "Shared Space"; "Shared Space" is shown only if `SynologyApi.sharedSpace` returns `available: true` (checked when the dialog opens; on an error the tab is shown); folder navigation with breadcrumb, one trail per space (Personal Space, Shared Space)) or Google Photos (`google-photos-import-dialog.*`:
 phases `start` ("Open Google Photos"), `waiting` (spinner, Cancel; popup opened synchronously on the
@@ -605,6 +605,66 @@ only that).
   2. The outline of a transparent text casts no shadow (a canvas shadow takes its strength from the
      drawn alpha, and Konva groups have no shadow). The text shadow comes from the fill and shows
      through the transparent letters.
+
+Backdrop blur (frosted glass): a semi-transparent colour border, Polaroid card or text can blur what shows
+through it. Field `backdropBlurMm` (number, mm, world unit; 0 = off): `ColorBorderSettings`,
+`PolaroidBorderSettings` (per type, also in the collage `defaultBorder`) and `TextProps` (one value for the
+letters and the outline). Missing = 0, so old data needs no migration and no backend change: collage
+settings are normalized (`normalizeBorder`), per-photo borders by `ownBorder` (`photo-border.ts`), texts by
+`normalizeText` (`text-props.ts`, called in `EditorStore.load`). The blur is not applied when the colour is
+opaque (border/card colour, or text colour and outline colour all 100 %) or the value is 0 (no cost then).
+
+- **Concept (`canvas/backdrop-blur.ts`):** the editor, the export and the thumbnail draw all photos and
+  texts on **one** Konva layer in z-order, so the layer canvas already holds everything below a node when
+  it draws. A glass node reads these pixels (`BackdropBlur.capture`, from a custom `Shape` `sceneFunc`),
+  blurs them and draws them back (`draw`, or `drawMasked` with a mask), then the transparent colour is
+  drawn on top as before. Steps of `blurBackdrop`: copy the area (device px) into a small working canvas,
+  scaled down so the radius is about 16 px (`TARGET_RADIUS_PX`), Konva stack blur (`konva/lib/filters/Blur`,
+  radius 1..180, same as `blurred-image.ts`), draw back scaled up. Device px come from the transform of the
+  native context (zoom, pan, pixel ratio, export scale), so the same code works in the editor, the PNG/JPG
+  export and the thumbnail. **Page clamp:** only pixels inside the page (rounded inwards) are read; the
+  rest of the area repeats the edge pixels, so the blur does not fade at the page edge and the workspace
+  does not leak in. **Live:** computed on every draw (a photo moved below updates the glass); no cache.
+  `ctx.filter = 'blur()'` is not used (Safari: only behind a flag).
+- **Glass shapes:** custom `Shape`s without size and with `listening: false`: `Container.getClientRect`
+  skips them and they are not in the hit graph, so bounds, selection box, transformer, snapping, toolbar
+  anchor and in-place edit are unchanged. No opacity/shadow, so Konva uses no buffer canvas; they draw
+  directly on the layer canvas. The transformer is on top of the layer and is not part of any backdrop.
+- **Border (`canvas/photo-view.ts`):** `backdropCapture` is the first child of the photo group, **before**
+  the shadow caster (the black helper rect of the drop shadow), and reads the frame area; `backdropGlass`
+  is the first child of `content` (frame clip), below the `border` rect, and draws the blurred backdrop
+  into the frame. So the frosted border shows the blurred page, not the black helper rect. The glass fills
+  the whole frame clip (not only the ring); the image covers the inner area. `BorderLayout.backdropBlurMm`
+  (`border-geometry.ts`) is the blur of the border type in use, or 0 when the blur does not apply.
+- **Text (`canvas/text-view.ts`):** the shape `glass` is the first child of the text group (before `text`
+  and `ring`). It captures the text box + half outline stroke + 0.5 em on every side (`GLYPH_OVERHANG_EM`)
+  and draws with `drawMasked`: the mask is a detached `Konva.Text` with the same layout as `text`
+  (letters + the full outline stroke), drawn into a Konva `SceneCanvas` (pixel ratio 1, device px of the
+  capture area) with the transform of the glass shape; the blurred backdrop is drawn into it with
+  `source-in`. So the glass has exactly the shape of the letters and the outline. The text shadow is drawn
+  after the glass.
+- **UI:** `BackdropBlurField` (`fields/backdrop-blur-field.ts`, slider "Blur: N mm" in the display unit,
+  0–10 mm, step 0.5, `BACKDROP_BLUR_LIMITS`) below the opacity slider; visible only while the colour is not
+  opaque (text: text colour or an enabled outline colour). The stored value stays while hidden. Live
+  preview while sliding (`previewed`), commit on release (`committed`). Used by `BorderFields` and
+  `text-edit-section`.
+- **Limitations:**
+  1. The glass fills the whole frame of a photo, not only the ring: a photo with transparent pixels (e.g.
+     PNG with alpha) shows the blurred backdrop through them.
+  2. The frosted ring hides the photo's own drop shadow (the black helper rect is not in the backdrop).
+     With blur 0 the limitation of the colour transparency stays.
+  3. Editor only: beside the page the glass shows the repeated page edge pixels (opaque), not the
+     workspace. A frame at the edge of the visible canvas repeats the canvas edge pixels for the part out
+     of view, so the blur near the view edge can differ slightly while panning.
+  4. Glyph parts more than 0.5 em outside the Konva text box (line height 1, italic or script fonts) get
+     no glass.
+  5. Crop mode (editor only): the crop ghost image below the photo is part of the backdrop of a frosted
+     border.
+  6. Cost per frosted item and draw: one read of the area from the canvas (GPU → CPU) at reduced
+     resolution and one stack blur; text also needs a mask canvas of the area in device px at full
+     resolution (large for big texts in a high-DPI export). Not measured. Many frosted items slow the
+     editor down.
+  7. Not covered: blur behind photo corners, shapes, the page background overlay.
 
 Photo adjustments: each photo's props can have `adjust` (`brightness`, `contrast` -100..100,
 `tintColor`, `tintStrength` 0..100 %); missing or `null` = none, there is no collage default. They are

@@ -1,10 +1,15 @@
 // Konva nodes of one overlay text. Plain class without Angular; owned by `CollageRenderer`.
+import type { Context } from 'konva/lib/Context';
 import Konva from 'konva/lib/Core';
+import { Shape } from 'konva/lib/Shape';
 import { Text as KonvaText } from 'konva/lib/shapes/Text';
+import type { PageSize } from '../../../core/models/collage';
 import { TextProps } from '../../../core/models/text';
 import { ptToMm } from '../../../core/models/units';
 import { colorOpacityPercent } from '../fields/color-alpha';
+import { pageRect } from '../geometry/rect';
 import type { FrameBox } from '../geometry/transform';
+import { BackdropBlur } from './backdrop-blur';
 import { DRAG_THRESHOLD_PX } from './canvas-theme';
 import type { TextBox } from './scene';
 
@@ -12,6 +17,11 @@ import type { TextBox } from './scene';
 const TEXT_NAME = 'text';
 /** CSS font size of the font face strings (`textFontFace`); any size loads the same face. */
 const FONT_FACE_SIZE_PX = 16;
+/**
+ * Margin (in font sizes) around the text box that the frosted glass reads: glyphs may reach out
+ * of the Konva box (line height 1, italic and script fonts). Glyph parts outside get no glass.
+ */
+const GLYPH_OVERHANG_EM = 0.5;
 
 /** The text group that contains the node (or is the node), or `null`. */
 export function textGroupOf(node: Konva.Node): Konva.Node | null {
@@ -59,6 +69,11 @@ export interface TextViewEvents {
  *
  * Normally one `Konva.Text` draws outline and fill (see `showProps`). A semi-transparent text with
  * an outline uses the outline ring instead (see `ring`).
+ *
+ * Frosted text (`backdropBlurMm` > 0 and the text colour or the drawn outline colour not opaque):
+ * the custom shape `glass`, first in the group, reads and blurs what the layer holds below the
+ * text (`BackdropBlur`) and draws it masked to the letters and the full outline stroke (`maskText`,
+ * the same layout drawn opaque). `text` and `ring` then draw on top as without blur.
  */
 export class TextView {
   readonly group: Konva.Group;
@@ -77,6 +92,21 @@ export class TextView {
   private readonly ring: Konva.Group;
   private readonly outlineText: KonvaText;
   private readonly eraserText: KonvaText;
+  /**
+   * Frosted glass below the text (see the class comment); hidden without blur. Not listening and
+   * without size: not in the hit graph and not in the bounds (Konva skips zero-size children in
+   * `Container.getClientRect`), so selection, transformer, snapping and toolbar are unchanged.
+   */
+  private readonly glass: Shape;
+  /**
+   * Mask of the glass: the letters (fill) and the full outline stroke, opaque. Not in the group:
+   * drawn only by `glass` into the mask canvas, with the same layout attributes as `text`.
+   */
+  private readonly maskText: KonvaText;
+  private readonly backdrop = new BackdropBlur();
+  /** Blur of the glass in mm (0 = no glass) and the page of the last `update`. */
+  private glassBlurMm = 0;
+  private page: PageSize | null = null;
   private face = '';
   /** True while a drag or transform changes the group; `update` then keeps the gesture's geometry. */
   private inGesture = false;
@@ -104,8 +134,22 @@ export class TextView {
     });
     this.ring = new Konva.Group({ isolated: true, visible: false });
     this.ring.add(this.outlineText, this.eraserText);
-    // The fill is drawn first and the ring on top: the ring then also covers the text shadow.
-    this.group.add(this.text, this.ring);
+    this.maskText = new KonvaText({
+      wrap: 'word',
+      fill: 'black',
+      stroke: 'black',
+      lineJoin: 'round',
+      perfectDrawEnabled: false,
+      listening: false,
+    });
+    this.glass = new Shape({
+      listening: false,
+      visible: false,
+      sceneFunc: (context, shape) => this.drawGlass(context, shape),
+    });
+    // The glass first (below the letters); the fill is drawn next and the ring on top: the ring
+    // then also covers the text shadow.
+    this.group.add(this.glass, this.text, this.ring);
     if (events) {
       this.group.on('dragstart', () => events.onDragStart(this));
       this.group.on('dragmove', (event) => events.onDragMove(this, event.evt));
@@ -118,8 +162,12 @@ export class TextView {
     return this.face;
   }
 
-  /** Shows the props of the scene; ignored while a gesture changes this text. */
-  update(props: TextProps): void {
+  /**
+   * Shows the props of the scene; ignored while a gesture changes this text. `page` limits what a
+   * frosted text shows (only the page, see `BackdropBlur`).
+   */
+  update(props: TextProps, page: PageSize): void {
+    this.page = page;
     if (!this.inGesture) {
       this.showProps(props);
     }
@@ -157,6 +205,16 @@ export class TextView {
       this.outlineText.setAttrs({ ...layout, stroke: outline.color, strokeWidth });
       this.eraserText.setAttrs(layout);
     }
+    // Glass only if something shows through: the text colour or the drawn outline colour is not
+    // opaque (the same test as the blur slider).
+    const seeThrough =
+      colorOpacityPercent(props.color) < 100 ||
+      (outlined && colorOpacityPercent(outline.color) < 100);
+    this.glassBlurMm = seeThrough && props.backdropBlurMm > 0 ? props.backdropBlurMm : 0;
+    this.glass.visible(this.glassBlurMm > 0);
+    if (this.glassBlurMm > 0) {
+      this.maskText.setAttrs({ ...layout, strokeWidth, strokeEnabled: outlined });
+    }
     this.group.setAttrs({
       x: props.cxMm,
       y: props.cyMm,
@@ -173,9 +231,9 @@ export class TextView {
    * line breaks and box height of the fallback font.
    */
   relayout(): void {
-    // Also the hidden ring texts: they keep their attributes while hidden, and a later
+    // Also the hidden ring and mask texts: they keep their attributes while hidden, and a later
     // `showProps` with the same attributes would not measure them again.
-    for (const text of [this.text, this.outlineText, this.eraserText]) {
+    for (const text of [this.text, this.outlineText, this.eraserText, this.maskText]) {
       text._setTextData();
     }
     this.centreOrigin();
@@ -221,6 +279,30 @@ export class TextView {
 
   destroy(): void {
     this.group.destroy();
+    this.maskText.destroy();
+  }
+
+  /**
+   * Scene function of `glass`: reads and blurs the layer pixels below the text box (plus the
+   * outline and a glyph overhang margin, in the group's local mm, so a rotation and a transformer
+   * scale apply), then draws them masked to `maskText`. The glass shape has no own transform, so
+   * the context transform here is the one `text` is drawn with: the mask lines up with the glyphs.
+   */
+  private drawGlass(context: Context, shape: Shape): void {
+    const page = this.page;
+    if (!page || !(this.glassBlurMm > 0)) {
+      return;
+    }
+    const stroke = this.maskText.strokeEnabled() ? this.maskText.strokeWidth() / 2 : 0;
+    const margin = this.maskText.fontSize() * GLYPH_OVERHANG_EM + stroke;
+    const box = {
+      x: -margin,
+      y: -margin,
+      width: this.text.width() + 2 * margin,
+      height: this.text.height() + 2 * margin,
+    };
+    this.backdrop.capture(context, shape, box, pageRect(page), this.glassBlurMm);
+    this.backdrop.drawMasked(context, (mask) => this.maskText.drawScene(mask));
   }
 
   /** Puts the group origin at the box centre (rotation around the centre). */

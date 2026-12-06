@@ -353,5 +353,5 @@ None (both questions of step 3 were decided by the developer on 2026-12-06, see 
 ## Current state / Next action
 
 Feature done: all steps implemented and manually tested and approved by the developer (2026-12-06).
-Follow-up idea: [../007-transparency-blur.md](../007-transparency-blur.md) (blur behind transparent text
+Follow-up idea: [007-transparency-blur.md](007-transparency-blur.md) (blur behind transparent text
 and borders).

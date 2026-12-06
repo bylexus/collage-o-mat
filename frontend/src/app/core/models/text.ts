@@ -53,6 +53,12 @@ export interface TextProps {
   z: number;
   shadow: TextShadow;
   outline: TextOutline;
+  /**
+   * Blur radius of what shows through the transparent letters and outline (frosted glass);
+   * 0 = no blur. Used only while the text colour or the outline colour is not opaque. Texts saved
+   * before this field existed get 0 on load (`normalizeText`).
+   */
+  backdropBlurMm: number;
 }
 
 /** Overlay text of a collage as returned by the API. The id is a UUID made by the frontend. */

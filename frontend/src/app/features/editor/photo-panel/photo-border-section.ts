@@ -47,7 +47,7 @@ export class PhotoBorderSection {
 
   /** Own border of the photo; `null` = use the collage default border. */
   readonly borderChange = output<BorderSettings | null>();
-  /** Own border while a colour is changed in the picker (not committed). */
+  /** Own border while a colour or the blur slider is changed (not committed). */
   readonly borderPreview = output<BorderSettings>();
 
   private readonly fb = inject(NonNullableFormBuilder);
@@ -101,6 +101,14 @@ export class PhotoBorderSection {
       this.formState().border,
       color,
     );
+    if (border) {
+      this.borderPreview.emit(border);
+    }
+  }
+
+  /** Emits the own border of the form as a preview (only if the fields are valid). */
+  protected previewBorder(): void {
+    const border = borderFromForm(this.form.controls.border, this.formState().border);
     if (border) {
       this.borderPreview.emit(border);
     }

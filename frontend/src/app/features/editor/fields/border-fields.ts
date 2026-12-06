@@ -1,4 +1,4 @@
-import { Component, input, output } from '@angular/core';
+import { Component, computed, input, output } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import {
   FormControl,
@@ -18,7 +18,10 @@ import type {
 } from '../../../core/models/collage';
 import { limitValidators, NumberLimits } from '../../../shared/number-limits';
 import { LengthUnit } from '../geometry/length-unit';
+import { BACKDROP_BLUR_LIMITS, BackdropBlurField } from './backdrop-blur-field';
+import { colorOpacityPercent } from './color-alpha';
 import { ColorField } from './color-field';
+import { controlValue } from './control-value';
 import { LengthField } from './length-field';
 import { NumberField } from './number-field';
 import { OpacityField } from './opacity-field';
@@ -59,8 +62,16 @@ export type BorderFormValue = BorderSettings;
 /** Form group of the border fields (see `borderFormGroup`): the type and one sub-group per type. */
 export type BorderFormGroup = FormGroup<{
   type: FormControl<BorderType>;
-  color: FormGroup<{ widthMm: FormControl<number>; color: FormControl<string> }>;
-  polaroid: FormGroup<{ format: FormControl<PolaroidFormat>; color: FormControl<string> }>;
+  color: FormGroup<{
+    widthMm: FormControl<number>;
+    color: FormControl<string>;
+    backdropBlurMm: FormControl<number>;
+  }>;
+  polaroid: FormGroup<{
+    format: FormControl<PolaroidFormat>;
+    color: FormControl<string>;
+    backdropBlurMm: FormControl<number>;
+  }>;
   corners: FormGroup<{
     color: FormControl<string>;
     sizeMode: FormControl<CornerSizeMode>;
@@ -80,10 +91,12 @@ export function borderFormGroup(
     color: fb.group({
       widthMm: [value.color.widthMm, limitValidators(BORDER_WIDTH_LIMITS)],
       color: [value.color.color],
+      backdropBlurMm: [value.color.backdropBlurMm, limitValidators(BACKDROP_BLUR_LIMITS)],
     }),
     polaroid: fb.group({
       format: [value.polaroid.format],
       color: [value.polaroid.color],
+      backdropBlurMm: [value.polaroid.backdropBlurMm, limitValidators(BACKDROP_BLUR_LIMITS)],
     }),
     corners: fb.group({
       color: [value.corners.color],
@@ -175,9 +188,11 @@ export function borderWithPreviewColor(
  * "Border type" select (None / Colour / Polaroid / Photo corners) and, below it, only the fields of
  * the selected type: Colour = width (in the display unit, the form in mm) and colour; Polaroid =
  * format and card colour; Photo corners = colour, size mode and the size of that mode (length in
- * the display unit, or % of the shorter frame side). The owner creates the form
- * group (e.g. with `borderFormGroup`); `committed` is emitted when the type changes or a field is
- * committed, `colorPreview` while a colour is changed in the picker.
+ * the display unit, or % of the shorter frame side). Colour border and Polaroid card also have an
+ * opacity slider and, while their colour is not opaque, a backdrop blur slider. The owner creates
+ * the form group (e.g. with `borderFormGroup`); `committed` is emitted when the type changes or a
+ * field is committed, `colorPreview` while a colour is changed in the picker or the opacity slider,
+ * `previewed` while the blur slider moves.
  *
  * The fields follow the `valueChanges` of the `type` and the corners `sizeMode` control. An owner
  * that resets the group with `emitEvent: false` must then emit them for these controls.
@@ -188,6 +203,7 @@ export function borderWithPreviewColor(
     ReactiveFormsModule,
     MatFormFieldModule,
     MatSelectModule,
+    BackdropBlurField,
     ColorField,
     LengthField,
     NumberField,
@@ -229,6 +245,14 @@ export function borderWithPreviewColor(
           (previewed)="colorPreview.emit($event)"
           (committed)="committed.emit()"
         />
+        @if (isTransparent(colorBorderColor())) {
+          <app-backdrop-blur-field
+            [control]="color.backdropBlurMm"
+            [lengthUnit]="lengthUnit()"
+            (previewed)="previewed.emit()"
+            (committed)="committed.emit()"
+          />
+        }
       }
       @case ('polaroid') {
         @let polaroid = border.polaroid.controls;
@@ -255,6 +279,14 @@ export function borderWithPreviewColor(
           (previewed)="colorPreview.emit($event)"
           (committed)="committed.emit()"
         />
+        @if (isTransparent(polaroidColor())) {
+          <app-backdrop-blur-field
+            [control]="polaroid.backdropBlurMm"
+            [lengthUnit]="lengthUnit()"
+            (previewed)="previewed.emit()"
+            (committed)="committed.emit()"
+          />
+        }
       }
       @case ('corners') {
         @let corners = border.corners.controls;
@@ -331,6 +363,11 @@ export class BorderFields {
   readonly committed = output<void>();
   /** A colour of the selected type while it is changed in the picker (not committed yet). */
   readonly colorPreview = output<string>();
+  /**
+   * A value of the selected type changed live in the form (the blur slider moves; not committed
+   * yet). The owner previews the border of the form.
+   */
+  readonly previewed = output<void>();
 
   protected readonly limits = BORDER_WIDTH_LIMITS;
   protected readonly typeOptions = BORDER_TYPE_OPTIONS;
@@ -345,6 +382,23 @@ export class BorderFields {
     ),
     { initialValue: 'none' as BorderType },
   );
+
+  /**
+   * Colour values of the colour border and the Polaroid card: the blur slider of a type is shown
+   * only while its colour is not opaque (the stored blur is kept while hidden). `controlValue`
+   * follows every model change (picker, opacity slider, reset), also without events.
+   */
+  protected readonly colorBorderColor = controlValue(
+    computed(() => this.group().controls.color.controls.color),
+  );
+  protected readonly polaroidColor = controlValue(
+    computed(() => this.group().controls.polaroid.controls.color),
+  );
+
+  /** True if the colour is not opaque (same test as the opacity slider). */
+  protected isTransparent(color: string): boolean {
+    return colorOpacityPercent(color) < 100;
+  }
 
   /** Value of the corners `sizeMode` control; follows a new group instance. */
   protected readonly sizeMode = toSignal(

@@ -40,6 +40,13 @@
   />
 </div>
 <app-opacity-field [control]="form.controls.color" (committed)="commit()" />
+@if (seeThrough()) {
+  <app-backdrop-blur-field
+    [control]="form.controls.backdropBlurMm"
+    [lengthUnit]="lengthUnit()"
+    (committed)="commit()"
+  />
+}
 
 <div class="toggle-row">
   <mat-button-toggle-group

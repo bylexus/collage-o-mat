@@ -244,7 +244,7 @@ function drawScene(layer: Konva.Layer, scene: Scene, images: SceneImages, size: 
     layer.add(
       element.kind === 'photo'
         ? photoGroup(element.photo, scene, images.photos)
-        : textGroup(element.text),
+        : textGroup(element.text, scene),
     );
   }
   layer.draw();
@@ -261,7 +261,7 @@ function pxPerMm(page: PageSize, size: PixelSize): { x: number; y: number } {
  */
 function photoGroup(photo: ScenePhoto, scene: Scene, images: LoadedImages): Konva.Group {
   const view = new PhotoView(photo.id);
-  view.update(photo.props, scene.defaultBorder, scene.defaultShadow);
+  view.update(photo.props, scene.defaultBorder, scene.defaultShadow, scene.page);
   const image = images.get(photo.id);
   if (image) {
     view.setImage(image);
@@ -273,9 +273,9 @@ function photoGroup(photo: ScenePhoto, scene: Scene, images: LoadedImages): Konv
  * A static text view. The fonts are loaded before the views are created, so Konva measures and
  * wraps the text with the real font metrics; `relayout` makes sure of it anyway.
  */
-function textGroup(text: SceneText): Konva.Group {
+function textGroup(text: SceneText, scene: Scene): Konva.Group {
   const view = new TextView(text.id);
-  view.update(text.props);
+  view.update(text.props, scene.page);
   view.relayout();
   return view.group;
 }

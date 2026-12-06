@@ -28,7 +28,7 @@ import { hasShadowOverride } from './photo-shadow';
 import { EditorSelection, sameSelection, selectedPhotoIdOf, selectedTextIdOf } from './selection';
 import { swapFrames } from './swap-frames';
 import { sameShadow } from './shadow';
-import { isBlankText, newTextProps, sameTextProps } from './text-props';
+import { isBlankText, newTextProps, normalizeText, sameTextProps } from './text-props';
 import { UndoHistory } from './undo-history';
 import { backZ, frontZ, nextFrontZ } from './z-order';
 
@@ -232,7 +232,7 @@ export class EditorStore {
       this.collageSignal.set({ id: detail.id, name: detail.name });
       this.settingsSignal.set(normalizeSettings(detail.settings));
       this.photosSignal.set(detail.photos);
-      this.textsSignal.set(detail.texts ?? []);
+      this.textsSignal.set((detail.texts ?? []).map(normalizeText));
       this.history.reset(this.snapshot());
       this.thumbnailStale =
         detail.thumbnailUpdatedAt === null ||

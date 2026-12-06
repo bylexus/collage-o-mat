@@ -25,10 +25,13 @@ import {
   TextProps,
 } from '../../../core/models/text';
 import { limitValidators } from '../../../shared/number-limits';
+import { BACKDROP_BLUR_LIMITS, BackdropBlurField } from '../fields/backdrop-blur-field';
+import { colorOpacityPercent } from '../fields/color-alpha';
 import { ColorField } from '../fields/color-field';
 import { NumberField } from '../fields/number-field';
 import { OpacityField } from '../fields/opacity-field';
 import { syncFromInput } from '../fields/sync-from-input';
+import { LengthUnit } from '../geometry/length-unit';
 import { TEXT_LIMITS } from './text-limits';
 
 /** Font styles of the bold/italic toggle group. */
@@ -42,6 +45,7 @@ interface TextEditFormValue {
   color: string;
   styles: FontStyle[];
   align: TextAlign;
+  backdropBlurMm: number;
 }
 
 /** Form values shown for one text. */
@@ -51,7 +55,9 @@ interface ShownText {
 }
 
 /**
- * Text, font, size, colour, bold/italic and alignment of the selected text (presentational).
+ * Text, font, size, colour, bold/italic, alignment and the blur behind the transparent text
+ * (frosted glass; the slider shows only while the text colour or the outline colour is not
+ * opaque) of the selected text (presentational).
  * Every edit emits `preview` with the full new props (only if all values are valid); a committed
  * edit (field loses focus, picker closes, select/toggle changes, Escape) emits `propsChange`. The
  * props are built from the committed `text` input, so the other text sections keep their values.
@@ -71,6 +77,7 @@ interface ShownText {
     ColorField,
     NumberField,
     OpacityField,
+    BackdropBlurField,
   ],
   templateUrl: './text-edit-section.html',
   styleUrl: './text-section.scss',
@@ -82,6 +89,8 @@ interface ShownText {
 export class TextEditSection {
   /** The selected text with its committed props. */
   readonly text = input.required<CollageText>();
+  /** Display unit of the blur with the collage DPI. */
+  readonly lengthUnit = input.required<LengthUnit>();
 
   /** Props while the text is edited (not committed). */
   readonly preview = output<TextProps>();
@@ -100,11 +109,26 @@ export class TextEditSection {
     color: [''],
     styles: this.fb.control<FontStyle[]>([]),
     align: this.fb.control<TextAlign>('center'),
+    backdropBlurMm: [0, limitValidators(BACKDROP_BLUR_LIMITS)],
   });
 
   /** Current form values as a signal (also after a reset from the input). */
   private readonly formValue = signal<TextEditFormValue>(this.form.getRawValue());
   protected readonly fontFamily = computed(() => this.formValue().fontFamily);
+
+  /**
+   * True if something shows through the text: the text colour (form value, live while the
+   * colour or opacity changes) or the drawn outline colour is not opaque. Same test as the glass
+   * in `TextView`; the blur slider is shown only then (its value is kept while hidden).
+   */
+  protected readonly seeThrough = computed(() => {
+    const { outline } = this.text().props;
+    const outlined = outline.enabled && outline.widthMm > 0;
+    return (
+      colorOpacityPercent(this.formValue().color) < 100 ||
+      (outlined && colorOpacityPercent(outline.color) < 100)
+    );
+  });
 
   /** Changes only when another text is shown or the shown values change (not on a move). */
   private readonly shownText = computed<ShownText>(
@@ -166,6 +190,7 @@ function toFormValue(props: TextProps): TextEditFormValue {
     color: props.color,
     styles,
     align: props.align,
+    backdropBlurMm: props.backdropBlurMm,
   };
 }
 
@@ -180,6 +205,7 @@ function applyFormValue(base: TextProps, value: TextEditFormValue): TextProps {
     bold: value.styles.includes('bold'),
     italic: value.styles.includes('italic'),
     align: value.align,
+    backdropBlurMm: value.backdropBlurMm,
   };
 }
 

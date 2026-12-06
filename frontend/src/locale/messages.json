@@ -238,6 +238,8 @@
     "editor.export.failed": "The export failed.",
     "editor.export.browserLimitError": "The image is too large for this browser. Lower the DPI.",
     "editor.export.imageLoadError": "The export failed. A photo could not be loaded.",
+    "editor.color.backdropBlur": " Blur: {$INTERPOLATION} {$INTERPOLATION_1} ",
+    "editor.color.backdropBlurAria": "Blur behind the colour",
     "editor.border.typeNone": "None",
     "editor.border.typeColor": "Colour",
     "editor.border.typePolaroid": "Polaroid",

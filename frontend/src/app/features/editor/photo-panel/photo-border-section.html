@@ -16,6 +16,7 @@
     [group]="form.controls.border"
     [lengthUnit]="lengthUnit()"
     (colorPreview)="previewColor($event)"
+    (previewed)="previewBorder()"
     (committed)="commitBorder()"
   />
 }

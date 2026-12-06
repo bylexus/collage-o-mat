@@ -20,9 +20,24 @@ export function hasBorderOverride(props: PhotoProps): boolean {
   return ownBorder(props) !== null;
 }
 
-/** The own border of the photo; `null` if it has none (see `hasBorderOverride`). */
+/**
+ * The own border of the photo; `null` if it has none (see `hasBorderOverride`). Photo props are
+ * not normalized on load, so a border saved before the backdrop blur existed gets
+ * `backdropBlurMm` 0 here (a missing or invalid value = no blur).
+ */
 export function ownBorder(props: PhotoProps): BorderSettings | null {
-  return isBorderSettings(props.border) ? props.border : null;
+  const border = props.border;
+  if (!isBorderSettings(border)) {
+    return null;
+  }
+  if (isBlurMm(border.color.backdropBlurMm) && isBlurMm(border.polaroid.backdropBlurMm)) {
+    return border;
+  }
+  return {
+    ...border,
+    color: { ...border.color, backdropBlurMm: blurMmOrZero(border.color.backdropBlurMm) },
+    polaroid: { ...border.polaroid, backdropBlurMm: blurMmOrZero(border.polaroid.backdropBlurMm) },
+  };
 }
 
 /** True if both borders have the same type and the same values of all types. */
@@ -31,8 +46,10 @@ export function sameBorder(a: BorderSettings, b: BorderSettings): boolean {
     a.type === b.type &&
     a.color.widthMm === b.color.widthMm &&
     a.color.color === b.color.color &&
+    a.color.backdropBlurMm === b.color.backdropBlurMm &&
     a.polaroid.format === b.polaroid.format &&
     a.polaroid.color === b.polaroid.color &&
+    a.polaroid.backdropBlurMm === b.polaroid.backdropBlurMm &&
     a.corners.color === b.corners.color &&
     a.corners.sizeMode === b.corners.sizeMode &&
     a.corners.sizeMm === b.corners.sizeMm &&
@@ -59,6 +76,15 @@ function isBorderSettings(value: unknown): value is BorderSettings {
     isPolaroidBorder(polaroid) &&
     isCornersBorder(corners)
   );
+}
+
+/** True if the value is a usable backdrop blur in mm (a finite number). */
+function isBlurMm(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function blurMmOrZero(value: unknown): number {
+  return isBlurMm(value) ? value : 0;
 }
 
 function isColorBorder(value: unknown): boolean {

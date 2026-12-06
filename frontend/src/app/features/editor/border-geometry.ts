@@ -4,6 +4,7 @@ import type {
   CornersBorderSettings,
   PolaroidFormat,
 } from '../../core/models/collage';
+import { colorOpacityPercent } from './fields/color-alpha';
 import type { Rect } from './geometry/rect';
 
 /** Size of a Polaroid card and its border on each side, in mm (approximations). */
@@ -35,6 +36,11 @@ export const CORNER_GAP_RATIO = 0.025;
 export interface BorderLayout {
   /** Fill colour of a rect of frame size behind the image (the border); `null` = no rect. */
   fill: string | null;
+  /**
+   * Blur radius in mm of the backdrop behind a transparent `fill` (frosted glass); 0 = no blur
+   * (no fill, an opaque fill, or the blur of the type is 0).
+   */
+  backdropBlurMm: number;
   /** Area inside the border: the image is clipped to it. Can have zero width or height. */
   inner: Rect;
   /** Where the image is drawn (before the clip to `inner`). */
@@ -81,16 +87,26 @@ export function borderLayout(
   heightMm: number,
 ): BorderLayout {
   const frame: Rect = { x: 0, y: 0, width: widthMm, height: heightMm };
+  const noFill: BorderLayout = {
+    fill: null,
+    backdropBlurMm: 0,
+    inner: frame,
+    image: frame,
+    cover: false,
+    corners: null,
+  };
   switch (border.type) {
     case 'none':
-      return { fill: null, inner: frame, image: frame, cover: false, corners: null };
+      return noFill;
     case 'color': {
+      const { color, backdropBlurMm } = border.color;
       const width = Math.max(0, Math.min(border.color.widthMm, widthMm / 2, heightMm / 2));
       if (width === 0) {
-        return { fill: null, inner: frame, image: frame, cover: false, corners: null };
+        return noFill;
       }
       return {
-        fill: border.color.color,
+        fill: color,
+        backdropBlurMm: glassBlurMm(color, backdropBlurMm),
         inner: { x: width, y: width, width: widthMm - 2 * width, height: heightMm - 2 * width },
         image: frame,
         cover: false,
@@ -98,18 +114,36 @@ export function borderLayout(
       };
     }
     case 'polaroid': {
+      const { color, backdropBlurMm } = border.polaroid;
       const inner = polaroidInner(border.polaroid.format, widthMm, heightMm);
-      return { fill: border.polaroid.color, inner, image: inner, cover: true, corners: null };
+      return {
+        fill: color,
+        backdropBlurMm: glassBlurMm(color, backdropBlurMm),
+        inner,
+        image: inner,
+        cover: true,
+        corners: null,
+      };
     }
     case 'corners':
       return {
         fill: null,
+        backdropBlurMm: 0,
         inner: frame,
         image: frame,
         cover: false,
         corners: cornersLayout(border.corners, widthMm, heightMm),
       };
   }
+}
+
+/**
+ * The backdrop blur to draw behind a fill of `color`: `blurMm` if the colour is not opaque (the
+ * same test as the opacity slider) and the blur is positive, else 0. An opaque fill hides the
+ * backdrop, so a stored blur has no effect there.
+ */
+function glassBlurMm(color: string, blurMm: number): number {
+  return colorOpacityPercent(color) < 100 && blurMm > 0 ? blurMm : 0;
 }
 
 /**

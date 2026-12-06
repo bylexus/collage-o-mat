@@ -1,6 +1,6 @@
 // Overlay text props: defaults of a new text and comparisons. Pure functions: no Angular, no DOM.
 import type { PageSize } from '../../core/models/collage';
-import type { TextOutline, TextProps } from '../../core/models/text';
+import type { CollageText, TextOutline, TextProps } from '../../core/models/text';
 import { sameShadow } from './shadow';
 
 /** Width of the text box of a new text as part of the page width. */
@@ -34,7 +34,20 @@ export function newTextProps(text: string, page: PageSize, z: number): TextProps
       opacity: 0.5,
     },
     outline: { enabled: false, color: '#ffffff', widthMm: 0.3 },
+    backdropBlurMm: 0,
   };
+}
+
+/**
+ * The text as loaded, with the values that older saved texts do not have: a missing or invalid
+ * `backdropBlurMm` is 0 (no blur). Returns the same object if nothing is missing.
+ */
+export function normalizeText(text: CollageText): CollageText {
+  const blurMm: unknown = text.props.backdropBlurMm;
+  if (typeof blurMm === 'number' && Number.isFinite(blurMm)) {
+    return text;
+  }
+  return { ...text, props: { ...text.props, backdropBlurMm: 0 } };
 }
 
 /** True if the text has no visible characters (such a text is deleted on commit). */
@@ -59,7 +72,8 @@ export function sameTextProps(a: TextProps, b: TextProps): boolean {
       a.rotationDeg === b.rotationDeg &&
       a.z === b.z &&
       sameShadow(a.shadow, b.shadow) &&
-      sameOutline(a.outline, b.outline))
+      sameOutline(a.outline, b.outline) &&
+      a.backdropBlurMm === b.backdropBlurMm)
   );
 }
 

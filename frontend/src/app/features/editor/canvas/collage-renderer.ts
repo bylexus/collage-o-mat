@@ -349,7 +349,7 @@ export class CollageRenderer {
     }
     for (const photo of scene.photos) {
       const view = this.views.get(photo.id) ?? this.createPhoto(photo);
-      view.update(photo.props, scene.defaultBorder, scene.defaultShadow);
+      view.update(photo.props, scene.defaultBorder, scene.defaultShadow, scene.page);
     }
   }
 
@@ -364,7 +364,7 @@ export class CollageRenderer {
     }
     for (const text of scene.texts) {
       const view = this.textViews.get(text.id) ?? this.createText(text);
-      view.update(text.props);
+      view.update(text.props, scene.page);
       this.fonts.request(view.fontFace);
     }
   }

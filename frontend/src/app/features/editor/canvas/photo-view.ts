@@ -3,17 +3,21 @@ import Konva from 'konva/lib/Core';
 import { Image as KonvaImage } from 'konva/lib/shapes/Image';
 import { Line as KonvaLine } from 'konva/lib/shapes/Line';
 import { Rect as KonvaRect } from 'konva/lib/shapes/Rect';
+import type { Context } from 'konva/lib/Context';
 import type { GetClientRectConfig } from 'konva/lib/Node';
+import { Shape } from 'konva/lib/Shape';
 import type { IRect } from 'konva/lib/types';
-import { BorderSettings, defaultCollageSettings } from '../../../core/models/collage';
+import { BorderSettings, defaultCollageSettings, PageSize } from '../../../core/models/collage';
 import type { NormalizedRect, PhotoAdjust, PhotoProps } from '../../../core/models/photo';
 import type { Shadow } from '../../../core/models/shadow';
 import { BorderLayout, borderLayout, CornersLayout, coverPart } from '../border-geometry';
 import { fullCrop } from '../geometry/crop';
+import { pageRect } from '../geometry/rect';
 import type { FrameBox } from '../geometry/transform';
 import { effectiveBorder } from '../photo-border';
 import { effectiveShadow } from '../photo-shadow';
 import { adjustedImage, isNeutralAdjust } from './adjusted-image';
+import { BackdropBlur } from './backdrop-blur';
 import { DRAG_THRESHOLD_PX } from './canvas-theme';
 import { isLoaded } from './image-cache';
 import type { Point } from './viewport';
@@ -107,6 +111,19 @@ export interface FrameTransform {
  * (`adjustedImage`, same size as the source, so the crop in source px applies unchanged). The copy
  * is kept and only rebuilt when the source or the adjustment values change.
  *
+ * Frosted border (a transparent colour border or Polaroid card with `backdropBlurMm` > 0, see
+ * `BorderLayout.backdropBlurMm`): two more custom shapes (`BackdropBlur`, not listening, no
+ * size, so they are not in the hit graph and not in the bounds):
+ * - `backdropCapture`, the first child of the outer group (before the shadow caster): reads and
+ *   blurs what the layer holds below the frame. Read before the black shadow caster is drawn, so
+ *   the caster is not in the glass.
+ * - `backdropGlass`, the first child of the clipped group (below the border rect): draws the
+ *   opaque blurred backdrop into the frame clip. The image covers the inner part, so it shows in
+ *   the ring only, tinted by the transparent border fill on top. It covers the shadow caster in
+ *   the ring (the photo's own shadow is then not seen through the ring).
+ * Both run on every draw, so the glass follows anything that moves below; they are hidden (no
+ * cost) when the border has no blur.
+ *
  * Frame-local coordinates are mm with the origin at the top-left frame corner (both groups).
  * The outer group is a `PhotoGroup`: with photo corners its bounds (selection handles,
  * `bottomCentreOf`) are the frame, without the parts of the corners outside it.
@@ -123,6 +140,13 @@ export class PhotoView {
   private readonly border: KonvaRect;
   /** The four photo-corner triangles (in the outer group, not clipped); hidden for the other types. */
   private readonly corners: KonvaLine[];
+  /** Reads the backdrop of a frosted border (first in the outer group); hidden without blur. */
+  private readonly backdropCapture: Shape;
+  /** Draws the blurred backdrop into the frame clip (first in `content`); hidden without blur. */
+  private readonly backdropGlass: Shape;
+  private readonly backdrop = new BackdropBlur();
+  /** Page of the last `update` (the glass uses only pixels inside it); `null` before. */
+  private page: PageSize | null = null;
   private source: HTMLImageElement | null = null;
   /** Frame size in mm of the last `showProps`. */
   private frameWidthMm = 0;
@@ -168,10 +192,21 @@ export class PhotoView {
       { length: 4 },
       () => new KonvaLine({ closed: true, visible: false, perfectDrawEnabled: false }),
     );
+    // No size: Konva skips zero-size children when it measures the groups (selection, bounds).
+    this.backdropCapture = new Shape({
+      listening: false,
+      visible: false,
+      sceneFunc: (context, shape) => this.captureBackdrop(context, shape),
+    });
+    this.backdropGlass = new Shape({
+      listening: false,
+      visible: false,
+      sceneFunc: (context) => this.backdrop.draw(context),
+    });
     this.content = new Konva.Group();
-    this.content.add(this.border, this.picture);
+    this.content.add(this.backdropGlass, this.border, this.picture);
     // The corners stick out of the frame: in the outer group above the clipped content.
-    this.group.add(this.shadowCaster, this.content, ...this.corners);
+    this.group.add(this.backdropCapture, this.shadowCaster, this.content, ...this.corners);
     if (events) {
       this.group.on('dragstart', () => events.onDragStart(this));
       this.group.on('dragmove', (event) => events.onDragMove(this, event.evt));
@@ -188,10 +223,19 @@ export class PhotoView {
     return this.frameHeightMm;
   }
 
-  /** Shows the props of the scene; ignored while a gesture changes this photo. */
-  update(props: PhotoProps, defaultBorder: BorderSettings, defaultShadow: Shadow): void {
+  /**
+   * Shows the props of the scene; ignored while a gesture changes this photo. `page` limits what a
+   * frosted border shows (only the page, see `BackdropBlur`).
+   */
+  update(
+    props: PhotoProps,
+    defaultBorder: BorderSettings,
+    defaultShadow: Shadow,
+    page: PageSize,
+  ): void {
     this.defaultBorder = defaultBorder;
     this.defaultShadow = defaultShadow;
+    this.page = page;
     if (!this.inGesture) {
       this.showProps(props);
     }
@@ -325,6 +369,9 @@ export class PhotoView {
     if (fill !== null) {
       this.border.fill(fill);
     }
+    const frosted = layout.backdropBlurMm > 0;
+    this.backdropCapture.visible(frosted);
+    this.backdropGlass.visible(frosted);
     this.picture.clip(inner);
     // Konva ignores a clip of zero size and would draw the whole image: hide it instead.
     this.picture.visible(inner.width > 0 && inner.height > 0);
@@ -358,6 +405,20 @@ export class PhotoView {
         shadowOffsetY: CORNER_SHADOW.offset * leg,
       });
     });
+  }
+
+  /**
+   * Scene function of `backdropCapture`: reads and blurs the layer pixels below the frame (in the
+   * frame-local mm of the outer group, so a rotation and a transformer scale apply) for the glass.
+   */
+  private captureBackdrop(context: Context, shape: Shape): void {
+    const blurMm = this.layout?.backdropBlurMm ?? 0;
+    const page = this.page;
+    if (!page || !(blurMm > 0)) {
+      return;
+    }
+    const frame = { x: 0, y: 0, width: this.frameWidthMm, height: this.frameHeightMm };
+    this.backdrop.capture(context, shape, frame, pageRect(page), blurMm);
   }
 
   /** Drop shadow of the effective shadow (own or collage default), cast by a rect of frame size. */

@@ -179,6 +179,7 @@ import { SETTINGS_LIMITS } from './settings-limits';
       [group]="form.controls.border"
       [lengthUnit]="lengthUnit()"
       (colorPreview)="previewBorderColor($event)"
+      (previewed)="previewBorder()"
       (committed)="commitBorder()"
     />
     <p class="settings-note" i18n="@@editor.settings.borderHint">
@@ -276,7 +277,7 @@ export class AppearanceSettingsSection {
    * slider moves (not committed).
    */
   readonly backgroundPreview = output<BackgroundSettings>();
-  /** Default border while its colour is changed in the picker (not committed). */
+  /** Default border while its colour or blur is changed (not committed). */
   readonly defaultBorderPreview = output<BorderSettings>();
   /** Default shadow while its colour is changed in the picker (not committed). */
   readonly defaultShadowPreview = output<Shadow>();
@@ -399,6 +400,14 @@ export class AppearanceSettingsSection {
   /** Emits the default border of the form with the picker colour as a preview (only if valid). */
   protected previewBorderColor(color: string): void {
     const border = borderWithPreviewColor(this.form.controls.border, this.defaultBorder(), color);
+    if (border) {
+      this.defaultBorderPreview.emit(border);
+    }
+  }
+
+  /** Emits the default border of the form as a preview (only if valid). */
+  protected previewBorder(): void {
+    const border = borderFromForm(this.form.controls.border, this.defaultBorder());
     if (border) {
       this.defaultBorderPreview.emit(border);
     }

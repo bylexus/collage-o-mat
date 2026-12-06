@@ -14,14 +14,14 @@ import { FormControl } from '@angular/forms';
  *
  * Must be called in an injection context (e.g. a field initializer of a component).
  */
-export function controlValue(control: Signal<FormControl<string>>): WritableSignal<string> {
+export function controlValue<T>(control: Signal<FormControl<T>>): WritableSignal<T> {
   const value = linkedSignal(() => control().value);
-  const registered = new WeakSet<FormControl<string>>();
+  const registered = new WeakSet<FormControl<T>>();
   effect(() => {
     const current = control();
     if (!registered.has(current)) {
       registered.add(current);
-      current.registerOnChange((next: string) => {
+      current.registerOnChange((next: T) => {
         if (control() === current) {
           value.set(next);
         }
