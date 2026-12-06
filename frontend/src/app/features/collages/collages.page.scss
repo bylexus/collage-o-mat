@@ -49,26 +49,27 @@
 .collage-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 16px;
+  gap: 24px;
 }
 
+/* Looks like a Polaroid print: narrow white frame on top and sides, wide bottom strip with the infos. */
 .collage-card {
   position: relative;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
-  border-radius: var(--mat-sys-corner-medium);
-  background-color: var(--mat-sys-surface-container);
+  padding: 12px 12px 0;
+  border-radius: 2px;
+  background-color: var(--mat-sys-surface-container-lowest);
   color: var(--mat-sys-on-surface);
   box-shadow: var(--mat-sys-level1);
   cursor: pointer;
   transition:
-    background-color 150ms,
-    box-shadow 150ms;
+    box-shadow 150ms,
+    transform 150ms;
 
   &:hover {
-    background-color: var(--mat-sys-surface-container-high);
     box-shadow: var(--mat-sys-level3);
+    transform: translateY(-2px);
   }
 
   &:focus-within {
@@ -79,7 +80,11 @@
 
 .card-image {
   aspect-ratio: 1;
+  overflow: hidden;
   background-color: var(--mat-sys-surface-container-highest);
+  /* Slight inner edge, as the photo sits in the frame (an outline is painted above the image). */
+  outline: 1px solid rgb(0 0 0 / 8%);
+  outline-offset: -1px;
 
   img {
     display: block;
@@ -109,7 +114,9 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 8px 4px 8px 12px;
+  /* The wide bottom strip of the Polaroid. */
+  min-height: 72px;
+  padding: 12px 0 16px 4px;
 }
 
 .card-text {
