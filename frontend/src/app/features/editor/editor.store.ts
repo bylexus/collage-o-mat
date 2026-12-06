@@ -19,6 +19,8 @@ import { NotificationService } from '../../shared/notification.service';
 import { arrangePhotos, FrameMap, placeBesidePage, resolveCentrePhotoId } from './arrange/arrange';
 import { AutoSaver } from './auto-saver';
 import { ExportContent } from './export/page-export';
+import { PreloadedImages, renderThumbnail } from './canvas/page-image-renderer';
+import { ThumbnailUpdater } from './thumbnail-updater';
 import { LayoutSnapshot, restoreSnapshot, takeSnapshot } from './layout-snapshot';
 import { isNeutralAdjust } from './canvas/adjusted-image';
 import { hasBorderOverride, ownBorder, sameOptionalBorder } from './photo-border';
@@ -183,6 +185,27 @@ export class EditorStore {
   readonly canUndo = this.history.canUndo;
   readonly canRedo = this.history.canRedo;
 
+  /** Source images that the editor canvas has loaded (set by the page; see `setThumbnailImages`). */
+  private thumbnailImages: () => PreloadedImages = () => new Map();
+  /** The stored thumbnail is missing or older than the last change (from `load`). */
+  private thumbnailStale = false;
+  /**
+   * Background thumbnail job: renders the committed layout (`exportContent`) and uploads it. Not
+   * part of the undo history and of the save status; errors are only logged.
+   */
+  private readonly thumbnails = new ThumbnailUpdater({
+    render: async () => {
+      const content = this.exportContent();
+      return content ? renderThumbnail(content, this.thumbnailImages()) : null;
+    },
+    upload: (blob, keepalive) => {
+      const id = this.requireCollage().id;
+      return keepalive
+        ? this.collageApi.uploadThumbnailKeepalive(id, blob)
+        : firstValueFrom(this.collageApi.uploadThumbnail(id, blob));
+    },
+  });
+
   /**
    * True if the frames are the result of an arrangement in this editor session, so a new
    * arrangement loses no work of the user. False after loading (the stored layout may contain
@@ -191,7 +214,12 @@ export class EditorStore {
   private layoutIsArrangement = false;
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => void this.autoSaver.flush());
+    inject(DestroyRef).onDestroy(() => {
+      // After the dispose, the save of the flush does not start a thumbnail update any more (the
+      // leave guard has done it; else the next editor open finds the thumbnail stale).
+      this.thumbnails.dispose();
+      void this.autoSaver.flush();
+    });
   }
 
   /** Loads the collage. Must be called once, before any other method. */
@@ -206,6 +234,9 @@ export class EditorStore {
       this.photosSignal.set(detail.photos);
       this.textsSignal.set(detail.texts ?? []);
       this.history.reset(this.snapshot());
+      this.thumbnailStale =
+        detail.thumbnailUpdatedAt === null ||
+        Date.parse(detail.thumbnailUpdatedAt) < Date.parse(detail.updatedAt);
       return 'loaded';
     } catch (err) {
       if (err instanceof HttpErrorResponse && err.status === 404) {
@@ -216,6 +247,46 @@ export class EditorStore {
       );
       return 'failed';
     }
+  }
+
+  /**
+   * Sets where the thumbnail job gets the source images that are loaded already (the editor
+   * canvas), so they are not loaded again.
+   */
+  setThumbnailImages(images: () => PreloadedImages): void {
+    this.thumbnailImages = images;
+  }
+
+  /**
+   * Editor open, once all canvas images are loaded: updates the thumbnail if it was missing or
+   * older than the last change when the collage was loaded. Only the first call does something.
+   */
+  updateThumbnailIfStale(): void {
+    if (!this.thumbnailStale) {
+      return;
+    }
+    this.thumbnailStale = false;
+    this.thumbnails.markChanged();
+    void this.thumbnails.updateNow();
+  }
+
+  /** Page hidden: updates the thumbnail now if it is not up to date (keepalive upload). */
+  updateThumbnailOnHide(): void {
+    void this.thumbnails.updateNow({ keepalive: true });
+  }
+
+  /** True if the layout is not saved or the thumbnail does not show the last saved change. */
+  hasPendingLeaveWork(): boolean {
+    return this.hasUnsavedChanges() || this.thumbnails.hasChanges();
+  }
+
+  /**
+   * Editor leave: saves the unsaved changes, then updates the thumbnail if needed. Resolves when
+   * done; save errors are shown by the auto-save, thumbnail errors are only logged.
+   */
+  async saveAndUpdateThumbnail(): Promise<void> {
+    await this.autoSaver.flush();
+    await this.thumbnails.updateNow();
   }
 
   /**
@@ -545,6 +616,8 @@ export class EditorStore {
       return;
     }
     this.photosSignal.update((photos) => photos.filter((p) => p.id !== id));
+    // The page changed without a layout save (unless the settings change below).
+    this.thumbnails.markChanged();
     if (this.selectedPhotoId() === id) {
       this.selectionSignal.set(null);
     }
@@ -747,6 +820,7 @@ export class EditorStore {
       texts: this.textsSignal().map(({ id, props }) => ({ id, props })),
     };
     await firstValueFrom(this.collageApi.saveLayout(this.requireCollage().id, request));
+    this.thumbnails.markChanged();
   }
 
   private requireCollage(): EditorCollage {

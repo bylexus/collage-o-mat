@@ -181,6 +181,7 @@
           [swapMode]="swapping()"
           (swapTarget)="swapWith($event)"
           (toolbarAnchorChange)="toolbarAnchor.set($event)"
+          (imagesSettled)="onImagesSettled()"
         />
         @if (toolbarAnchor(); as anchor) {
           @if (store.selectedPhoto(); as photo) {
@@ -269,4 +270,12 @@
   </div>
 } @else {
   <mat-spinner class="editor-spinner" diameter="40" />
+}
+@if (leaving()) {
+  <div class="leave-overlay">
+    <div class="leave-overlay-box" role="status">
+      <mat-spinner diameter="24" />
+      <span i18n="@@editor.thumbnail.updating">Updating preview…</span>
+    </div>
+  </div>
 }

@@ -184,6 +184,11 @@ export class EditorCanvas {
    * it is the anchor of the source photo.
    */
   readonly toolbarAnchorChange = output<Point | null>();
+  /**
+   * An image load has finished and no image is loading any more (e.g. "render the thumbnail once
+   * all images are loaded"). Not emitted if nothing had to load; check `allImagesLoaded()`.
+   */
+  readonly imagesSettled = output<void>();
 
   private readonly destroyRef = inject(DestroyRef);
   private readonly host = viewChild.required<ElementRef<HTMLDivElement>>('host');
@@ -192,6 +197,12 @@ export class EditorCanvas {
   protected readonly zoom = signal(1);
   /** Crop mode of the renderer (`null` when off). */
   protected readonly cropMode = signal<CropModeState | null>(null);
+  private readonly sceneRenderedSignal = signal(false);
+  /**
+   * True after the first scene render: from then on the image loads of the scene have started, so
+   * `allImagesLoaded()` is meaningful (before, it is false or true only because nothing loads yet).
+   */
+  readonly sceneRendered = this.sceneRenderedSignal.asReadonly();
   /** Page size of the last render; a change triggers "zoom to fit". */
   private renderedPageSize: PageSize | null = null;
 
@@ -226,6 +237,19 @@ export class EditorCanvas {
     this.renderer()?.startCropMode(photoId);
   }
 
+  /**
+   * The source images that are loaded now (photo id → element, incl. the bg photo); empty before
+   * the renderer exists. Read-only snapshot for `renderThumbnail`.
+   */
+  loadedImages(): ReadonlyMap<number, HTMLImageElement> {
+    return this.renderer()?.loadedImages() ?? new Map();
+  }
+
+  /** True if no image is loading (failed loads count as done). False before the renderer exists. */
+  allImagesLoaded(): boolean {
+    return this.renderer()?.allImagesLoaded() ?? false;
+  }
+
   protected zoomIn(): void {
     this.renderer()?.zoomIn();
   }
@@ -253,6 +277,7 @@ export class EditorCanvas {
     if (this.pageSizeChanged(scene.page)) {
       renderer.zoomToFit();
     }
+    this.sceneRenderedSignal.set(true);
   }
 
   /** Remembers the page size; true if it differs from the previous one (not on the first call). */
@@ -276,6 +301,7 @@ export class EditorCanvas {
       onCropModeChange: (state) => this.cropMode.set(state),
       onSwapTarget: (id) => this.swapTarget.emit(id),
       onToolbarAnchorChange: (anchor) => this.toolbarAnchorChange.emit(anchor),
+      onImagesSettled: () => this.imagesSettled.emit(),
     });
     const resizeObserver = new ResizeObserver(() =>
       renderer.setSize(container.clientWidth, container.clientHeight),

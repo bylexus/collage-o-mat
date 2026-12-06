@@ -21,6 +21,10 @@ type Collage struct {
 	Settings  jsoncol.JSON `gorm:"not null"`
 	CreatedAt time.Time
 	UpdatedAt time.Time
+	// ThumbnailUpdatedAt is the time of the stored thumbnail file, or nil if
+	// the collage has no thumbnail. It is the version of the thumbnail and
+	// is set without changing UpdatedAt.
+	ThumbnailUpdatedAt *time.Time
 }
 
 // TableName sets the table name.

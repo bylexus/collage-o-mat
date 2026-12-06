@@ -55,6 +55,11 @@ export interface RendererCallbacks {
    * reported when the value changes.
    */
   onToolbarAnchorChange: (anchor: Point | null) => void;
+  /**
+   * An image load has finished (loaded or failed) and no image is loading any more. Not called for
+   * a scene whose images are all loaded already; check `allImagesLoaded()` for the start state.
+   */
+  onImagesSettled: () => void;
 }
 
 /**
@@ -88,7 +93,10 @@ export class CollageRenderer {
   private readonly viewsByGroup = new WeakMap<Konva.Node, PhotoView>();
   private readonly textViews = new Map<string, TextView>();
   private readonly textViewsByGroup = new WeakMap<Konva.Node, TextView>();
-  private readonly images = new ImageCache((photoId, image) => this.onImageLoaded(photoId, image));
+  private readonly images = new ImageCache(
+    (photoId, image) => this.onImageLoaded(photoId, image),
+    () => this.callbacks.onImagesSettled(),
+  );
   private readonly fonts = new FontLoader((face) => this.onFontLoaded(face));
   private readonly gestures: PressGestureTracker;
   private readonly navigator: StageNavigator;
@@ -237,6 +245,20 @@ export class CollageRenderer {
   /** Commits the crop zoom of the slider (slider released). */
   commitCropZoom(): void {
     this.cropMode.commitZoom();
+  }
+
+  /**
+   * The source images that are loaded now (photo id → element; includes the bg photo, which uses
+   * the same entry as its photo). A snapshot; the elements stay owned by the renderer, so only
+   * read them (e.g. draw them), do not keep them after `destroy`.
+   */
+  loadedImages(): ReadonlyMap<number, HTMLImageElement> {
+    return this.images.loaded();
+  }
+
+  /** True if no image of the current scene is loading (failed loads count as done). */
+  allImagesLoaded(): boolean {
+    return this.images.allSettled();
   }
 
   /** Destroys the stage and stops pending image/font loads, timers and listeners. */

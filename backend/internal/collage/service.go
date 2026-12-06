@@ -1,13 +1,30 @@
 package collage
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io"
+	"io/fs"
+	"log/slog"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"collageomat/internal/apperr"
+	"collageomat/internal/imaging"
 	"collageomat/internal/jsoncol"
+)
+
+const (
+	// MaxThumbnailBytes is the maximum size of an uploaded thumbnail.
+	MaxThumbnailBytes = 1 << 20
+	// thumbnailMaxEdge is the maximum long edge of a stored thumbnail in
+	// pixels.
+	thumbnailMaxEdge = 512
+	// thumbnailJPEGQuality is the JPEG quality of a stored thumbnail.
+	thumbnailJPEGQuality = 80
 )
 
 // MaxNameLength is the maximum length of a collage name in characters.
@@ -32,6 +49,9 @@ type Store interface {
 	// apperr.ErrNotFound if the collage does not exist or belongs to another
 	// user.
 	UpdateSettingsForUser(ctx context.Context, userID, id uint, settings jsoncol.JSON) error
+	// SetThumbnailUpdatedAt sets the thumbnail version (nil = no thumbnail)
+	// without changing UpdatedAt.
+	SetThumbnailUpdatedAt(ctx context.Context, id uint, t *time.Time) error
 	Delete(ctx context.Context, id uint) error
 	// ListTexts returns the texts of a collage, never nil.
 	ListTexts(ctx context.Context, collageID uint) ([]CollageText, error)
@@ -161,12 +181,19 @@ type Service struct {
 	photos Photos
 	quotas Quotas
 	tx     Transactor
+	thumbs ThumbnailFiles
+	// decoder limits the concurrent image decodes of the server.
+	decoder *imaging.DecodeLimiter
 }
 
 // NewService returns a collage service. quotas gives the storage limit for
-// Duplicate.
-func NewService(store Store, photos Photos, quotas Quotas, tx Transactor) *Service {
-	return &Service{store: store, photos: photos, quotas: quotas, tx: tx}
+// Duplicate; thumbs stores the thumbnail files (they do not count to the
+// storage limit); decoder is the server-wide image decode limiter.
+func NewService(
+	store Store, photos Photos, quotas Quotas, tx Transactor, thumbs ThumbnailFiles,
+	decoder *imaging.DecodeLimiter,
+) *Service {
+	return &Service{store: store, photos: photos, quotas: quotas, tx: tx, thumbs: thumbs, decoder: decoder}
 }
 
 // List returns the collages of the user with photo counts and sizes, most
@@ -267,7 +294,81 @@ func (s *Service) Delete(ctx context.Context, userID, id uint) error {
 	if err := s.photos.DeleteAllForCollage(ctx, c.ID); err != nil {
 		return fmt.Errorf("delete photos of collage %d: %w", c.ID, err)
 	}
-	return s.store.Delete(ctx, c.ID)
+	if err := s.store.Delete(ctx, c.ID); err != nil {
+		return err
+	}
+	// The collage is gone; a leftover thumbnail file is only logged.
+	if err := s.thumbs.Delete(c.ID); err != nil {
+		slog.Error("delete collage: remove thumbnail", "collage", c.ID, "err", err)
+	}
+	return nil
+}
+
+// SetThumbnail sets or replaces the thumbnail of the collage. body is an
+// image of the given Content-Type (image/jpeg, image/png or image/webp) of
+// at most MaxThumbnailBytes. It is scaled down to at most 512 pixels and
+// stored as JPEG. The collage's UpdatedAt does not change.
+//
+// A body larger than MaxThumbnailBytes gives an error that matches
+// apperr.ErrTooLarge; a wrong Content-Type or bad image data gives an
+// apperr validation error.
+func (s *Service) SetThumbnail(ctx context.Context, userID, id uint, contentType string, body io.Reader) error {
+	c, err := s.store.FindForUser(ctx, userID, id)
+	if err != nil {
+		return err
+	}
+	format, err := imaging.Format(contentType)
+	if err != nil {
+		return err
+	}
+	data, err := io.ReadAll(io.LimitReader(body, MaxThumbnailBytes+1))
+	if err != nil {
+		return fmt.Errorf("read thumbnail upload: %w", err)
+	}
+	if len(data) > MaxThumbnailBytes {
+		return fmt.Errorf("thumbnail is larger than %d MiB: %w", MaxThumbnailBytes>>20, apperr.ErrTooLarge)
+	}
+	if len(data) == 0 {
+		return apperr.Validation("upload.empty", nil, "the uploaded file is empty")
+	}
+	var img imaging.Result
+	err = s.decoder.Do(ctx, func() error {
+		var err error
+		img, err = imaging.Process(data, format, imaging.Options{
+			MaxEdge: thumbnailMaxEdge,
+			Quality: thumbnailJPEGQuality,
+		})
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	if err := s.thumbs.Save(c.ID, bytes.NewReader(img.Data)); err != nil {
+		return fmt.Errorf("save thumbnail of collage %d: %w", c.ID, err)
+	}
+	now := time.Now()
+	return s.store.SetThumbnailUpdatedAt(ctx, c.ID, &now)
+}
+
+// OpenThumbnail opens the thumbnail file of the collage and returns it with
+// its version time. A collage without thumbnail (or with a missing file)
+// gives apperr.ErrNotFound. The caller must close the file.
+func (s *Service) OpenThumbnail(ctx context.Context, userID, id uint) (io.ReadSeekCloser, time.Time, error) {
+	c, err := s.store.FindForUser(ctx, userID, id)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	if c.ThumbnailUpdatedAt == nil {
+		return nil, time.Time{}, apperr.ErrNotFound
+	}
+	f, err := s.thumbs.Open(c.ID)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, time.Time{}, apperr.ErrNotFound
+	}
+	if err != nil {
+		return nil, time.Time{}, fmt.Errorf("open thumbnail of collage %d: %w", c.ID, err)
+	}
+	return f, *c.ThumbnailUpdatedAt, nil
 }
 
 // SaveLayout saves the layout in one transaction; the collage's UpdatedAt

@@ -51,7 +51,7 @@ Read in `backend/internal/config/config.go`.
 | Variable | Default | Dev container | Meaning |
 |---|---|---|---|
 | `COLLAGEOMAT_SECRET` | — (required for `serve`) | `dev-only-secret` | Encrypts connector configs. Changing it makes stored API keys unreadable |
-| `COLLAGEOMAT_DATA_DIR` | `./data` | `/workspace/data` | SQLite file `collageomat.db` and `photos/` |
+| `COLLAGEOMAT_DATA_DIR` | `./data` | `/workspace/data` | SQLite file `collageomat.db`, `photos/` and `thumbs/` |
 | `COLLAGEOMAT_LISTEN` | `:8080` | — | Listen address |
 | `COLLAGEOMAT_COOKIE_SECURE` | `true` | `false` | `Secure` flag of the session cookie |
 | `COLLAGEOMAT_COOKIE_NAME` | `collageomat_session` | — | Session cookie name (valid cookie token) |

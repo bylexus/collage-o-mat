@@ -68,9 +68,10 @@ func Recover(next http.Handler) http.Handler {
 //     frontend can send DELETE without a body and without the header.
 //   - Other methods (GET, HEAD, OPTIONS): not checked.
 //
-// Exceptions: the photo upload, POST /api/collages/<id>/uploads (<id>
-// digits only), and the avatar upload, PUT /api/profile/avatar, may also
-// send image/jpeg, image/png or image/webp. These are not CORS-safelisted Content-Types (only
+// Exceptions: the photo upload, POST /api/collages/<id>/uploads, the
+// collage thumbnail upload, PUT /api/collages/<id>/thumbnail (<id> digits
+// only), and the avatar upload, PUT /api/profile/avatar, may also send
+// image/jpeg, image/png or image/webp. These are not CORS-safelisted Content-Types (only
 // application/x-www-form-urlencoded, multipart/form-data and text/plain
 // are), so a cross-site page also needs a preflight to send them, which
 // gives the same protection as application/json.
@@ -121,21 +122,21 @@ func allowedContentType(r *http.Request) bool {
 	}
 	switch r.Method {
 	case http.MethodPost:
-		return isUploadPath(r.URL.Path)
+		return isCollagePath(r.URL.Path, "/uploads")
 	case http.MethodPut:
-		return r.URL.Path == "/api/profile/avatar"
+		return r.URL.Path == "/api/profile/avatar" || isCollagePath(r.URL.Path, "/thumbnail")
 	default:
 		return false
 	}
 }
 
-// isUploadPath reports whether path is /api/collages/<digits>/uploads.
-func isUploadPath(path string) bool {
+// isCollagePath reports whether path is /api/collages/<digits><suffix>.
+func isCollagePath(path, suffix string) bool {
 	rest, ok := strings.CutPrefix(path, "/api/collages/")
 	if !ok {
 		return false
 	}
-	id, ok := strings.CutSuffix(rest, "/uploads")
+	id, ok := strings.CutSuffix(rest, suffix)
 	if !ok || id == "" {
 		return false
 	}

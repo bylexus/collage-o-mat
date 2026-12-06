@@ -12,14 +12,25 @@ export function isLoaded(image: HTMLImageElement): boolean {
 export class ImageCache {
   private readonly images = new Map<number, HTMLImageElement>();
 
-  constructor(private readonly onLoad: (photoId: number, image: HTMLImageElement) => void) {}
+  /**
+   * `onLoad`: an image has loaded. `onSettled` (optional): after a load or a failed load, no image
+   * of the cache is loading any more (not called when the cache has no loads at all).
+   */
+  constructor(
+    private readonly onLoad: (photoId: number, image: HTMLImageElement) => void,
+    private readonly onSettled?: () => void,
+  ) {}
 
   /** The image element of a photo; starts loading `url` on first use. */
   get(photoId: number, url: string): HTMLImageElement {
     let image = this.images.get(photoId);
     if (!image) {
       const loading = new Image();
-      loading.onload = () => this.onLoad(photoId, loading);
+      loading.onload = () => {
+        this.onLoad(photoId, loading);
+        this.notifySettled();
+      };
+      loading.onerror = () => this.notifySettled();
       loading.src = url;
       this.images.set(photoId, loading);
       image = loading;
@@ -27,11 +38,38 @@ export class ImageCache {
     return image;
   }
 
+  /** The images that have finished loading (photo id → element); read-only snapshot. */
+  loaded(): Map<number, HTMLImageElement> {
+    const result = new Map<number, HTMLImageElement>();
+    for (const [photoId, image] of this.images) {
+      if (isLoaded(image)) {
+        result.set(photoId, image);
+      }
+    }
+    return result;
+  }
+
+  /** True if no image is loading. Images that failed to load count as done. */
+  allSettled(): boolean {
+    for (const image of this.images.values()) {
+      if (!image.complete) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private notifySettled(): void {
+    if (this.allSettled()) {
+      this.onSettled?.();
+    }
+  }
+
   /** Forgets the image of a photo. */
   delete(photoId: number): void {
     const image = this.images.get(photoId);
     if (image) {
-      image.onload = null;
+      image.onload = image.onerror = null;
       this.images.delete(photoId);
     }
   }

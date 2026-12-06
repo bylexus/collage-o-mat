@@ -26,6 +26,7 @@ A Photo collage web app inspired by CollageIt! Pro, in Go / Angular.
 * **Snap grid** to align photos and texts
 * **Text elements** with 16 bundled fonts
 * Undo/redo and auto-save
+* **Collage list with thumbnails**: card grid with a preview image per collage, updated automatically while you edit; sort by title or last change
 * Duplicate a collage (full, independent copy with all photos and texts)
 * Export final image to png, jpg
 * **Storage quota per user**: server-wide default (2 GB) set by the admin, own limit per user; usage shown in the admin user list, on the profile page and per collage

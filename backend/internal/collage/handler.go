@@ -29,7 +29,13 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux, requireAuth httpapi.Middlew
 	mux.Handle("DELETE /api/collages/{id}", requireAuth(http.HandlerFunc(h.delete)))
 	mux.Handle("POST /api/collages/{id}/duplicate", requireAuth(http.HandlerFunc(h.duplicate)))
 	mux.Handle("PUT /api/collages/{id}/layout", requireAuth(http.HandlerFunc(h.saveLayout)))
+	mux.Handle("PUT /api/collages/{id}/thumbnail", requireAuth(http.HandlerFunc(h.setThumbnail)))
+	mux.Handle("GET /api/collages/{id}/thumbnail", requireAuth(http.HandlerFunc(h.thumbnail)))
 }
+
+// thumbnailCacheControl is safe because the client adds ?v=<version> to the
+// URL; the file of a version never changes.
+const thumbnailCacheControl = "private, max-age=31536000, immutable"
 
 type createRequest struct {
 	Name     string       `json:"name"`
@@ -62,6 +68,9 @@ type summaryResponse struct {
 	// SizeBytes is the sum of the stored photo file sizes.
 	SizeBytes int64     `json:"sizeBytes"`
 	UpdatedAt time.Time `json:"updatedAt"`
+	// ThumbnailUpdatedAt is the version of the thumbnail, or null if the
+	// collage has none.
+	ThumbnailUpdatedAt *time.Time `json:"thumbnailUpdatedAt"`
 }
 
 // duplicateResponse is the new collage of a duplicate plus the number of
@@ -76,8 +85,12 @@ type detailResponse struct {
 	ID       uint         `json:"id"`
 	Name     string       `json:"name"`
 	Settings jsoncol.JSON `json:"settings"`
-	Photos   []PhotoView  `json:"photos"`
-	Texts    []TextData   `json:"texts"`
+	// UpdatedAt and ThumbnailUpdatedAt give the editor the stale check of
+	// the thumbnail (null or older than UpdatedAt).
+	UpdatedAt          time.Time   `json:"updatedAt"`
+	ThumbnailUpdatedAt *time.Time  `json:"thumbnailUpdatedAt"`
+	Photos             []PhotoView `json:"photos"`
+	Texts              []TextData  `json:"texts"`
 }
 
 func toSummaryResponse(s Summary) summaryResponse {
@@ -88,16 +101,20 @@ func toSummaryResponse(s Summary) summaryResponse {
 		PhotoCount: s.PhotoCount,
 		SizeBytes:  s.SizeBytes,
 		UpdatedAt:  s.UpdatedAt,
+
+		ThumbnailUpdatedAt: s.ThumbnailUpdatedAt,
 	}
 }
 
 func toDetailResponse(d *Detail) detailResponse {
 	return detailResponse{
-		ID:       d.ID,
-		Name:     d.Name,
-		Settings: d.Settings,
-		Photos:   d.Photos,
-		Texts:    d.Texts,
+		ID:                 d.ID,
+		Name:               d.Name,
+		Settings:           d.Settings,
+		UpdatedAt:          d.UpdatedAt,
+		ThumbnailUpdatedAt: d.ThumbnailUpdatedAt,
+		Photos:             d.Photos,
+		Texts:              d.Texts,
 	}
 }
 
@@ -191,6 +208,43 @@ func (h *Handler) duplicate(w http.ResponseWriter, r *http.Request) {
 		summaryResponse: toSummaryResponse(res.Summary),
 		SkippedPhotos:   res.SkippedPhotos,
 	})
+}
+
+// setThumbnail sets the thumbnail from the raw request body (Content-Type
+// image/jpeg, image/png or image/webp). The body is limited to
+// MaxThumbnailBytes (413 if larger).
+func (h *Handler) setThumbnail(w http.ResponseWriter, r *http.Request) {
+	id, err := httpapi.PathID(r, "id")
+	if err != nil {
+		httpapi.WriteServiceError(w, err)
+		return
+	}
+	body := http.MaxBytesReader(w, r.Body, MaxThumbnailBytes)
+	if err := h.service.SetThumbnail(r.Context(), auth.UserID(r), id, r.Header.Get("Content-Type"), body); err != nil {
+		httpapi.WriteServiceError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// thumbnail serves the thumbnail JPEG. http.ServeContent handles HEAD, Range
+// and If-Modified-Since requests.
+func (h *Handler) thumbnail(w http.ResponseWriter, r *http.Request) {
+	id, err := httpapi.PathID(r, "id")
+	if err != nil {
+		httpapi.WriteServiceError(w, err)
+		return
+	}
+	f, updatedAt, err := h.service.OpenThumbnail(r.Context(), auth.UserID(r), id)
+	if err != nil {
+		httpapi.WriteServiceError(w, err)
+		return
+	}
+	defer f.Close()
+	w.Header().Set("Content-Type", "image/jpeg")
+	w.Header().Set("Cache-Control", thumbnailCacheControl)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	http.ServeContent(w, r, "", updatedAt, f)
 }
 
 func (h *Handler) saveLayout(w http.ResponseWriter, r *http.Request) {

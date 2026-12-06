@@ -11,7 +11,7 @@ import {
   PixelSize,
 } from '../export/page-export';
 import { loadFonts } from './font-loader';
-import { loadImage } from './image-cache';
+import { isLoaded, loadImage } from './image-cache';
 import { PageBackgroundView } from './page-background-view';
 import { PhotoView } from './photo-view';
 import {
@@ -25,6 +25,22 @@ import {
 } from './scene';
 import { textFontFace, TextView } from './text-view';
 import { frameBounds, rectsOverlap } from './viewport';
+
+/**
+ * Source images that are loaded already, keyed by photo id (the bg photo too). Only images with
+ * pixels (`isLoaded`) are used; the others are loaded again.
+ */
+export type PreloadedImages = ReadonlyMap<number, HTMLImageElement>;
+
+/** The preloaded image of the photo if it is loaded, else a new load of `url`. */
+function loadedOrLoad(
+  photoId: number,
+  url: string,
+  preloaded: PreloadedImages | undefined,
+): Promise<HTMLImageElement> {
+  const image = preloaded?.get(photoId);
+  return image && isLoaded(image) ? Promise.resolve(image) : loadImage(url);
+}
 
 /** Photo id → loaded source image. */
 type LoadedImages = ReadonlyMap<number, HTMLImageElement>;
@@ -52,11 +68,52 @@ export async function renderPageImage(
   if (!fitsSideLimit(size)) {
     throw new ExportError('tooLarge', `${size.widthPx} × ${size.heightPx} px is too large`);
   }
+  const quality = options.format === 'jpg' ? options.jpgQuality : undefined;
+  return renderScene(content, size, exportMimeType(options.format), quality);
+}
+
+/** Longest edge of a thumbnail in px. */
+export const THUMBNAIL_MAX_EDGE_PX = 512;
+/** JPEG quality (0–1) of a thumbnail. */
+export const THUMBNAIL_JPEG_QUALITY = 0.8;
+
+/**
+ * Renders the page as a JPEG thumbnail: page aspect, longest edge `THUMBNAIL_MAX_EDGE_PX`, same
+ * scene as the export. `images` are source images that are loaded already (photo id → element,
+ * also for the bg photo, e.g. `EditorCanvas.loadedImages()`); they are only drawn. Images that are
+ * missing or not loaded are loaded as in the export. Rejects with `ExportError`.
+ */
+export function renderThumbnail(
+  content: ExportContent,
+  images?: PreloadedImages,
+): Promise<Blob> {
+  const { widthMm, heightMm } = content.settings.page;
+  const scale = THUMBNAIL_MAX_EDGE_PX / Math.max(widthMm, heightMm);
+  const size: PixelSize = {
+    widthPx: Math.max(1, Math.round(widthMm * scale)),
+    heightPx: Math.max(1, Math.round(heightMm * scale)),
+  };
+  return renderScene(content, size, 'image/jpeg', THUMBNAIL_JPEG_QUALITY, images);
+}
+
+/**
+ * Core of the page rendering: the export scene at exactly `size` px, encoded as `mimeType`.
+ * Steps: load the images that are not in `preloaded` (or not loaded there), load the text fonts →
+ * draw the scene with the editor's views (`PhotoView`, `TextView`) on an offscreen Konva stage →
+ * encode.
+ */
+async function renderScene(
+  content: ExportContent,
+  size: PixelSize,
+  mimeType: string,
+  quality: number | undefined,
+  preloaded?: PreloadedImages,
+): Promise<Blob> {
   const scene = exportScene(content);
   // Load first, then allocate the (large) canvas: it is not held while the loads run.
   const [photos, background] = await Promise.all([
-    loadPhotoImages(scene.photos),
-    loadBackgroundImage(scene.background),
+    loadPhotoImages(scene.photos, preloaded),
+    loadBackgroundImage(scene.background, preloaded),
   ]);
   const images: SceneImages = { photos, background };
   await loadFonts(
@@ -66,8 +123,7 @@ export async function renderPageImage(
   try {
     const layer = stage.getLayers()[0];
     drawScene(layer, scene, images, size);
-    const quality = options.format === 'jpg' ? options.jpgQuality : undefined;
-    return await encodeCanvas(layer.getCanvas()._canvas, exportMimeType(options.format), quality);
+    return await encodeCanvas(layer.getCanvas()._canvas, mimeType, quality);
   } finally {
     stage.destroy();
   }
@@ -92,10 +148,13 @@ function exportScene(content: ExportContent): Scene {
 }
 
 /** Loads the source images of all photos; rejects with `ExportError('imageLoad')` on the first failure. */
-async function loadPhotoImages(photos: readonly ScenePhoto[]): Promise<LoadedImages> {
+async function loadPhotoImages(
+  photos: readonly ScenePhoto[],
+  preloaded?: PreloadedImages,
+): Promise<LoadedImages> {
   const entries = await Promise.all(
     photos.map((photo) =>
-      loadImage(photo.url).then(
+      loadedOrLoad(photo.id, photo.url, preloaded).then(
         (image) => [photo.id, image] as const,
         (error: unknown) => {
           const reason = error instanceof Error ? `: ${error.message}` : '';
@@ -111,13 +170,19 @@ async function loadPhotoImages(photos: readonly ScenePhoto[]): Promise<LoadedIma
  * Loads the image of the bg photo (`null` without `imageFile`); rejects with
  * `ExportError('imageLoad')` if it fails.
  */
-async function loadBackgroundImage(background: SceneBackground): Promise<HTMLImageElement | null> {
+async function loadBackgroundImage(
+  background: SceneBackground,
+  preloaded?: PreloadedImages,
+): Promise<HTMLImageElement | null> {
   const file = background.imageFile;
   if (!file) {
     return null;
   }
   try {
-    return await loadImage(file.url);
+    const photoId = background.image.photoId;
+    return await (photoId === null
+      ? loadImage(file.url)
+      : loadedOrLoad(photoId, file.url, preloaded));
   } catch (error) {
     const reason = error instanceof Error ? `: ${error.message}` : '';
     throw new ExportError(

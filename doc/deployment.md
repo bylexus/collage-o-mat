@@ -93,7 +93,7 @@ docker run --rm -p 8080:8080 -e COLLAGEOMAT_SECRET=x -e COLLAGEOMAT_COOKIE_SECUR
 1. `docker pull registry.alexi.ch/collageomat:latest` (or a SHA tag).
 2. Recreate the container with the same volume and secret.
 3. The database schema is migrated at start (GORM `AutoMigrate`). Make a backup of the data volume
-   (`collageomat.db` + `photos/`) before an upgrade; there is no down-migration.
+   (`collageomat.db` + `photos/` + `thumbs/`) before an upgrade; there is no down-migration.
 
 Version notes:
 

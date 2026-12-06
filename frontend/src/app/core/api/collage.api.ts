@@ -50,6 +50,32 @@ export class CollageApi {
     return this.http.put<void>(`/api/collages/${id}/layout`, request);
   }
 
+  /** Stores the JPEG thumbnail of the collage (backend answers 204). */
+  uploadThumbnail(id: number, blob: Blob): Observable<void> {
+    return this.http.put<void>(`/api/collages/${id}/thumbnail`, blob, {
+      headers: { 'Content-Type': 'image/jpeg' },
+    });
+  }
+
+  /**
+   * Same as `uploadThumbnail`, but the request survives a page that is hidden or closed. Uses
+   * `fetch` with `keepalive`: `HttpClient` uses XHR here (no `withFetch`) and cannot do keepalive.
+   * Keepalive bodies are limited to 64 KiB (for all pending keepalive requests together), so the
+   * caller must only use it for small blobs. Rejects if the response is not ok.
+   */
+  async uploadThumbnailKeepalive(id: number, blob: Blob): Promise<void> {
+    const response = await fetch(`/api/collages/${id}/thumbnail`, {
+      method: 'PUT',
+      body: blob,
+      headers: { 'Content-Type': 'image/jpeg' },
+      keepalive: true,
+      credentials: 'same-origin',
+    });
+    if (!response.ok) {
+      throw new Error(`thumbnail upload failed: HTTP ${response.status}`);
+    }
+  }
+
   /** Deletes the collage with all its photos and texts. */
   delete(id: number): Observable<void> {
     return this.http.delete<void>(`/api/collages/${id}`);

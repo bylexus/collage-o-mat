@@ -102,7 +102,8 @@ func runServe(args []string) error {
 	// One limiter for failed logins and wrong current passwords (password
 	// change): both share the counter per (username, client IP).
 	loginLimiter := auth.NewLoginLimiter(time.Now)
-	// One limiter for all image decodes of the server (photos and avatars).
+	// One limiter for all image decodes of the server (photos, avatars and
+	// collage thumbnails).
 	decoder := imaging.NewDecodeLimiter(maxConcurrentDecodes)
 	// The settings and quota services are created here because the profile
 	// service needs the storage usage (profile.Storage).
@@ -132,8 +133,14 @@ func runServe(args []string) error {
 	}
 	defer photoFiles.Close()
 
+	thumbnailFiles, err := collage.NewDiskThumbnails(cfg.ThumbnailsDir())
+	if err != nil {
+		return err
+	}
+	defer thumbnailFiles.Close()
+
 	domainModules, err := newDomainModules(
-		cfg.Secret, gdb, photoFiles, decoder, settingsSvc, quotaSvc, profileSvc, authHandler.RequireAdmin,
+		cfg.Secret, gdb, photoFiles, thumbnailFiles, decoder, settingsSvc, quotaSvc, profileSvc, authHandler.RequireAdmin,
 	)
 	if err != nil {
 		return err
@@ -201,12 +208,13 @@ func models() []any {
 // (collages, connectors, Immich, Synology, Google Photos, photos, profile,
 // admin, settings).
 // Connector configs are encrypted with a key derived from secret; photo
-// files are stored in photoFiles; decoder is the server-wide image decode
+// files are stored in photoFiles and collage thumbnails in thumbnailFiles; decoder is the server-wide image decode
 // limiter; settingsSvc, quotaSvc and profileSvc are created earlier because
 // the auth handler needs profileSvc too and profileSvc needs quotaSvc;
 // requireAdmin protects the admin routes (behind requireAuth).
 func newDomainModules(
-	secret string, gdb *gorm.DB, photoFiles *photo.DiskStorage, decoder *imaging.DecodeLimiter,
+	secret string, gdb *gorm.DB, photoFiles *photo.DiskStorage, thumbnailFiles collage.ThumbnailFiles,
+	decoder *imaging.DecodeLimiter,
 	settingsSvc *settings.Service, quotaSvc *quota.Service, profileSvc *profile.Service,
 	requireAdmin httpapi.Middleware,
 ) ([]httpapi.Module, error) {
@@ -225,7 +233,7 @@ func newDomainModules(
 	photoStore := photo.NewGormStore(gdb)
 	collageStore := collage.NewGormStore(gdb)
 	collagePhotos := photo.NewCollagePhotos(photoStore, photoFiles)
-	collageSvc := collage.NewService(collageStore, collagePhotos, quotaSvc, tx)
+	collageSvc := collage.NewService(collageStore, collagePhotos, quotaSvc, tx, thumbnailFiles, decoder)
 	photoSources := photo.NewSourcesByType(connectorSvc, map[string]photo.Sources{
 		immich.Type:       immichSvc,
 		synology.Type:     synologySvc,

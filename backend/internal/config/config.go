@@ -18,6 +18,9 @@ const (
 	// photosDirName is the name of the photo directory inside the data
 	// directory.
 	photosDirName = "photos"
+	// thumbnailsDirName is the name of the collage thumbnail directory
+	// inside the data directory.
+	thumbnailsDirName = "thumbs"
 	// DefaultCookieName is the session cookie name if COLLAGEOMAT_COOKIE_NAME is not set.
 	DefaultCookieName = "collageomat_session"
 )
@@ -153,6 +156,11 @@ func (c Config) DBPath() string {
 // PhotosDir returns the directory of the imported photo files.
 func (c Config) PhotosDir() string {
 	return filepath.Join(c.DataDir, photosDirName)
+}
+
+// ThumbnailsDir returns the directory of the collage thumbnail files.
+func (c Config) ThumbnailsDir() string {
+	return filepath.Join(c.DataDir, thumbnailsDirName)
 }
 
 // validCookieName checks that name is a valid cookie name (an RFC 6265 token).

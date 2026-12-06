@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -99,6 +100,18 @@ func (s *GormStore) UpdateSettingsForUser(ctx context.Context, userID, id uint, 
 	}
 	if res.RowsAffected == 0 {
 		return apperr.ErrNotFound
+	}
+	return nil
+}
+
+// SetThumbnailUpdatedAt sets the thumbnail version of the collage (nil =
+// no thumbnail) without changing UpdatedAt.
+func (s *GormStore) SetThumbnailUpdatedAt(ctx context.Context, id uint, t *time.Time) error {
+	err := db.Conn(ctx, s.db).Model(&Collage{}).
+		Where("id = ?", id).
+		UpdateColumn("thumbnail_updated_at", t).Error
+	if err != nil {
+		return fmt.Errorf("set thumbnail time of collage %d: %w", id, err)
 	}
 	return nil
 }

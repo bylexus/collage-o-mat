@@ -6,7 +6,9 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"strconv"
 
@@ -82,6 +84,9 @@ func (s *Service) Duplicate(ctx context.Context, userID, id uint, name string) (
 		if err := s.copyTexts(ctx, src.ID, c.ID); err != nil {
 			return err
 		}
+		if err := s.copyThumbnail(ctx, src, c.ID); err != nil {
+			return err
+		}
 
 		// Reload to return the stored settings, timestamps and photo stats.
 		copied, err := s.store.FindForUser(ctx, userID, c.ID)
@@ -103,6 +108,10 @@ func (s *Service) Duplicate(ctx context.Context, userID, id uint, name string) (
 			// The rows are rolled back; remove the files written so far.
 			if cleanupErr := s.photos.DeleteAllForCollage(outerCtx, newID); cleanupErr != nil {
 				slog.Error("duplicate collage: remove files of failed copy",
+					"collage", newID, "err", cleanupErr)
+			}
+			if cleanupErr := s.thumbs.Delete(newID); cleanupErr != nil {
+				slog.Error("duplicate collage: remove thumbnail of failed copy",
 					"collage", newID, "err", cleanupErr)
 			}
 		}
@@ -135,6 +144,23 @@ func (s *Service) checkDuplicateQuota(ctx context.Context, userID, id uint) (int
 		return 0, quota.CopyError(used, limit, needed)
 	}
 	return limit, nil
+}
+
+// copyThumbnail copies the thumbnail file of src to collage dstID and gives
+// dstID the thumbnail time of src. A source without thumbnail, or with a
+// missing file, gives no thumbnail for the copy (not an error).
+func (s *Service) copyThumbnail(ctx context.Context, src *Collage, dstID uint) error {
+	if src.ThumbnailUpdatedAt == nil {
+		return nil
+	}
+	err := s.thumbs.Copy(src.ID, dstID)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("copy thumbnail of collage %d to collage %d: %w", src.ID, dstID, err)
+	}
+	return s.store.SetThumbnailUpdatedAt(ctx, dstID, src.ThumbnailUpdatedAt)
 }
 
 // copyTexts copies the texts of collage srcID into collage dstID with new

@@ -56,6 +56,9 @@ import { undoRedoCommand, undoRedoShortcutLabels } from './undo-shortcut';
 import { UPLOAD_MIME_TYPES, uploadBatch, UploadBatchState } from './upload/upload-batch';
 import { uploadFailureMessage } from './upload/upload-failure-message';
 
+/** Maximum time the leave guard waits for the save and the thumbnail update. */
+const LEAVE_TIMEOUT_MS = 5000;
+
 /**
  * Editor of one collage (container): toolbar, Konva canvas with the selection toolbar below the
  * selected element (photo and text properties in its popovers), and side panel (collage
@@ -86,6 +89,7 @@ import { uploadFailureMessage } from './upload/upload-failure-message';
     '(window:beforeunload)': 'warnIfUnsaved($event)',
     '(window:keydown)': 'handleUndoRedoKey($event)',
     '(window:keydown.escape)': 'endSwapOnEscape($event)',
+    '(document:visibilitychange)': 'updateThumbnailIfHidden()',
   },
 })
 export class EditorPage {
@@ -100,6 +104,11 @@ export class EditorPage {
   private readonly destroyRef = inject(DestroyRef);
 
   private readonly canvas = viewChild(EditorCanvas);
+
+  /** The leave guard saves and updates the thumbnail (loader overlay is shown). */
+  protected readonly leaving = signal(false);
+  /** The thumbnail check of the editor open has not run yet. */
+  private thumbnailOpenCheckPending = true;
 
   /** Position of the selection toolbar in canvas area px; `null`: hidden (see `EditorCanvas`). */
   protected readonly toolbarAnchor = signal<Point | null>(null);
@@ -258,6 +267,15 @@ export class EditorPage {
     effect(() => {
       if (this.swapSourceId() !== null && !this.swapping()) {
         this.swapSourceId.set(null);
+      }
+    });
+    // The thumbnail job draws the images that the canvas has loaded already.
+    this.store.setThumbnailImages(() => this.canvas()?.loadedImages() ?? new Map());
+    // Editor open: thumbnail check as soon as the canvas has rendered the scene (its image loads
+    // have started); if images still load, `imagesSettled` runs it later.
+    effect(() => {
+      if (this.canvas()?.sceneRendered()) {
+        this.runThumbnailOpenCheck();
       }
     });
     // The route has no child routes or links to other collages, so the id does not change while
@@ -520,6 +538,58 @@ export class EditorPage {
     } else {
       this.store.redo();
     }
+  }
+
+  /**
+   * Called by the leave guard before the editor closes: if the layout is not saved or the
+   * thumbnail is not up to date, shows the loader, saves and updates the thumbnail (max.
+   * `LEAVE_TIMEOUT_MS`). Always resolves `true`: the navigation is never blocked.
+   */
+  async prepareLeave(): Promise<boolean> {
+    if (!this.store.hasPendingLeaveWork()) {
+      return true;
+    }
+    this.leaving.set(true);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const result = await Promise.race([
+        this.store.saveAndUpdateThumbnail().then(() => 'done' as const),
+        new Promise<'timeout'>((resolve) => {
+          timer = setTimeout(() => resolve('timeout'), LEAVE_TIMEOUT_MS);
+        }),
+      ]);
+      if (result === 'timeout') {
+        console.warn(`Editor leave: save and thumbnail update not done after ${LEAVE_TIMEOUT_MS} ms`);
+      }
+    } catch (err) {
+      console.warn('Editor leave: save and thumbnail update failed', err);
+    } finally {
+      clearTimeout(timer);
+      this.leaving.set(false);
+    }
+    return true;
+  }
+
+  /** Images of the canvas have finished loading: the thumbnail check of the open can run. */
+  protected onImagesSettled(): void {
+    this.runThumbnailOpenCheck();
+  }
+
+  /** Tab or window hidden: updates the thumbnail if it is not up to date. */
+  protected updateThumbnailIfHidden(): void {
+    if (document.visibilityState === 'hidden') {
+      this.store.updateThumbnailOnHide();
+    }
+  }
+
+  /** Runs the stale/missing thumbnail check once, when the canvas has loaded all images. */
+  private runThumbnailOpenCheck(): void {
+    const canvas = this.canvas();
+    if (!this.thumbnailOpenCheckPending || !canvas?.sceneRendered() || !canvas.allImagesLoaded()) {
+      return;
+    }
+    this.thumbnailOpenCheckPending = false;
+    this.store.updateThumbnailIfStale();
   }
 
   protected warnIfUnsaved(event: BeforeUnloadEvent): void {

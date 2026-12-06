@@ -254,6 +254,16 @@ export interface CollageSummary {
   sizeBytes: number;
   /** ISO 8601 timestamp. */
   updatedAt: string;
+  /** ISO 8601 timestamp of the stored thumbnail, `null` if there is none. */
+  thumbnailUpdatedAt: string | null;
+}
+
+/**
+ * URL of the thumbnail of a collage (usable as `<img src>`). The version in `?v=` changes with
+ * each new thumbnail, so the browser cache (immutable) is not stale.
+ */
+export function thumbnailUrl(collageId: number, thumbnailUpdatedAt: string): string {
+  return `/api/collages/${collageId}/thumbnail?v=${Date.parse(thumbnailUpdatedAt)}`;
 }
 
 /** Full collage of `GET /api/collages/{id}`. */
@@ -261,6 +271,10 @@ export interface CollageDetail {
   id: number;
   name: string;
   settings: CollageSettings;
+  /** Time of the last change (ISO). */
+  updatedAt: string;
+  /** Version of the thumbnail (ISO), or null if the collage has none. */
+  thumbnailUpdatedAt: string | null;
   /** Photos in import order (id ascending). */
   photos: Photo[];
   /** Overlay texts (any order; drawn by `props.z`). */

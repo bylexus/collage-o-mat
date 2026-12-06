@@ -11,6 +11,7 @@ collageomat (one Go binary)
    ├─ /*         embedded SPA (internal/web, go:embed, fallback to index.html)
    ├─ SQLite     <DATA_DIR>/collageomat.db   (WAL, foreign keys on)
    ├─ files      <DATA_DIR>/photos/<collageId>/<photoId>.<ext>
+   ├─ files      <DATA_DIR>/thumbs/<collageId>.jpg   (collage thumbnail, made by the editor)
    └─ Immich, Synology Photos, Google Photos   server-side proxy (the browser never talks to Immich, the NAS
                  or the Google APIs directly; only Google's sign-in and picker pages open in a popup)
 ```
@@ -48,7 +49,7 @@ package-level mutable state.
 |---|---|
 | `auth` | Users (incl. the language setting: `language.go` with the allowed values and `ValidateLanguage`), sessions (cookie token, SHA-256 hash in DB), login rate limit (`LoginLimiter`), `RequireAuth` (rejects inactive users; updates `users.last_active_at` max. once per hour), `RequireAdmin` (403 for non-admins, used after `RequireAuth`), `auth.UserID(r)`, `auth.SessionID(r)`. `Handler.StartSession` (session start after a successful login: housekeeping, new session + cookie, last activity, limiter reset, 200 + user DTO; used by the password login and the passkey login), `BlockedLoginError` (429 `auth.loginBlocked`), `LoginUsernameTooLong`. `PasswordColumns(hash)` (columns of a new password: hash and `password_login_disabled = false`; used by every path that sets a password). `PasswordChanger` (implements `profile.Passwords` and `passkey.Passwords`: `ChangePassword`, `VerifyPassword`, `EnablePasswordLogin`; uses the same `LoginLimiter` instance as the login). Declares `AvatarVersions` (implemented by `profile.Service`) for the user DTO. Older code, no store/service split |
 | `passkey` | Passkeys (WebAuthn, library `github.com/go-webauthn/webauthn`): registration, list and delete in the profile, passkey login (discoverable credentials), passkey-only mode. `NewWebAuthn(rpID, origins)` (RP display name `Collage-o-mat`, no attestation, resident key + user verification required, timeout 5 min), in-memory ceremony store (`ceremonies.go`, see [Passkeys](#passkeys)), user handle (`user.go`: `UserHandle` = user ID as 8-byte big-endian, `UserIDFromHandle`). Depends on `auth` (one direction only): `auth.User`, the shared `*auth.LoginLimiter`, `SessionStarter` (implemented by `*auth.Handler`), `Passwords` (implemented by `*auth.PasswordChanger`), `Transactor` (`db.Transactor`), `auth.AvatarVersions` (user DTO) |
-| `collage` | Collages, texts, layout save (one transaction) |
+| `collage` | Collages, texts, layout save (one transaction), collage thumbnails (`thumbnail_files.go`: `ThumbnailFiles` interface + `DiskThumbnails`, one JPEG per collage id in `<DATA_DIR>/thumbs/`, atomic write via temp file + rename, all access through `os.Root`). `Service.SetThumbnail` / `OpenThumbnail` check the owner; the upload is re-encoded with `imaging` (JPEG, long edge ≤ 512 px, quality 80) through the shared `*imaging.DecodeLimiter`. See [Collage thumbnails](#collage-thumbnails) |
 | `photo` | Photo rows and files, connector import (preview: stored as downloaded; original: `process.go` calls `imaging`, no scaling; `SourcesByType` in `sources.go` picks the `Sources` of the connector type), local upload (`process.go`: calls `imaging`, long edge ≤ 2560 px), file serving. Stores the file size in `photos.size_bytes` and checks the storage limit when a photo is stored (see [Storage quota](#storage-quota)); `RecalcSizes` (`recalc.go`) for the CLI `photos recalc-size` |
 | `connector` | Connectors per user, `Kind` registry (strategy per connector type), config encrypted with `secretbox` |
 | `connector/immich` | Immich HTTP client, album/asset listing, thumbnail proxy |
@@ -104,7 +105,7 @@ omitted when empty). The backend stays language-free; the frontend shows a trans
 | `apperr` | `ErrNotFound`, `ErrConflict`, `ErrTooLarge`, `ErrTooManyRequests`, validation error, upstream error; every client error has a `Detail` (error key, English message, params) and the generic key constants (see [Error responses](#error-responses)) |
 | `db` | Open SQLite with pragmas, `AutoMigrate`, transactor |
 | `jsoncol` | GORM column type for JSON stored as `TEXT` |
-| `imaging` | Uploaded images (JPEG, PNG, WebP): format check, header check (≤ 60 MP), decode, EXIF orientation, flatten on white, optional square center crop, downscale, JPEG encode. `DecodeLimiter`: one instance per server (made in `main.go`, 2 slots), shared by `photo` and `profile` |
+| `imaging` | Uploaded images (JPEG, PNG, WebP): format check, header check (≤ 60 MP), decode, EXIF orientation, flatten on white, optional square center crop, downscale, JPEG encode. `DecodeLimiter`: one instance per server (made in `main.go`, 2 slots), shared by `photo`, `profile` and `collage` |
 | `config` | `COLLAGEOMAT_*` environment variables (see [development.md](development.md#environment-variables)) |
 | `secretbox` | AES-256-GCM, key = SHA-256(`COLLAGEOMAT_SECRET`) |
 | `web` | Embedded SPA from `internal/web/dist` (filled by `make build` or the Dockerfile) |
@@ -116,7 +117,7 @@ omitted when empty). The backend stays language-free; the frontend shows a trans
 - `/api/admin/...` routes also need `users.is_admin` (`RequireAdmin`, else 403). Inactive users
   (`users.is_active = false`) cannot log in (generic 401) and their sessions are rejected.
 - Mutating `/api` requests must have `Content-Type: application/json`. Exceptions (see
-  `httpapi.RequireJSON`): `POST /api/collages/{id}/uploads` and `PUT /api/profile/avatar` also accept
+  `httpapi.RequireJSON`): `POST /api/collages/{id}/uploads`, `PUT /api/profile/avatar` and `PUT /api/collages/{id}/thumbnail` also accept
   `image/jpeg|png|webp`. With the `SameSite=Lax` cookie this is the CSRF protection.
 - Password change (`PUT /api/profile/password`) needs the current password. Wrong current passwords count
   in the login rate limit (same `LoginLimiter`, same key username + client IP; blocked → 429). A wrong
@@ -194,7 +195,7 @@ omitted when empty). The backend stays language-free; the frontend shows a trans
 ### Storage quota
 
 - Each user may store only a limited sum of photo file bytes (`photos.size_bytes` of all collages of the
-  user). Avatars do not count. Limit = `users.max_storage_bytes` if set, else the system setting
+  user). Avatars and collage thumbnails do not count. Limit = `users.max_storage_bytes` if set, else the system setting
   `maxUserStorageBytes`; 0 = unlimited in both places. Sizes are decimal (1 GB = 10⁹ bytes).
 - `size_bytes` = bytes of the stored file: uploads and imports set the size of the written data, a collage
   duplicate sets the bytes really copied. Rows from before this column have 0 until
@@ -213,6 +214,57 @@ omitted when empty). The backend stays language-free; the frontend shows a trans
   2000000000, "neededBytes": 3100000}}` (keys `quota.full`, `quota.photo`, `quota.copy`). The frontend
   formats the byte params in the UI locale.
 - Lowering a limit below the used bytes keeps the existing photos; only new photos are refused.
+
+### Collage thumbnails
+
+- **Storage:** file `<DATA_DIR>/thumbs/<collageId>.jpg` (directory made at start, `config.ThumbnailsDir()`)
+  and the nullable column `collages.thumbnail_updated_at` = version of the file (null = no thumbnail).
+  The frontend renders the image (the backend never renders a collage); the backend only re-encodes it.
+- **Upload (`PUT`):** owner check first (foreign or unknown collage → 404), body max. 1 MB (413
+  `request.tooLarge`), `Content-Type` `image/jpeg|png|webp` (else 400), re-encode to JPEG (long edge
+  ≤ 512 px, quality 80), atomic file replace, then `thumbnail_updated_at = now`. It sets the column with
+  `UpdateColumn`, so `updated_at` ("Last change") stays the same.
+- **Serve (`GET`):** owner only; foreign collage, unknown collage or no thumbnail (or missing file) → 404.
+  `Content-Type: image/jpeg`, `Cache-Control: private, max-age=31536000, immutable`,
+  `X-Content-Type-Options: nosniff`, `http.ServeContent`. The frontend adds `?v=<unix ms of
+  thumbnailUpdatedAt>` (`thumbnailUrl()`), so a new thumbnail is a new URL.
+- **Stale:** `thumbnailUpdatedAt == null || thumbnailUpdatedAt < updatedAt`.
+- **Delete:** `Service.Delete` removes the file after the row delete (also for the admin user delete). A
+  missing file is not an error; other file errors are logged only.
+- **Duplicate:** inside the transaction the file and the `thumbnail_updated_at` of the source are copied
+  (source without thumbnail or without file → copy has none); the cleanup after a rollback also removes the
+  copied file. The copy's `updated_at` is newer, so its thumbnail is stale and the editor renews it on the
+  first open.
+- **Quota:** thumbnails do not count to the storage limit.
+- **Frontend render:** `renderThumbnail(content, images)` in `canvas/page-image-renderer.ts` draws the page
+  with the export scene (page aspect, long edge 512 px, JPEG quality 0.8). `images` are the images that
+  `EditorCanvas.loadedImages()` has loaded (`PreloadedImages`: photo id → `HTMLImageElement`), so photos
+  are not loaded and decoded again; missing ones are loaded as in the export.
+- **Update job (`ThumbnailUpdater`, `features/editor/thumbnail-updater.ts`, owned by `EditorStore`):** a
+  plain class with the flag "changed since the last thumbnail". It renders the committed layout and
+  uploads it; one update at a time, errors only logged (`console.warn`), the flag is cleared only after a
+  successful upload. Triggers:
+  - **Save:** `markChanged()` after each successful layout save (and after a photo delete). An update
+    starts when the last one started ≥ 30 s ago (one timer, also while the user keeps editing).
+  - **Tab hidden:** `visibilitychange` → hidden → update at once with `fetch(..., { keepalive: true })`
+    (`CollageApi.uploadThumbnailKeepalive`; the `HttpClient` cannot do keepalive). Blobs > 60 KB use a
+    normal request (keepalive limit 64 KiB).
+  - **Editor open:** once, when the canvas has rendered the scene and all images are loaded, if the
+    thumbnail is stale (`GET /api/collages/{id}` gives `updatedAt` and `thumbnailUpdatedAt`). This is the
+    only way to get a thumbnail for old collages.
+  - **Leave:** `editorLeaveGuard` (`canDeactivate` on `collages/:id`) → `EditorPage.prepareLeave()`. If the
+    layout is unsaved or the flag is set: loader overlay "Updating preview…", flush the auto-save, render,
+    upload; max. 5 s, then navigate anyway (timeout or error: `console.warn`, no message). It never
+    blocks the navigation.
+- **Collage list:** card grid (`features/collages/`, CSS grid `repeat(auto-fill, minmax(220px, 1fr))`):
+  square image box (`object-fit: cover`) with the thumbnail, or a placeholder icon if there is none or the
+  image fails to load; name (link to the editor), last change, photo count and stored size (icons, no
+  labels), three-dot menu (Rename, Duplicate, Delete). The list never renders thumbnails.
+- **Collage list sort order:** sorted in the frontend (`features/collages/collage-sort.ts`), by title
+  (locale collator, numeric) or last change, ascending or descending; ties by id, newest first.
+  A `sort` icon button in the page header opens a menu with 4 entries (title A–Z / Z–A, last change
+  newest / oldest first); the active entry has a tick. The choice is stored in localStorage
+  (`collageomat.collageSort`); default: last change, newest first (= server order).
 
 ### Synology connector
 
@@ -444,7 +496,7 @@ Angular i18n (`i18n="@@<feature>.<key>"`, `$localize`). One bundle; the translat
 | `src/app/core/webauthn.ts` | Small wrapper of the WebAuthn browser API with the browser JSON helpers (`PublicKeyCredential.parseCreationOptionsFromJSON` / `parseRequestOptionsFromJSON`, `credential.toJSON()`), no library: `isWebAuthnSupported()`, `createPasskeyCredential(options)`, `getPasskeyAssertion(options)` (both resolve `null` on cancel: `NotAllowedError`, `AbortError`), `isCancelError`, `isAlreadyRegisteredError` (`InvalidStateError`). `AuthService.loginWithPasskey(username?)` uses it |
 | `src/app/core/i18n/` | UI language: supported languages, resolution, loading of translations and locale data (see [UI language](#ui-language-runtime-i18n)) |
 | `src/app/core/models/` | Typed DTOs (incl. `api-error.ts`: error body) and JSON props models (`collage.ts`, `photo.ts`, `text.ts`, `shadow.ts`, `layout.ts`); connector DTOs (`connector.ts`, `immich.ts`, `synology.ts`, `google-photos.ts`), passkey DTOs (`passkey.ts`) and the neutral import types `SourceAlbum`, `SourceAsset`, `SourceAssetPage` (`source.ts`) |
-| `src/app/features/editor/` | Editor page and store (`editor.store.ts`), undo history, auto save |
+| `src/app/features/editor/` | Editor page and store (`editor.store.ts`), undo history, auto save, thumbnail job (`thumbnail-updater.ts`) and leave guard (`editor-leave.guard.ts`) |
 | `features/editor/canvas/` | Konva rendering, transformers, crop mode, viewport, export renderer, adjusted/blurred image copies |
 | `features/editor/arrange/` | Pure arrangement functions (grid, center, random heap, masonry, lanes, justified lines) |
 | `features/editor/toolbar/` | `SelectionToolbar`: floating toolbar below the selected photo or text (anchor from `CollageRenderer`, hidden during gestures and crop mode, only the Swap button in swap mode); actions and movable CDK overlay popovers |
@@ -461,6 +513,7 @@ duplicates), `error` (message, "Try again", "Show picked photos" if photos are p
 deletes all its picks). All dialogs share the generic presentational components `AssetGrid<T extends SourceAsset>` (`asset-grid.ts`, thumbnail URL as function input) and (Immich, Synology) `AlbumList<T extends SourceAlbum>` (`album-list.ts`), `import-size.ts` (preview/original choice in localStorage) and `original-size.ts` |
 | `src/app/features/connectors/` | Connector settings page ("Add connector" menu per type), connector dialog, one config form per type (`immich-config-form.ts`, `synology-config-form.ts`, `google-photos-config-form.ts`: client ID, client secret, read-only redirect URI of the current origin with copy button), `connector-types.ts`; the connector card shows the URL (Immich, Synology) or the client ID (Google Photos) |
 | `features/editor/export/` | PNG/JPG export dialog |
+| `src/app/features/collages/` | Collage list as a card grid (thumbnail or placeholder, name, last change, photo count, size, menu Rename / Duplicate / Delete; sort by title or last change), see [Collage thumbnails](#collage-thumbnails) |
 | `src/app/features/admin/` | Admin page (tab nav): Users tab (table with avatar, flags, last activity date (`DatePipe 'mediumDate'`, `—` if none), counts, storage "used / max" (red when full, "(default)" without own limit), language (Browser default / English / Deutsch); create, edit and type-username delete dialogs; create and edit set an own storage limit or the server default (`storage-limit.ts`) and the language (`user-language.ts`)), Settings tab (server default storage limit in GB, 1 GB = 10⁹ bytes) |
 | `src/app/features/login/` | Login page, 2 steps: step 1 username + "Next" (no server call) or "Sign in with passkey" (usernameless); step 2 shows the username with "Change", password + "Sign in", "Use passkey" (passkey of the typed user). The passkey buttons are hidden if `isWebAuthnSupported()` is false. A cancel in the browser dialog shows no error. After success: full reload to the return URL. `/api/auth/passkey/finish` is in the ignore list of `auth.interceptor.ts` (a 401 there is a failed login, not a lost session) |
 | `src/app/features/profile/` | Profile page: info (username, Admin badge, member since, storage usage), avatar card (upload, remove), language card (`mat-select` Browser default / English / Deutsch; a change saves at once and reloads the page), Passkeys card (list with name, added, last used; "Add passkey" with a name dialog `passkey-name-dialog.ts` (default `Passkey <date>`); delete with confirm dialog, disabled with a tooltip for the last passkey in the passkey-only mode; toggle "Sign in only with a passkey" with `passkey-only-dialog.ts` (on: current password; off: new password + repeat), disabled at 0 passkeys; a hint instead of the actions if the browser has no passkey support), change password card (hidden in the passkey-only mode) |
@@ -480,7 +533,7 @@ All tables have `created_at`, `updated_at` (except `passkeys`: `created_at` only
 | `sessions` | `id`, `token_hash` unique, `user_id` FK, `expires_at` |
 | `passkeys` | `id`, `user_id` FK (`ON DELETE CASCADE`, index), `credential_id` unique (WebAuthn credential ID, base64url without padding), `credential` JSON (`webauthn.Credential`: public key, sign counter, flags, transports), `name` (max. 64), `created_at`, `last_used_at` (nullable; last login with the passkey). No `updated_at` |
 | `user_avatars` | `user_id` PK + FK (`ON DELETE CASCADE`), `data` BLOB (JPEG, square, ≤ 500×500 px), `mime_type`. Own table, because `RequireAuth` loads the `users` row on each request |
-| `collages` | `id`, `user_id` FK, `name`, `settings` JSON |
+| `collages` | `id`, `user_id` FK, `name`, `settings` JSON, `thumbnail_updated_at` (nullable; version of the file `<DATA_DIR>/thumbs/<id>.jpg`, null = no thumbnail; set by the thumbnail upload without a change of `updated_at`) |
 | `collage_texts` | `id` (UUID from frontend), `collage_id` FK, `props` JSON |
 | `connectors` | `id`, `user_id` FK, `type` (`immich`, `synology`, `googlephotos`), `name`, `config` (encrypted JSON) |
 | `photos` | `id`, `collage_id` FK, `connector_id` (NULL for uploads), `source_asset_id` (Immich id, Synology item id, `s:<albumId>:<itemId>` for a Synology shared album photo, `t:<itemId>` for a Synology Shared Space photo, Google media item id, or `sha256:<hex>`), `file_name`, `size_bytes` (bytes of the stored file, default 0), `mime_type`, `width_px`, `height_px`, `props` JSON |
@@ -546,9 +599,11 @@ background image always shows the original photo.
 | PATCH, DELETE | `/api/admin/users/{id}` | Admin: update (`isAdmin`, `isActive`, `maxStorageBytes` required (number ≥ 0 or `null` = server default), `language` required (`"en"`, `"de"` or `null` = browser default), `newPassword` optional; also ends the passkey-only mode), delete with all data → 204; rule violations → 409 |
 | GET | `/api/admin/users/{id}/avatar?v=<avatarVersion>` | Admin: avatar JPEG of any user |
 | GET, PUT | `/api/admin/settings` | Admin: system settings (`maxUserStorageBytes`) |
-| GET, POST | `/api/collages` | List, create; a list entry (also the create, rename and duplicate result) has `id`, `name`, `settings`, `photoCount`, `sizeBytes` (sum of `photos.size_bytes`), `updatedAt` |
-| GET, PATCH, DELETE | `/api/collages/{id}` | Load full collage, rename, delete (rows + photo dir) |
-| POST | `/api/collages/{id}/duplicate` | Copy the collage (settings with remapped photo ids, photo rows + files, texts with new ids) in one transaction; skips photos with a missing file (`skippedPhotos`); over the storage limit → 409 |
+| GET, POST | `/api/collages` | List, create; a list entry (also the create, rename and duplicate result) has `id`, `name`, `settings`, `photoCount`, `sizeBytes` (sum of `photos.size_bytes`), `updatedAt`, `thumbnailUpdatedAt` (ISO time or `null`) |
+| GET, PATCH, DELETE | `/api/collages/{id}` | Load full collage (also `updatedAt` and `thumbnailUpdatedAt`, for the stale check of the thumbnail), rename, delete (rows + photo dir + thumbnail file) |
+| PUT | `/api/collages/{id}/thumbnail` | Set the thumbnail (raw image body `image/jpeg\|png\|webp`, max. 1 MB; re-encoded to JPEG ≤ 512 px) → 204; sets `thumbnailUpdatedAt`, not `updatedAt`; foreign or unknown collage → 404; > 1 MB → 413 |
+| GET | `/api/collages/{id}/thumbnail?v=<unix ms of thumbnailUpdatedAt>` | Thumbnail JPEG (`Cache-Control: private, max-age=31536000, immutable`); foreign collage or no thumbnail → 404 |
+| POST | `/api/collages/{id}/duplicate` | Copy the collage (settings with remapped photo ids, photo rows + files, texts with new ids, thumbnail file + `thumbnailUpdatedAt`) in one transaction; skips photos with a missing file (`skippedPhotos`); over the storage limit → 409 |
 | PUT | `/api/collages/{id}/layout` | Save settings + photo props + texts in one transaction |
 | POST | `/api/collages/{id}/import` | Import connector assets (Immich, Synology or Google Photos; `connectorId`, `assetIds`, `size` = `"preview"` (default) or `"original"`) → `photos`, `skipped`, `previewFallbacks` (original requests that were answered with the preview); over the storage limit → 409 (photos imported before stay) |
 | POST | `/api/collages/{id}/uploads` | Upload one local image (raw body); over the storage limit → 409 |

@@ -105,6 +105,19 @@ could log the password or the plain bytes). The UI/doc text must say this honest
 - Export (`features/editor/export/`) uses the same file URLs → works while unlocked.
 - All texts in English with i18n ids (`@@collages.encrypt.*`, `@@editor.unlock.*`).
 
+## Related features
+
+- **Collage thumbnails** (`doc/agent-plans/done/collage-thumbnails.md`, implemented): the editor renders a
+  plain JPEG thumbnail and uploads it (`PUT /api/collages/{id}/thumbnail`); the backend stores it as
+  `<DATA_DIR>/thumbs/<collageId>.jpg` (+ column `collages.thumbnail_updated_at`), and the collage list shows
+  it. An encrypted collage must not have a plain thumbnail:
+  - the editor must not render or upload a thumbnail for an encrypted collage (`ThumbnailUpdater`, open
+    check, leave guard);
+  - when encryption is turned on for an existing collage, the thumbnail file must be deleted and
+    `thumbnail_updated_at` set to null;
+  - the list shows the placeholder icon (or an encrypted thumbnail, decrypted in the browser — to decide in
+    this plan).
+
 ## Open questions (for the grilling)
 
 1. Threat model: is "encryption at rest" (server sees plain bytes while running) acceptable, or is real

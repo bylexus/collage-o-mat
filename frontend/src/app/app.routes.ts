@@ -1,5 +1,6 @@
 import { Routes } from '@angular/router';
 import { adminGuard, authGuard, loginGuard } from './core/auth.guard';
+import { editorLeaveGuard } from './features/editor/editor-leave.guard';
 import { AppShell } from './layout/app-shell';
 
 export const routes: Routes = [
@@ -24,6 +25,7 @@ export const routes: Routes = [
       {
         path: 'collages/:id',
         loadComponent: () => import('./features/editor/editor.page').then((m) => m.EditorPage),
+        canDeactivate: [editorLeaveGuard],
       },
       {
         path: 'settings/connectors',

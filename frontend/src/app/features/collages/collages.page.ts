@@ -2,26 +2,28 @@ import { DatePipe } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
+import { MatMenuModule } from '@angular/material/menu';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { MatTableModule } from '@angular/material/table';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { CollageApi } from '../../core/api/collage.api';
-import { CollageSummary, pageLabel } from '../../core/models/collage';
+import { CollageSummary, thumbnailUrl } from '../../core/models/collage';
 import { ConfirmService } from '../../shared/confirm-dialog/confirm.service';
 import { errorMessage } from '../../shared/error-message';
 import { NotificationService } from '../../shared/notification.service';
 import { formatStorageSize } from '../../shared/storage-size';
 import { CollageDialogs } from './collage-dialogs.service';
+import { CollageSort, readStoredSort, sortCollages, storeSort } from './collage-sort';
 
-/** A list row: the collage plus its display texts for the page and the stored size. */
-interface CollageRow extends CollageSummary {
-  pageLabel: string;
-  sizeLabel: string;
+/** An entry of the sort menu. */
+interface SortOption {
+  sort: CollageSort;
+  icon: string;
+  label: string;
 }
 
-/** Start page: the user's collages with create, rename, duplicate and delete. */
+/** Start page: the user's collages as cards with create, rename, duplicate and delete. */
 @Component({
   selector: 'app-collages-page',
   imports: [
@@ -29,8 +31,8 @@ interface CollageRow extends CollageSummary {
     RouterLink,
     MatButtonModule,
     MatIconModule,
+    MatMenuModule,
     MatProgressSpinnerModule,
-    MatTableModule,
     MatTooltipModule,
   ],
   templateUrl: './collages.page.html',
@@ -43,17 +45,38 @@ export class CollagesPage {
   private readonly notification = inject(NotificationService);
   private readonly router = inject(Router);
 
-  private readonly collages = signal<CollageSummary[]>([]);
+  protected readonly collages = signal<CollageSummary[]>([]);
+  /** Sort order of the grid; the last choice is remembered in localStorage. */
+  protected readonly sort = signal<CollageSort>(readStoredSort());
+  /** The collages in the selected sort order (the grid shows this list). */
+  protected readonly sortedCollages = computed(() => sortCollages(this.collages(), this.sort()));
+  /** Entries of the sort menu. */
+  protected readonly sortOptions: readonly SortOption[] = [
+    {
+      sort: { field: 'name', direction: 'asc' },
+      icon: 'sort_by_alpha',
+      label: $localize`:@@collages.sort.nameAsc:Title (A–Z)`,
+    },
+    {
+      sort: { field: 'name', direction: 'desc' },
+      icon: 'sort_by_alpha',
+      label: $localize`:@@collages.sort.nameDesc:Title (Z–A)`,
+    },
+    {
+      sort: { field: 'updatedAt', direction: 'desc' },
+      icon: 'schedule',
+      label: $localize`:@@collages.sort.updatedAtDesc:Last change (newest first)`,
+    },
+    {
+      sort: { field: 'updatedAt', direction: 'asc' },
+      icon: 'schedule',
+      label: $localize`:@@collages.sort.updatedAtAsc:Last change (oldest first)`,
+    },
+  ];
   protected readonly loading = signal(true);
   protected readonly loadError = signal<string | null>(null);
-  protected readonly rows = computed<CollageRow[]>(() =>
-    this.collages().map((c) => ({
-      ...c,
-      pageLabel: pageLabel(c.settings.page, c.settings.displayUnit),
-      sizeLabel: formatStorageSize(c.sizeBytes),
-    })),
-  );
-  protected readonly columns = ['name', 'page', 'photoCount', 'updatedAt', 'actions'];
+  /** Thumbnail versions (`thumbnailKey`) whose image failed to load; they show the placeholder. */
+  protected readonly failedThumbnails = signal<ReadonlySet<string>>(new Set());
   /** Ids of the collages with a running duplicate request (their Duplicate button is disabled). */
   protected readonly duplicatingIds = signal<ReadonlySet<number>>(new Set());
 
@@ -138,6 +161,33 @@ export class CollagesPage {
     }
   }
 
+  protected thumbnailSrc(collage: CollageSummary): string {
+    return thumbnailUrl(collage.id, collage.thumbnailUpdatedAt ?? '');
+  }
+
+  protected isActiveSort(sort: CollageSort): boolean {
+    const active = this.sort();
+    return active.field === sort.field && active.direction === sort.direction;
+  }
+
+  protected setSort(sort: CollageSort): void {
+    this.sort.set(sort);
+    storeSort(sort);
+  }
+
+  /** The stored size of the collage's photos, e.g. "24.6 MB". */
+  protected sizeLabel(collage: CollageSummary): string {
+    return formatStorageSize(collage.sizeBytes);
+  }
+
+  protected thumbnailKey(collage: CollageSummary): string {
+    return `${collage.id}:${collage.thumbnailUpdatedAt}`;
+  }
+
+  protected onThumbnailError(collage: CollageSummary): void {
+    this.failedThumbnails.update((keys) => new Set(keys).add(this.thumbnailKey(collage)));
+  }
+
   protected open(collage: CollageSummary): void {
     void this.router.navigate(['/collages', collage.id]);
   }
@@ -154,7 +204,7 @@ export class CollagesPage {
     });
   }
 
-  /** Inserts or replaces a collage at the top (the list is sorted by last change). */
+  /** Inserts or replaces a collage (the grid shows `sortedCollages`, so the position here does not matter). */
   private putFirst(collage: CollageSummary): void {
     this.collages.update((list) => [collage, ...list.filter((c) => c.id !== collage.id)]);
   }
