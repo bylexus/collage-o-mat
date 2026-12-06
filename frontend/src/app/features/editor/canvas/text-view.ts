@@ -3,6 +3,7 @@ import Konva from 'konva/lib/Core';
 import { Text as KonvaText } from 'konva/lib/shapes/Text';
 import { TextProps } from '../../../core/models/text';
 import { ptToMm } from '../../../core/models/units';
+import { colorOpacityPercent } from '../fields/color-alpha';
 import type { FrameBox } from '../geometry/transform';
 import { DRAG_THRESHOLD_PX } from './canvas-theme';
 import type { TextBox } from './scene';
@@ -55,10 +56,27 @@ export interface TextViewEvents {
  * shadow offset keep their size in mm at every zoom and in an export at any resolution: Konva
  * scales the stroke with the transform and multiplies shadow blur/offset by the absolute scale
  * (stage scale included) and the canvas pixel ratio when it draws (`Context._applyShadow`).
+ *
+ * Normally one `Konva.Text` draws outline and fill (see `showProps`). A semi-transparent text with
+ * an outline uses the outline ring instead (see `ring`).
  */
 export class TextView {
   readonly group: Konva.Group;
+  /** Draws the text; also the layout (wrap, box size) and click area all other code uses. */
   private readonly text: KonvaText;
+  /**
+   * Outline ring of a semi-transparent text with an outline; hidden for all other texts.
+   * The single text draws the double-width outline under the fill, and the fill covers the inner
+   * half; a transparent fill would show that inner half through the letters. So this isolated
+   * group draws the outline (`outlineText`) and erases the letter shapes from it (`eraserText`,
+   * `destination-out`): only the outer half is left, and `text` draws only the fill on top.
+   * `isolated` (Konva ≥ 10.9) composites the children in an own buffer at the pixel ratio of the
+   * target canvas on every draw: the eraser cannot erase the layer below, and the ring is sharp at
+   * every zoom and export resolution without a `cache()` that must be rebuilt.
+   */
+  private readonly ring: Konva.Group;
+  private readonly outlineText: KonvaText;
+  private readonly eraserText: KonvaText;
   private face = '';
   /** True while a drag or transform changes the group; `update` then keeps the gesture's geometry. */
   private inGesture = false;
@@ -75,7 +93,19 @@ export class TextView {
     });
     // The outline is drawn first, the fill on top: the outline does not cover the letters.
     this.text = new KonvaText({ wrap: 'word', fillAfterStrokeEnabled: true, lineJoin: 'round' });
-    this.group.add(this.text);
+    // The ring outline is a stroke only. Its hit area (box + stroke) together with the box of
+    // `text` gives the same click area as the single text with its stroke.
+    this.outlineText = new KonvaText({ wrap: 'word', fillEnabled: false, lineJoin: 'round' });
+    this.eraserText = new KonvaText({
+      wrap: 'word',
+      fill: 'black',
+      globalCompositeOperation: 'destination-out',
+      listening: false,
+    });
+    this.ring = new Konva.Group({ isolated: true, visible: false });
+    this.ring.add(this.outlineText, this.eraserText);
+    // The fill is drawn first and the ring on top: the ring then also covers the text shadow.
+    this.group.add(this.text, this.ring);
     if (events) {
       this.group.on('dragstart', () => events.onDragStart(this));
       this.group.on('dragmove', (event) => events.onDragMove(this, event.evt));
@@ -99,19 +129,22 @@ export class TextView {
   showProps(props: TextProps): void {
     this.face = textFontFace(props);
     const { shadow, outline } = props;
+    const layout = textLayoutAttrs(props);
+    const outlined = outline.enabled && outline.widthMm > 0;
+    const ringed = outlined && colorOpacityPercent(props.color) < 100;
+    // The fill covers the inner half of the stroke: twice the width gives a visible outline of
+    // `widthMm` outside the letters.
+    const strokeWidth = outline.widthMm * 2;
     this.text.setAttrs({
-      text: props.text,
-      fontFamily: props.fontFamily,
-      fontSize: ptToMm(props.fontSizePt),
-      fontStyle: konvaFontStyle(props),
-      align: props.align,
-      width: props.widthMm,
+      ...layout,
       fill: props.color,
       stroke: outline.color,
-      // The fill covers the inner half of the stroke: twice the width gives a visible outline of
-      // `widthMm` outside the letters.
-      strokeWidth: outline.widthMm * 2,
-      strokeEnabled: outline.enabled && outline.widthMm > 0,
+      strokeWidth,
+      // With the ring, the outline is drawn by the ring and `text` draws only the fill.
+      strokeEnabled: outlined && !ringed,
+      // The shadow stays on the fill only (the ring casts none; see the plan, step 3): a canvas
+      // shadow takes its strength from the alpha of the drawn shape, so it shows through the
+      // semi-transparent letters, and the ring is drawn on top of it.
       shadowEnabled: shadow.enabled,
       shadowColor: shadow.color,
       shadowBlur: shadow.blurMm,
@@ -119,6 +152,11 @@ export class TextView {
       shadowOffsetY: shadow.offsetYMm,
       shadowOpacity: shadow.opacity,
     });
+    this.ring.visible(ringed);
+    if (ringed) {
+      this.outlineText.setAttrs({ ...layout, stroke: outline.color, strokeWidth });
+      this.eraserText.setAttrs(layout);
+    }
     this.group.setAttrs({
       x: props.cxMm,
       y: props.cyMm,
@@ -135,7 +173,11 @@ export class TextView {
    * line breaks and box height of the fallback font.
    */
   relayout(): void {
-    this.text._setTextData();
+    // Also the hidden ring texts: they keep their attributes while hidden, and a later
+    // `showProps` with the same attributes would not measure them again.
+    for (const text of [this.text, this.outlineText, this.eraserText]) {
+      text._setTextData();
+    }
     this.centreOrigin();
   }
 
@@ -185,4 +227,16 @@ export class TextView {
   private centreOrigin(): void {
     this.group.offset({ x: this.text.width() / 2, y: this.text.height() / 2 });
   }
+}
+
+/** The Konva attributes that set where the glyphs are (same for the text and its ring texts). */
+function textLayoutAttrs(props: TextProps) {
+  return {
+    text: props.text,
+    fontFamily: props.fontFamily,
+    fontSize: ptToMm(props.fontSizePt),
+    fontStyle: konvaFontStyle(props),
+    align: props.align,
+    width: props.widthMm,
+  };
 }

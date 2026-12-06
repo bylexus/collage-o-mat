@@ -258,6 +258,8 @@
     "editor.border.cornerSizePercent": "Size (%)",
     "editor.settings.integerRangeError": " Enter a whole number from {$INTERPOLATION} to {$INTERPOLATION_1} ",
     "editor.settings.rangeError": " Enter a value from {$INTERPOLATION} to {$INTERPOLATION_1} ",
+    "editor.color.opacity": "Opacity: {$INTERPOLATION} %",
+    "editor.color.opacityAria": "Opacity",
     "editor.shadow.enabled": " Shadow ",
     "editor.shadow.color": "Colour",
     "editor.shadow.opacityPercent": "Opacity (%)",

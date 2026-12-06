@@ -18,7 +18,7 @@ transparency of the image"
 
 - [004-geometric-shapes.md](004-geometric-shapes.md): shapes with fill (solid, gradient); image fill is an
   additional fill type.
-- [001-fill-border-alpha.md](001-fill-border-alpha.md): transparency of fill colours.
+- [001-fill-border-alpha.md](done/001-fill-border-alpha.md): transparency of fill colours.
 
 ## Next step
 

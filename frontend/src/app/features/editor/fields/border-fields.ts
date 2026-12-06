@@ -21,6 +21,7 @@ import { LengthUnit } from '../geometry/length-unit';
 import { ColorField } from './color-field';
 import { LengthField } from './length-field';
 import { NumberField } from './number-field';
+import { OpacityField } from './opacity-field';
 
 /** Allowed width in mm of the `color` border type (collage default border and per-photo border). */
 export const BORDER_WIDTH_LIMITS = { min: 0, max: 20, step: 0.5 } as const satisfies NumberLimits;
@@ -190,6 +191,7 @@ export function borderWithPreviewColor(
     ColorField,
     LengthField,
     NumberField,
+    OpacityField,
   ],
   template: `
     @let border = group().controls;
@@ -222,6 +224,11 @@ export function borderWithPreviewColor(
             (committed)="committed.emit()"
           />
         </div>
+        <app-opacity-field
+          [control]="color.color"
+          (previewed)="colorPreview.emit($event)"
+          (committed)="committed.emit()"
+        />
       }
       @case ('polaroid') {
         @let polaroid = border.polaroid.controls;
@@ -243,6 +250,11 @@ export function borderWithPreviewColor(
             (committed)="committed.emit()"
           />
         </div>
+        <app-opacity-field
+          [control]="polaroid.color"
+          (previewed)="colorPreview.emit($event)"
+          (committed)="committed.emit()"
+        />
       }
       @case ('corners') {
         @let corners = border.corners.controls;

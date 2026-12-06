@@ -27,6 +27,7 @@ import {
 import { limitValidators } from '../../../shared/number-limits';
 import { ColorField } from '../fields/color-field';
 import { NumberField } from '../fields/number-field';
+import { OpacityField } from '../fields/opacity-field';
 import { syncFromInput } from '../fields/sync-from-input';
 import { TEXT_LIMITS } from './text-limits';
 
@@ -69,6 +70,7 @@ interface ShownText {
     MatSelectModule,
     ColorField,
     NumberField,
+    OpacityField,
   ],
   templateUrl: './text-edit-section.html',
   styleUrl: './text-section.scss',

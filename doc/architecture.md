@@ -502,7 +502,7 @@ Angular i18n (`i18n="@@<feature>.<key>"`, `$localize`). One bundle; the translat
 | `features/editor/toolbar/` | `SelectionToolbar`: floating toolbar below the selected photo or text (anchor from `CollageRenderer`, hidden during gestures and crop mode, only the Swap button in swap mode); actions and movable CDK overlay popovers |
 | `features/editor/photo-panel/`, `text-panel/` | Popover sections of the selection toolbar (photo: border, shadow, adjustments; text: edit, outline, shadow) |
 | `features/editor/settings-panel/` | Collage settings in the right panel (the only content of the right panel) |
-| `features/editor/fields/` | Shared form fields (colour, number, `BorderFields` + `borderFormGroup`, `ShadowFields` + `SHADOW_LIMITS`) |
+| `features/editor/fields/` | Shared form fields (colour, opacity, number, `BorderFields` + `borderFormGroup`, `ShadowFields` + `SHADOW_LIMITS`) |
 | `features/editor/geometry/` | Pure math: crop, units (mm/pt/px), gradients, snap grid |
 | `features/editor/import/`, `upload/` | Connector import dialogs, local file upload. The editor toolbar "Import" button opens a `mat-menu` that lists the user's connectors (name + type; loaded with `ConnectorApi.list()` each time the menu opens; "Add a connector" links to the connector settings if there is none). An entry opens the dialog of the connector's type with that connector (`ImportDialogData.connector`): Immich (`import-dialog.*`: albums) or Synology (`synology-import-dialog.*`: tabs "Albums" / "Folders" / "Shared with me" / "Shared Space"; "Shared Space" is shown only if `SynologyApi.sharedSpace` returns `available: true` (checked when the dialog opens; on an error the tab is shown); folder navigation with breadcrumb, one trail per space (Personal Space, Shared Space)) or Google Photos (`google-photos-import-dialog.*`:
 phases `start` ("Open Google Photos"), `waiting` (spinner, Cancel; popup opened synchronously on the
@@ -567,6 +567,44 @@ resize snapping and the toolbar anchor use the frame only, as for the other type
 (type select + fields of the type) is used in Appearance and in the photo border popover. An own
 `shadow` with `enabled: false` = no shadow for this photo. Texts and photos use the same `Shadow` type.
 Re-arrange sets new frames but keeps each photo's own border, shadow and adjustment.
+
+Colour transparency: four colours can be semi-transparent: the colour border colour, the Polaroid card
+colour, the text colour and the text outline colour. They are stored as one string: `#rrggbb` (opaque,
+also all old values) or `#rrggbbaa` (CSS Color 4 hex, lower case) below 100 % opacity. No separate field,
+no migration, no backend change (the backend does not check colours); canvas and Konva accept
+`#rrggbbaa`, so `PhotoView`, `TextView` and the export draw it unchanged. All other colours (corners,
+page background, gradient, overlay, tint, shadow) stay `#rrggbb` (`parseHexColor` of the tint accepts
+only that).
+
+- **UI:** `ColorField` (native `<input type="color">`) shows and edits only the RGB part and keeps the
+  existing alpha part of the value. `OpacityField` (`fields/opacity-field.ts`, slider 0–100 %, step 1)
+  is bound to the same `FormControl<string>`, is placed below the colour row (`BorderFields` for colour
+  border and Polaroid card, `text-edit-section` for the text colour, `text-outline-section` for the
+  outline colour, also in the toolbar popover) and writes RGB + new alpha. Both emit `previewed`
+  (input) and `committed` (change). The native `alpha` attribute of the colour input is not used
+  (Safari 18.4+ only, CSS `color()` output).
+- **`fields/color-alpha.ts`:** pure helpers `colorRgb`, `colorOpacityPercent` (100 without alpha),
+  `joinColorAlpha` (100 % → `#rrggbb`).
+- **`fields/control-value.ts`:** `controlValue(control)` gives a signal with the current value of the
+  control for the templates of `ColorField` and `OpacityField`. *Why:* Angular 22 components are OnPush
+  by default, and `setValue` / `reset` of the owner form (undo, other photo, reset with `emitEvent:
+  false`) do not mark these fields. The helper registers `FormControl.registerOnChange` (called for
+  every model-to-view update) and sets the signal, independent of change detection of the owner.
+- **Transparent text with an outline:** the single `Konva.Text` draws the outline with double width
+  under the fill and the fill hides the inner half. With a transparent fill that half would show
+  through. So when the text colour is below 100 % and the outline is on, `TextView`
+  (`canvas/text-view.ts`) draws the outline in the `ring`, a `Konva.Group` with `isolated: true`:
+  an outline text (stroke) and an eraser text (`destination-out`, same layout) in an own buffer;
+  `text` draws only the fill on top. `isolated` redraws the buffer on every draw at the pixel ratio of
+  the target canvas: sharp at every zoom and in the export, no `cache()` to rebuild, no big bitmaps.
+  All other texts use the single `Konva.Text` as before.
+- **Known limitations:**
+  1. The photo shadow uses an opaque black helper rect under the photo (see Drop shadow). It shows
+     through a transparent colour border or Polaroid card, so the border looks darker. Avoid shadow +
+     transparent border.
+  2. The outline of a transparent text casts no shadow (a canvas shadow takes its strength from the
+     drawn alpha, and Konva groups have no shadow). The text shadow comes from the fill and shows
+     through the transparent letters.
 
 Photo adjustments: each photo's props can have `adjust` (`brightness`, `contrast` -100..100,
 `tintColor`, `tintStrength` 0..100 %); missing or `null` = none, there is no collage default. They are

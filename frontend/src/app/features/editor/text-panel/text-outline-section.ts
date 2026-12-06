@@ -6,6 +6,7 @@ import { CollageText, TextProps } from '../../../core/models/text';
 import { limitValidators } from '../../../shared/number-limits';
 import { ColorField } from '../fields/color-field';
 import { LengthField } from '../fields/length-field';
+import { OpacityField } from '../fields/opacity-field';
 import { syncFromInput } from '../fields/sync-from-input';
 import { LengthUnit } from '../geometry/length-unit';
 import { TEXT_LIMITS } from './text-limits';
@@ -31,7 +32,7 @@ interface ShownOutline {
  */
 @Component({
   selector: 'app-text-outline-section',
-  imports: [ReactiveFormsModule, MatCheckboxModule, ColorField, LengthField],
+  imports: [ReactiveFormsModule, MatCheckboxModule, ColorField, LengthField, OpacityField],
   templateUrl: './text-outline-section.html',
   styleUrl: './text-section.scss',
   host: {

@@ -258,6 +258,8 @@
     "editor.border.cornerSizePercent": "Grösse (%)",
     "editor.settings.integerRangeError": " Gib eine ganze Zahl von {$INTERPOLATION} bis {$INTERPOLATION_1} ein ",
     "editor.settings.rangeError": " Gib einen Wert von {$INTERPOLATION} bis {$INTERPOLATION_1} ein ",
+    "editor.color.opacity": "Deckkraft: {$INTERPOLATION} %",
+    "editor.color.opacityAria": "Deckkraft",
     "editor.shadow.enabled": " Schatten ",
     "editor.shadow.color": "Farbe",
     "editor.shadow.opacityPercent": "Deckkraft (%)",
