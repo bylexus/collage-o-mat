@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 
+	"collageomat/internal/app"
 	"collageomat/internal/auth"
 	"collageomat/internal/config"
 	"collageomat/internal/db"
@@ -56,7 +57,7 @@ func runPhotosRecalcSize(args []string) error {
 	if err != nil {
 		return err
 	}
-	gdb, err := openDB(cfg)
+	gdb, err := app.OpenDB(cfg)
 	if err != nil {
 		return err
 	}

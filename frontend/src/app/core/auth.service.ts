@@ -16,6 +16,8 @@ export class AuthService {
 
   readonly currentUser = this.user.asReadonly();
   readonly isLoggedIn = computed(() => this.user() !== null);
+  /** True in the desktop app: no logout, no password and no passkeys. */
+  readonly isDesktop = computed(() => this.user()?.appMode === 'desktop');
 
   /**
    * Resolves when the initial user is known. Uses `INITIAL_USER` from the bootstrap; only without

@@ -13,16 +13,22 @@ import (
 // httpapi.Module.
 type Handler struct {
 	service *Service
+	// mode is the auth mode: no password change in auth.ModeDesktop; it is
+	// also the appMode of the user DTO.
+	mode auth.Mode
 }
 
-// NewHandler returns the profile HTTP handler.
-func NewHandler(service *Service) *Handler {
-	return &Handler{service: service}
+// NewHandler returns the profile HTTP handler for the auth mode mode.
+func NewHandler(service *Service, mode auth.Mode) *Handler {
+	return &Handler{service: service, mode: mode}
 }
 
-// RegisterRoutes implements httpapi.Module. All routes need a session.
+// RegisterRoutes implements httpapi.Module. All routes need a session. In
+// auth.ModeDesktop the password change is not registered.
 func (h *Handler) RegisterRoutes(mux *http.ServeMux, requireAuth httpapi.Middleware) {
-	mux.Handle("PUT /api/profile/password", requireAuth(http.HandlerFunc(h.changePassword)))
+	if h.mode != auth.ModeDesktop {
+		mux.Handle("PUT /api/profile/password", requireAuth(http.HandlerFunc(h.changePassword)))
+	}
 	mux.Handle("PUT /api/profile/avatar", requireAuth(http.HandlerFunc(h.setAvatar)))
 	mux.Handle("DELETE /api/profile/avatar", requireAuth(http.HandlerFunc(h.deleteAvatar)))
 	mux.Handle("GET /api/profile/avatar", requireAuth(http.HandlerFunc(h.avatar)))
@@ -75,7 +81,7 @@ func (h *Handler) setLanguage(w http.ResponseWriter, r *http.Request) {
 		httpapi.WriteServiceError(w, err)
 		return
 	}
-	resp, err := auth.NewUserResponse(r.Context(), u, h.service)
+	resp, err := auth.NewUserResponse(r.Context(), u, h.service, h.mode)
 	if err != nil {
 		httpapi.WriteServiceError(w, err)
 		return
@@ -140,7 +146,7 @@ func (h *Handler) avatar(w http.ResponseWriter, r *http.Request) {
 // writeUser answers 200 with the user DTO of the logged-in user (same shape
 // as GET /api/auth/me).
 func (h *Handler) writeUser(w http.ResponseWriter, r *http.Request) {
-	resp, err := auth.NewUserResponse(r.Context(), auth.UserFromContext(r.Context()), h.service)
+	resp, err := auth.NewUserResponse(r.Context(), auth.UserFromContext(r.Context()), h.service, h.mode)
 	if err != nil {
 		httpapi.WriteServiceError(w, err)
 		return

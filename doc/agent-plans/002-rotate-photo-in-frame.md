@@ -11,6 +11,8 @@ photo within the frame. The frame itself does not rotate. Use case: correct a ti
 landscape photo.
 
 - Free-form rotation.
+- rotate 90/180°
+- flip (mirror) 180° horizontal/vertical
 - Snapping: same snap steps as the frame rotation.
 - Horizontal / vertical helper grid lines while rotating, to align the horizon.
 

@@ -11,6 +11,7 @@ import (
 
 	"golang.org/x/term"
 
+	"collageomat/internal/app"
 	"collageomat/internal/auth"
 	"collageomat/internal/config"
 	"collageomat/internal/db"
@@ -49,7 +50,7 @@ func runUserAdd(args []string) error {
 	if err != nil {
 		return err
 	}
-	gdb, err := openDB(cfg)
+	gdb, err := app.OpenDB(cfg)
 	if err != nil {
 		return err
 	}
@@ -86,7 +87,7 @@ func runUserPasswd(args []string) error {
 	if err != nil {
 		return err
 	}
-	gdb, err := openDB(cfg)
+	gdb, err := app.OpenDB(cfg)
 	if err != nil {
 		return err
 	}

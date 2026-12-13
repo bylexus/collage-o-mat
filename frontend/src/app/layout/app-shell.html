@@ -62,10 +62,12 @@
         <mat-icon>person</mat-icon>
         <span i18n="@@toolbar.profile">Profile</span>
       </a>
-      <button mat-menu-item type="button" (click)="logout()">
-        <mat-icon>logout</mat-icon>
-        <span i18n="@@toolbar.logout">Log out</span>
-      </button>
+      @if (!auth.isDesktop()) {
+        <button mat-menu-item type="button" (click)="logout()">
+          <mat-icon>logout</mat-icon>
+          <span i18n="@@toolbar.logout">Log out</span>
+        </button>
+      }
     </mat-menu>
   }
 </mat-toolbar>

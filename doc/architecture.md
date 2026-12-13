@@ -6,7 +6,7 @@
 Browser (Angular SPA, Konva canvas)
    │  JSON over /api/...  (session cookie)
    ▼
-collageomat (one Go binary)
+collageomat (server binary)  or  collageomat-desktop (Wails window, same handler in-process)
    ├─ /api/...   httpapi router → domain modules (auth, passkey, collage, photo, connector, immich, synology, googlephotos, profile, admin, settings)
    ├─ /*         embedded SPA (internal/web, go:embed, fallback to index.html)
    ├─ SQLite     <DATA_DIR>/collageomat.db   (WAL, foreign keys on)
@@ -18,23 +18,32 @@ collageomat (one Go binary)
 
 Main principles:
 
-- **One static binary** (`CGO_ENABLED=0`), no separate web server. Subcommands: `serve`, `user add`,
-  `user passwd`, `photos recalc-size`.
+- **Two entry points, one composition root.** `backend/cmd/collageomat` (server + admin CLI) and
+  `backend/cmd/collageomat-desktop` (Wails v3 desktop app, build tag `desktop`) both use
+  `backend/internal/app` (`app.New(app.Config{Mode, Config})` → root `http.Handler`, `Close()`).
+- **Server: one static binary** (`CGO_ENABLED=0`), no separate web server. Subcommands: `serve`,
+  `user add`, `user passwd`, `photos recalc-size`. It does not link Wails.
+- **Desktop: one binary with the OS webview.** The Wails asset server passes the webview requests
+  in-process to the root handler (no network listener); `/wails/...` goes to the Wails runtime. Needs CGO
+  on macOS and Linux. Data dir: `os.UserConfigDir()` + `Collage-o-mat` (or `COLLAGEOMAT_DATA_DIR`); the
+  secret is the file `<dataDir>/secret` (made at the first start). See
+  [development.md](development.md#desktop-app-macos-host).
 - **Frontend owns geometry.** Arrangement algorithms, crop math, rendering and export run in the browser
   (TypeScript + Konva). The backend never renders a collage.
 - **Typed key columns + JSON props.** Tables have typed columns only for identity, ownership and file data.
   Layout and settings data is one JSON `TEXT` column per row (`collages.settings`, `photos.props`,
   `collage_texts.props`). The frontend owns the JSON structure; the backend checks that it is valid JSON
   and checks ownership. A change of the editor model needs no DB migration.
-- **Schema migration:** GORM `AutoMigrate` at start (`models()` in `backend/cmd/collageomat/main.go`).
+- **Schema migration:** GORM `AutoMigrate` at start (`models()` in `backend/internal/app/app.go`).
   New fields in JSON props need frontend defaults for old rows.
 - **Editor save model:** the editor keeps the full layout (settings + photo props + texts) in memory. Each
   change makes an undo snapshot and a debounced (1 s) `PUT /api/collages/{id}/layout` with the full layout.
 
 ## Backend (`backend/`)
 
-Go module `collageomat`. Wiring only in the composition root `backend/cmd/collageomat/main.go`. No
-package-level mutable state.
+Go module `collageomat`. Wiring only in the composition root `backend/internal/app/app.go` (used by both
+entry points). The entry points only read their config and run the server or the window. No package-level
+mutable state.
 
 ### Domain packages (`internal/<domain>/`)
 
@@ -47,7 +56,7 @@ package-level mutable state.
 
 | Package | Responsibility |
 |---|---|
-| `auth` | Users (incl. the language setting: `language.go` with the allowed values and `ValidateLanguage`), sessions (cookie token, SHA-256 hash in DB), login rate limit (`LoginLimiter`), `RequireAuth` (rejects inactive users; updates `users.last_active_at` max. once per hour), `RequireAdmin` (403 for non-admins, used after `RequireAuth`), `auth.UserID(r)`, `auth.SessionID(r)`. `Handler.StartSession` (session start after a successful login: housekeeping, new session + cookie, last activity, limiter reset, 200 + user DTO; used by the password login and the passkey login), `BlockedLoginError` (429 `auth.loginBlocked`), `LoginUsernameTooLong`. `PasswordColumns(hash)` (columns of a new password: hash and `password_login_disabled = false`; used by every path that sets a password). `PasswordChanger` (implements `profile.Passwords` and `passkey.Passwords`: `ChangePassword`, `VerifyPassword`, `EnablePasswordLogin`; uses the same `LoginLimiter` instance as the login). Declares `AvatarVersions` (implemented by `profile.Service`) for the user DTO. Older code, no store/service split |
+| `auth` | Users (incl. the language setting: `language.go` with the allowed values and `ValidateLanguage`), sessions (cookie token, SHA-256 hash in DB), login rate limit (`LoginLimiter`), `RequireAuth` (rejects inactive users; updates `users.last_active_at` max. once per hour), `RequireAdmin` (403 for non-admins, used after `RequireAuth`), `auth.UserID(r)`, `auth.SessionID(r)`. `Handler.StartSession` (session start after a successful login: housekeeping, new session + cookie, last activity, limiter reset, 200 + user DTO; used by the password login and the passkey login), `BlockedLoginError` (429 `auth.loginBlocked`), `LoginUsernameTooLong`. `PasswordColumns(hash)` (columns of a new password: hash and `password_login_disabled = false`; used by every path that sets a password). `PasswordChanger` (implements `profile.Passwords` and `passkey.Passwords`: `ChangePassword`, `VerifyPassword`, `EnablePasswordLogin`; uses the same `LoginLimiter` instance as the login). Declares `AvatarVersions` (implemented by `profile.Service`) for the user DTO. `Mode` (`localuser.go`: `ModeServer`, `ModeDesktop`; given to `NewHandler` and `NewUserResponse`, sent as `appMode` in the user DTO; desktop: no login/logout routes). Desktop mode: `EnsureLocalUser` (at start: user `local` exists and is active; new user: random unusable password hash, `password_login_disabled = true`, not admin), `RequireLocalUser` (desktop auth middleware, see [Security](#security)). Older code, no store/service split |
 | `passkey` | Passkeys (WebAuthn, library `github.com/go-webauthn/webauthn`): registration, list and delete in the profile, passkey login (discoverable credentials), passkey-only mode. `NewWebAuthn(rpID, origins)` (RP display name `Collage-o-mat`, no attestation, resident key + user verification required, timeout 5 min), in-memory ceremony store (`ceremonies.go`, see [Passkeys](#passkeys)), user handle (`user.go`: `UserHandle` = user ID as 8-byte big-endian, `UserIDFromHandle`). Depends on `auth` (one direction only): `auth.User`, the shared `*auth.LoginLimiter`, `SessionStarter` (implemented by `*auth.Handler`), `Passwords` (implemented by `*auth.PasswordChanger`), `Transactor` (`db.Transactor`), `auth.AvatarVersions` (user DTO) |
 | `collage` | Collages, texts, layout save (one transaction), collage thumbnails (`thumbnail_files.go`: `ThumbnailFiles` interface + `DiskThumbnails`, one JPEG per collage id in `<DATA_DIR>/thumbs/`, atomic write via temp file + rename, all access through `os.Root`). `Service.SetThumbnail` / `OpenThumbnail` check the owner; the upload is re-encoded with `imaging` (JPEG, long edge ≤ 512 px, quality 80) through the shared `*imaging.DecodeLimiter`. See [Collage thumbnails](#collage-thumbnails) |
 | `photo` | Photo rows and files, connector import (preview: stored as downloaded; original: `process.go` calls `imaging`, no scaling; `SourcesByType` in `sources.go` picks the `Sources` of the connector type), local upload (`process.go`: calls `imaging`, long edge ≤ 2560 px), file serving. Stores the file size in `photos.size_bytes` and checks the storage limit when a photo is stored (see [Storage quota](#storage-quota)); `RecalcSizes` (`recalc.go`) for the CLI `photos recalc-size` |
@@ -58,7 +67,7 @@ package-level mutable state.
 | `profile` | Profile of the session user: password change (through the `Passwords` interface), language setting, avatar (upload → `imaging` square ≤ 500×500 JPEG, store, serve, delete), own storage usage (through the `Storage` interface, `*quota.Service`) |
 | `admin` | User management for admins (`/api/admin/users...`): list with usage counts and storage usage, create, update (admin/active flags, own storage limit, language, new password), delete with all data. Rules: an admin cannot change (except the own storage limit), set the password of or delete the own account; at least one active admin always remains (checked in the same transaction). Deactivate and new password delete the user's sessions. Delete: each collage through `collage.Service.Delete` (rows + photo directory), then the `users` row (FK cascade). Interfaces: `Collages` (`*collage.Service`), `Usage` (`collage.UserUsage`), `Quotas` (`*quota.Service`), `Avatars` (`*profile.Service`) |
 | `settings` | System-wide settings (`/api/admin/settings`): typed `Settings` struct, one `system_settings` row per field (key = JSON name), defaults in `Defaults()`, rules in `validate()`. New setting = new field, no migration. `maxUserStorageBytes` (default 2·10⁹, 0 = unlimited) is the server default storage limit per user (see [Storage quota](#storage-quota)) |
-| `quota` | Storage limit per user: effective limit (`users.max_storage_bytes` or the server default), usage (`Usage`, `UsedBytesAllUsers`), pure helpers (`Exceeds`, `Full`, `Effective`, `FormatBytes`) and the 409 errors (`FullError`, `PhotoError`, `CopyError`). No handler. Does not import `photo`, `collage`, `admin` or `profile`; they import it only for the helpers and get `*quota.Service` through own interfaces (`photo.Quotas`, `collage.Quotas`, `admin.Quotas`, `profile.Storage`). Interfaces: `Store` (own `GormStore` on `users`), `UsedBytes` (`photo.GormStore`), `Settings` (`*settings.Service`) |
+| `quota` | Storage limit per user: effective limit (`users.max_storage_bytes` or the server default; `NewUnlimitedService` for the desktop mode: no storage limit, the limit is always 0), usage (`Usage`, `UsedBytesAllUsers`), pure helpers (`Exceeds`, `Full`, `Effective`, `FormatBytes`) and the 409 errors (`FullError`, `PhotoError`, `CopyError`). No handler. Does not import `photo`, `collage`, `admin` or `profile`; they import it only for the helpers and get `*quota.Service` through own interfaces (`photo.Quotas`, `collage.Quotas`, `admin.Quotas`, `profile.Storage`). Interfaces: `Store` (own `GormStore` on `users`), `UsedBytes` (`photo.GormStore`), `Settings` (`*settings.Service`) |
 
 Rules:
 
@@ -101,18 +110,19 @@ omitted when empty). The backend stays language-free; the frontend shows a trans
 
 | Package | Content |
 |---|---|
+| `app` | Composition root: `Mode` (`ModeServer`, `ModeDesktop`; maps to `auth.Mode`), `Config` (`Mode` + `config.Config`), `New` (DB + migration, disk storages, all services and handlers; the wiring depends on the mode: desktop = `auth.EnsureLocalUser` + `auth.RequireLocalUser`, `quota.NewUnlimitedService`, no passkey, admin and settings modules, no WebAuthn), `Handler` (API + embedded SPA), `Close`, `OpenDB` (also used by the CLI commands), `models()` |
 | `httpapi` | Router (`NewRouter`), `Module` interface, JSON read/write, `Nullable[T]` (request field: missing vs. `null`), `PathID`, middleware (logging, recover, require JSON content type), error body (`WriteError`, `WriteErrorParams`) and error mapping (`WriteServiceError`) |
 | `apperr` | `ErrNotFound`, `ErrConflict`, `ErrTooLarge`, `ErrTooManyRequests`, validation error, upstream error; every client error has a `Detail` (error key, English message, params) and the generic key constants (see [Error responses](#error-responses)) |
 | `db` | Open SQLite with pragmas, `AutoMigrate`, transactor |
 | `jsoncol` | GORM column type for JSON stored as `TEXT` |
-| `imaging` | Uploaded images (JPEG, PNG, WebP): format check, header check (≤ 60 MP), decode, EXIF orientation, flatten on white, optional square center crop, downscale, JPEG encode. `DecodeLimiter`: one instance per server (made in `main.go`, 2 slots), shared by `photo`, `profile` and `collage` |
+| `imaging` | Uploaded images (JPEG, PNG, WebP): format check, header check (≤ 60 MP), decode, EXIF orientation, flatten on white, optional square center crop, downscale, JPEG encode. `DecodeLimiter`: one instance per app (made in `internal/app`, 2 slots), shared by `photo`, `profile` and `collage` |
 | `config` | `COLLAGEOMAT_*` environment variables (see [development.md](development.md#environment-variables)) |
 | `secretbox` | AES-256-GCM, key = SHA-256(`COLLAGEOMAT_SECRET`) |
 | `web` | Embedded SPA from `internal/web/dist` (filled by `make build` or the Dockerfile) |
 
 ### Security
 
-- All `/api` routes need a session, except `GET /api/health`, `POST /api/auth/login`,
+- Server mode: all `/api` routes need a session, except `GET /api/health`, `POST /api/auth/login`,
   `POST /api/auth/passkey/begin` and `POST /api/auth/passkey/finish`.
 - `/api/admin/...` routes also need `users.is_admin` (`RequireAdmin`, else 403). Inactive users
   (`users.is_active = false`) cannot log in (generic 401) and their sessions are rejected.
@@ -149,6 +159,15 @@ omitted when empty). The backend stays language-free; the frontend shows a trans
   `SameSite=Lax` cookie is sent on the top-level redirect from Google) and a valid, unexpired `state` that
   belongs to the session user (single use). Google access tokens stay in server memory only; they are never
   sent to the browser and never part of error messages or logs.
+- **Desktop mode** (`app.ModeDesktop`): no login. At start, `auth.EnsureLocalUser` makes sure that the
+  user `local` exists and is active. `auth.RequireLocalUser` replaces `RequireAuth`: it puts this user into
+  the context of each request (no cookie, no session row, `auth.SessionID` = 0, no `last_active_at`
+  update). Not registered (→ JSON 404): `POST /api/auth/login`, `POST /api/auth/logout`, all passkey routes
+  (`/api/auth/passkey/*`, `/api/profile/passkeys*`, `PUT /api/profile/passkey-only`),
+  `PUT /api/profile/password`, `/api/admin/users*`, `/api/admin/settings`. No storage limit
+  (`quota.NewUnlimitedService`). **This is safe only because the desktop handler is in-process** (Wails
+  asset server, no TCP listener): the middleware trusts every request. Never serve this handler on a
+  network port.
 
 ### Passkeys
 
@@ -180,14 +199,14 @@ omitted when empty). The backend stays language-free; the frontend shows a trans
 ### Connectors and import sources
 
 - A connector type is a `connector.Kind` (`Type`, `BuildConfig`, `PublicConfig`, `Test`), registered in
-  `newConnectorService` in `main.go`. Types: `immich` (`connector/immich`), `synology`
+  `newConnectorService` in `internal/app/app.go`. Types: `immich` (`connector/immich`), `synology`
   (`connector/synology`), `googlephotos` (`connector/googlephotos`). `connector.Service` does not know the
   concrete types.
 - Each type has its own service + handler with type-specific browse routes
   (`/api/connectors/{id}/<type>/...`; Google Photos also has the connector-independent OAuth callback
   `/api/googlephotos/oauth/callback`); the service checks ownership (`connector.Service.LoadConfig`) and the
   connector type (wrong type → validation error).
-- Import: `photo.Service` takes one `photo.Sources`. In `main.go` this is `photo.SourcesByType`
+- Import: `photo.Service` takes one `photo.Sources`. In `internal/app/app.go` this is `photo.SourcesByType`
   (`internal/photo/sources.go`) with a map connector type → `Sources` (`immich.Service`,
   `synology.Service`, `googlephotos.Service`). It loads the connector, picks the `Sources` of its type
   (unknown type → validation error) and delegates. It is in `photo` because `connector` cannot import `photo` (import cycle).
@@ -491,7 +510,7 @@ Angular i18n (`i18n="@@<feature>.<key>"`, `$localize`). One bundle; the translat
 | Path | Content |
 |---|---|
 | `src/app/app.routes.ts` | Routes: `login` (own layout); `AppShell` with `authGuard` and the children `collages`, `collages/:id` (editor), `settings/connectors`, `profile`, `about`, `admin` (`adminGuard`; tab children `users`, `settings`) |
-| `src/app/layout/app-shell.*` | `AppShell`: base layout of all signed-in pages (main toolbar + page outlet). Toolbar: round profile button (`UserAvatar`) opens a `mat-menu` (username, Admin badge, Profile, Log out); for admins an icon button `manage_accounts` (Administration) left of About |
+| `src/app/layout/app-shell.*` | `AppShell`: base layout of all signed-in pages (main toolbar + page outlet). Toolbar: round profile button (`UserAvatar`) opens a `mat-menu` (username, Admin badge, Profile, Log out; no Log out in the desktop mode); for admins an icon button `manage_accounts` (Administration) left of About |
 | `src/app/core/api/` | One API service per resource (`CollageApi`, `PhotoApi`, `ConnectorApi`, `ImmichApi`, `SynologyApi`, `GooglePhotosApi`, `AuthApi` (incl. `beginPasskeyLogin`, `finishPasskeyLogin`), `ProfileApi`, `PasskeyApi` (`passkey.api.ts`: own passkeys list/register/delete, passkey-only on/off), `AdminApi`) |
 | `src/app/core/webauthn.ts` | Small wrapper of the WebAuthn browser API with the browser JSON helpers (`PublicKeyCredential.parseCreationOptionsFromJSON` / `parseRequestOptionsFromJSON`, `credential.toJSON()`), no library: `isWebAuthnSupported()`, `createPasskeyCredential(options)`, `getPasskeyAssertion(options)` (both resolve `null` on cancel: `NotAllowedError`, `AbortError`), `isCancelError`, `isAlreadyRegisteredError` (`InvalidStateError`). `AuthService.loginWithPasskey(username?)` uses it |
 | `src/app/core/i18n/` | UI language: supported languages, resolution, loading of translations and locale data (see [UI language](#ui-language-runtime-i18n)) |
@@ -516,7 +535,7 @@ deletes all its picks). All dialogs share the generic presentational components 
 | `src/app/features/collages/` | Collage list as a card grid (thumbnail or placeholder, name, last change, photo count, size, menu Rename / Duplicate / Delete; sort by title or last change), see [Collage thumbnails](#collage-thumbnails) |
 | `src/app/features/admin/` | Admin page (tab nav): Users tab (table with avatar, flags, last activity date (`DatePipe 'mediumDate'`, `—` if none), counts, storage "used / max" (red when full, "(default)" without own limit), language (Browser default / English / Deutsch); create, edit and type-username delete dialogs; create and edit set an own storage limit or the server default (`storage-limit.ts`) and the language (`user-language.ts`)), Settings tab (server default storage limit in GB, 1 GB = 10⁹ bytes) |
 | `src/app/features/login/` | Login page, 2 steps: step 1 username + "Next" (no server call) or "Sign in with passkey" (usernameless); step 2 shows the username with "Change", password + "Sign in", "Use passkey" (passkey of the typed user). The passkey buttons are hidden if `isWebAuthnSupported()` is false. A cancel in the browser dialog shows no error. After success: full reload to the return URL. `/api/auth/passkey/finish` is in the ignore list of `auth.interceptor.ts` (a 401 there is a failed login, not a lost session) |
-| `src/app/features/profile/` | Profile page: info (username, Admin badge, member since, storage usage), avatar card (upload, remove), language card (`mat-select` Browser default / English / Deutsch; a change saves at once and reloads the page), Passkeys card (list with name, added, last used; "Add passkey" with a name dialog `passkey-name-dialog.ts` (default `Passkey <date>`); delete with confirm dialog, disabled with a tooltip for the last passkey in the passkey-only mode; toggle "Sign in only with a passkey" with `passkey-only-dialog.ts` (on: current password; off: new password + repeat), disabled at 0 passkeys; a hint instead of the actions if the browser has no passkey support), change password card (hidden in the passkey-only mode) |
+| `src/app/features/profile/` | Profile page: info (username, Admin badge, member since, storage usage), avatar card (upload, remove), language card (`mat-select` Browser default / English / Deutsch; a change saves at once and reloads the page), Passkeys card (list with name, added, last used; "Add passkey" with a name dialog `passkey-name-dialog.ts` (default `Passkey <date>`); delete with confirm dialog, disabled with a tooltip for the last passkey in the passkey-only mode; toggle "Sign in only with a passkey" with `passkey-only-dialog.ts` (on: current password; off: new password + repeat), disabled at 0 passkeys; a hint instead of the actions if the browser has no passkey support), change password card (hidden in the passkey-only mode). Desktop mode (`AuthService.isDesktop()`, from `appMode` of the user): no Passkeys card (no `/api/profile/passkeys` request) and no change password card |
 | `src/app/shared/` | `ConfirmDialog`, `NotificationService`, `errorMessage(err)` + `error-texts.ts` (`localizeError`, see [Error responses](#error-responses)), `UserAvatar` (round avatar image or first letter of the username), `storage-size.ts` (GB conversion and formatting, 1 GB = 10⁹ bytes) |
 
 Rules: only `core/api` services use `HttpClient`. Page components load data and hold state; dialogs and
@@ -675,12 +694,15 @@ background image always shows the original photo.
 
 ## API
 
+The desktop mode does not register the login, logout, passkey, password and admin routes (list:
+[Security](#security)).
+
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/api/health` | Health check (public) |
 | POST | `/api/auth/login` | Login, sets the session cookie (public) |
 | POST | `/api/auth/logout` | Logout |
-| GET | `/api/auth/me` | Session user (`id`, `username`, `isAdmin`, `createdAt`, `avatarVersion` = unix ms of the last avatar change or `null`, `language` = `"en"` \| `"de"` \| `null` (browser default), `passwordLoginDisabled` = `true` in the passkey-only mode); the login response has the same shape |
+| GET | `/api/auth/me` | Session user (`id`, `username`, `isAdmin`, `createdAt`, `avatarVersion` = unix ms of the last avatar change or `null`, `language` = `"en"` \| `"de"` \| `null` (browser default), `passwordLoginDisabled` = `true` in the passkey-only mode, `appMode` = `"server"` \| `"desktop"`); the login response has the same shape |
 | POST | `/api/auth/passkey/begin` | Start a passkey login (public, body `{}`) → `{ceremonyId, options}` (request options, no `allowCredentials`); too many open ceremonies → 429 |
 | POST | `/api/auth/passkey/finish` | Finish a passkey login (public; `ceremonyId`, `username` optional, `credential` = `PublicKeyCredential.toJSON()`) → user DTO + session cookie; failure → 401 `auth.passkeyFailed`, blocked → 429 `auth.loginBlocked` |
 | GET | `/api/profile/storage` | Own storage usage `{usedBytes, limitBytes}` (`limitBytes` = effective limit, 0 = unlimited) |

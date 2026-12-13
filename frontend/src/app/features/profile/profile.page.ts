@@ -64,7 +64,7 @@ const AVATAR_MAX_BYTES = 10 * 1024 * 1024;
 
 /**
  * Profile page of the logged-in user: info, storage usage, avatar, language, passkeys and password
- * change.
+ * change. The desktop app shows no passkeys and no password change.
  */
 @Component({
   selector: 'app-profile-page',
@@ -145,7 +145,10 @@ export class ProfilePage {
 
   constructor() {
     void this.loadStorage();
-    void this.loadPasskeys();
+    // The desktop app has no passkeys (the server does not register the passkey routes).
+    if (!this.auth.isDesktop()) {
+      void this.loadPasskeys();
+    }
     // The repeat check depends on the new password: check it again when the new password changes.
     this.form.controls.newPassword.valueChanges
       .pipe(takeUntilDestroyed())

@@ -49,6 +49,9 @@ type Service struct {
 	store    Store
 	used     UsedBytes
 	settings Settings
+	// unlimited is true for the service of NewUnlimitedService: all limits
+	// are 0; store and settings are nil.
+	unlimited bool
 }
 
 // NewService returns a quota service.
@@ -56,9 +59,20 @@ func NewService(store Store, used UsedBytes, settings Settings) *Service {
 	return &Service{store: store, used: used, settings: settings}
 }
 
+// NewUnlimitedService returns a quota service without storage limits (the
+// desktop mode): Limit and DefaultLimit always return 0 (unlimited),
+// independent of users.max_storage_bytes and the system setting
+// maxUserStorageBytes. used gives the usage.
+func NewUnlimitedService(used UsedBytes) *Service {
+	return &Service{used: used, unlimited: true}
+}
+
 // Limit returns the effective storage limit of the user in bytes: the own
 // limit if it is set, else the server default. 0 = unlimited.
 func (s *Service) Limit(ctx context.Context, userID uint) (int64, error) {
+	if s.unlimited {
+		return 0, nil
+	}
 	own, err := s.store.MaxStorageBytes(ctx, userID)
 	if err != nil {
 		return 0, err
@@ -72,6 +86,9 @@ func (s *Service) Limit(ctx context.Context, userID uint) (int64, error) {
 // DefaultLimit returns the server default limit in bytes (system setting
 // maxUserStorageBytes); 0 = unlimited.
 func (s *Service) DefaultLimit(ctx context.Context) (int64, error) {
+	if s.unlimited {
+		return 0, nil
+	}
 	st, err := s.settings.Get(ctx)
 	if err != nil {
 		return 0, err

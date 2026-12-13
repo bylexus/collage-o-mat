@@ -1,5 +1,5 @@
 # Collage-o-mat - central Makefile.
-# Host targets: dev-up, dev-shell, dev-down, image, publish, release.
+# Host targets: dev-up, dev-shell, dev-down, image, publish, release, desktop-run.
 # All other targets run inside the dev container (/workspace).
 
 .DEFAULT_GOAL := help
@@ -19,7 +19,7 @@ IMAGE_TAGS = -t $(IMAGE_REF):latest -t $(IMAGE_REF):$(GIT_SHA)
 # Version shown in the UI (about page, login page copyright line). Set by `make release`.
 VERSION_FILE := frontend/src/app/shared/app-version.ts
 
-.PHONY: help dev-up dev-shell dev-down image publish release install backend-run frontend-serve build user-add user-passwd
+.PHONY: help dev-up dev-shell dev-down image publish release desktop-run install backend-run frontend-serve build user-add user-passwd
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -56,6 +56,9 @@ release: ## [host] Set the UI version, commit it and tag the commit: make releas
 	git commit -m "Release $(VERSION)" -- $(VERSION_FILE)
 	git tag -a '$(VERSION)' -m "Release $(VERSION)"
 	@echo "tagged $(VERSION). Push with: git push && git push origin '$(VERSION)'"
+
+desktop-run: ## [host] Run the desktop app (Wails, needs Go + Xcode CLT; env COLLAGEOMAT_DEV_FRONTEND_URL)
+	cd backend && go run -tags desktop ./cmd/collageomat-desktop
 
 ## --- Dev container ---
 

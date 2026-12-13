@@ -13,12 +13,15 @@ photo files in a data directory. The prod artifact is one Docker image.
 - Frontend: Angular 22 (standalone, signals), Angular Material, Konva — `frontend/`
 - Dev tools: Docker dev container (Go + Node 26 + make), `Makefile` at the repo root
 - Prod: multi-arch image `registry.alexi.ch/collageomat` (`docker/Dockerfile`)
+- Desktop app: Wails v3 (`github.com/wailsapp/wails/v3`, OS webview, CGO, build tag `desktop`) — `backend/cmd/collageomat-desktop`
 
 ## Repository layout
 
 | Path | Content |
 |---|---|
-| `backend/cmd/collageomat/` | `main.go` (composition root, `serve`), `user.go` (`user add/passwd` CLI) |
+| `backend/cmd/collageomat/` | Server: `main.go` (`serve`), `user.go` (`user add/passwd` CLI), `photos.go` (`photos recalc-size` CLI) |
+| `backend/cmd/collageomat-desktop/` | Desktop app (Wails v3, build tag `desktop`): data dir + secret file, `/wails` middleware, dev proxy |
+| `backend/internal/app/` | Composition root shared by both entry points (`app.New` → root `http.Handler`) |
 | `backend/internal/<domain>/` | One package per domain: `auth`, `collage`, `photo`, `quota`, `connector`, `connector/immich` |
 | `backend/internal/{httpapi,apperr,db,jsoncol,config,secretbox,web}` | Shared building blocks |
 | `frontend/src/app/core/` | API services (only place with `HttpClient`), DTO models, auth |
@@ -37,6 +40,7 @@ make backend-run                       # container: Go server on :8080
 make frontend-serve                    # container: ng serve on :4200 (proxies /api to :8080)
 make build                             # container: SPA + Go binary -> bin/collageomat
 make image | make publish              # host: build prod image | build amd64+arm64 and push
+make desktop-run                       # host: run the desktop app (Go + Xcode CLT; needs `make build` first)
 ```
 
 ## Rules for agents
@@ -44,7 +48,8 @@ make image | make publish              # host: build prod image | build amd64+ar
 - You are a professional software developer. Act as such.
 - Do not commit, push or merge unless the developer asks for it in that moment.
 - No automated tests exist. Verify with `go build ./... && go vet ./...` (in `backend/`) and
-  `npx ng build` (in `frontend/`), then give the developer manual test steps.
+  `npx ng build` (in `frontend/`), then give the developer manual test steps. Desktop code: also
+  `go build -tags desktop ./... && go vet -tags desktop ./...` on the macOS host.
 - Follow the layering and conventions in [doc/architecture.md](doc/architecture.md). Do not add libraries
   without the developer's approval.
 - All UI texts are English and marked for i18n (`i18n="@@<feature>.<key>"`, `$localize`).

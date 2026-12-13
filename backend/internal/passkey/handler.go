@@ -255,7 +255,9 @@ func (h *Handler) setPasskeyOnly(w http.ResponseWriter, r *http.Request) {
 	}
 	user := *auth.UserFromContext(ctx)
 	user.PasswordLoginDisabled = *req.Enabled
-	resp, err := auth.NewUserResponse(ctx, &user, h.avatars)
+	// Passkeys exist only in the server mode (no passkey module in the
+	// desktop mode).
+	resp, err := auth.NewUserResponse(ctx, &user, h.avatars, auth.ModeServer)
 	if err != nil {
 		httpapi.WriteServiceError(w, err)
 		return

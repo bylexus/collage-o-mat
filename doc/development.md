@@ -1,7 +1,8 @@
 # Development
 
 All tools (Go 1.27, Node 26, npm, make, git, sqlite3) run in a Docker dev container. The host needs only
-Docker (with compose and buildx) and `make`. `make` without a target lists all targets.
+Docker (with compose and buildx) and `make` (the desktop app also needs Go and the Xcode Command Line Tools on
+the host, see [Desktop app](#desktop-app-macos-host)). `make` without a target lists all targets.
 
 ## Dev container
 
@@ -17,6 +18,7 @@ Defined in `compose.yaml` (service `dev`) and `docker/Dockerfile.dev`.
 make dev-up      # build and start the dev container
 make dev-shell   # open a shell in the dev container
 make dev-down    # stop and remove the dev container
+make desktop-run # run the desktop app (see "Desktop app")
 ```
 
 ## Make targets (inside the dev container, `/workspace`)
@@ -44,18 +46,75 @@ http://localhost:8080.
 Without a frontend build, `backend/internal/web/dist/` holds only `.gitkeep` and the Go server answers
 non-API paths with "frontend not built". This is normal for `make backend-run` + `ng serve`.
 
+## Desktop app (macOS host)
+
+The desktop app (`backend/cmd/collageomat-desktop`, Wails v3) runs on the macOS host, not in the dev
+container (the container has no GUI). The host needs Go and the Xcode Command Line Tools (the build needs
+CGO). All files of the package have the build tag `desktop`: `go build ./...` without the tag skips them.
+
+The window loads the app handler in-process (Wails asset server, no network listener). `/wails/...` paths
+go to the Wails runtime.
+
+The desktop app has no login: the user `local` is always signed in (made at the first start). There is
+no logout, no password, no passkeys, no admin area and no storage limit (see
+[architecture.md](architecture.md#security)).
+
+Workflow A — embedded SPA:
+
+```sh
+make build         # container: fills backend/internal/web/dist
+make desktop-run   # host: go run -tags desktop ./cmd/collageomat-desktop
+```
+
+Workflow B — SPA from `ng serve` (faster frontend changes):
+
+```sh
+make frontend-serve                                                   # container (:4200)
+COLLAGEOMAT_DEV_FRONTEND_URL=http://localhost:4200 make desktop-run   # host
+```
+
+- `make backend-run` is not necessary: the desktop app has its own in-process API.
+- With `COLLAGEOMAT_DEV_FRONTEND_URL`, `/api` and `/api/...` stay in-process; all other paths go to this
+  URL (stdlib reverse proxy). Without it, the embedded SPA is used. The log shows the mode at start.
+- After a frontend change, reload the window (HMR is not guaranteed).
+
+Data dir (`os.UserConfigDir()` + `Collage-o-mat`), `COLLAGEOMAT_DATA_DIR` overrides it:
+
+| OS | Data dir |
+|---|---|
+| macOS | `~/Library/Application Support/Collage-o-mat` |
+| Windows | `%AppData%\Collage-o-mat` |
+| Linux | `$XDG_CONFIG_HOME/Collage-o-mat` or `~/.config/Collage-o-mat` |
+
+- Content: `collageomat.db`, `photos/`, `thumbs/`, `secret`.
+- `secret`: made at the first start (32 random bytes, base64url, mode 0600), read at every start. It
+  replaces `COLLAGEOMAT_SECRET`. Do not delete or change it: stored connector API keys become unreadable.
+  An empty file stops the start.
+- Use `COLLAGEOMAT_DATA_DIR=<dir>` for tests, so the real data dir stays clean.
+
+Host check of the desktop code:
+
+```sh
+cd backend && go build -tags desktop ./... && go vet -tags desktop ./...
+```
+
+The macOS linker can show "built for newer 'macOS' version ... than being linked" warnings. They are not
+errors.
+
 ## Environment variables
 
-Read in `backend/internal/config/config.go`.
+Read in `backend/internal/config/config.go` (server). The desktop app reads only `COLLAGEOMAT_DATA_DIR`
+and `COLLAGEOMAT_DEV_FRONTEND_URL` (see [Desktop app](#desktop-app-macos-host)).
 
 | Variable | Default | Dev container | Meaning |
 |---|---|---|---|
 | `COLLAGEOMAT_SECRET` | — (required for `serve`) | `dev-only-secret` | Encrypts connector configs. Changing it makes stored API keys unreadable |
-| `COLLAGEOMAT_DATA_DIR` | `./data` | `/workspace/data` | SQLite file `collageomat.db`, `photos/` and `thumbs/` |
+| `COLLAGEOMAT_DATA_DIR` | `./data` (desktop: OS data dir) | `/workspace/data` | SQLite file `collageomat.db`, `photos/` and `thumbs/` (desktop: also `secret`) |
 | `COLLAGEOMAT_LISTEN` | `:8080` | — | Listen address |
 | `COLLAGEOMAT_COOKIE_SECURE` | `true` | `false` | `Secure` flag of the session cookie |
 | `COLLAGEOMAT_COOKIE_NAME` | `collageomat_session` | — | Session cookie name (valid cookie token) |
 | `COLLAGEOMAT_PUBLIC_URL` | — (dev default) | — | Public URL of the server (`scheme://host[:port]`, http or https, no path, query, fragment or user info). RP ID of the passkeys = host name, allowed origin = this URL. Not set → dev default: RP ID `localhost`, origins `http://localhost:4200` and `http://localhost:8080`, and a warning in the log at start. Invalid value → error at start (also for the CLI commands) |
+| `COLLAGEOMAT_DEV_FRONTEND_URL` | — | — | Desktop app only (dev). Absolute http/https URL of `ng serve`, e.g. `http://localhost:4200`: non-`/api` paths go to it. Invalid value → error at start |
 
 Local data:
 
@@ -71,6 +130,9 @@ No automated tests exist (decision of the developer). Before handing over a chan
 cd backend && gofmt -l . && go build ./... && go vet ./...
 cd frontend && npx ng build
 ```
+
+After a change of desktop code (`backend/cmd/collageomat-desktop`), also run the host check of
+[Desktop app](#desktop-app-macos-host).
 
 Then give the developer concrete manual test steps (URLs, clicks, expected results).
 

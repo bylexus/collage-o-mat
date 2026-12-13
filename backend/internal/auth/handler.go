@@ -24,7 +24,10 @@ const (
 // Handler serves the auth API and provides the RequireAuth and RequireAdmin
 // middleware.
 type Handler struct {
-	db     *gorm.DB
+	db *gorm.DB
+	// mode selects the routes (no login and logout in ModeDesktop) and is
+	// the appMode of the user DTO.
+	mode   Mode
 	cookie CookieOptions
 	// dummyHash is compared for unknown usernames so that the response time
 	// is similar to a wrong password.
@@ -48,21 +51,27 @@ type AvatarVersions interface {
 // NewHandler returns the auth handler. limiter counts the failed logins; pass
 // the same instance to NewPasswordChanger, so that logins and password
 // changes share the counter. avatars gives the avatar version of the user
-// DTO.
-func NewHandler(db *gorm.DB, cookie CookieOptions, limiter *LoginLimiter, avatars AvatarVersions) (*Handler, error) {
+// DTO. mode is the auth mode; in ModeDesktop the cookie options and the
+// limiter are not used.
+func NewHandler(
+	db *gorm.DB, mode Mode, cookie CookieOptions, limiter *LoginLimiter, avatars AvatarVersions,
+) (*Handler, error) {
 	dummy, err := HashPassword(rand.Text())
 	if err != nil {
 		return nil, err
 	}
-	return &Handler{db: db, cookie: cookie, dummyHash: dummy, limiter: limiter, avatars: avatars}, nil
+	return &Handler{db: db, mode: mode, cookie: cookie, dummyHash: dummy, limiter: limiter, avatars: avatars}, nil
 }
 
-// RegisterRoutes implements httpapi.Module.
+// RegisterRoutes implements httpapi.Module. In ModeDesktop only
+// GET /api/auth/me is registered (no login, no logout).
 func (h *Handler) RegisterRoutes(mux *http.ServeMux, requireAuth httpapi.Middleware) {
-	mux.HandleFunc("POST /api/auth/login", h.login)
-	// Logout is public: it always clears the cookie and answers 204, also
-	// with a missing, unknown or expired session.
-	mux.HandleFunc("POST /api/auth/logout", h.logout)
+	if h.mode != ModeDesktop {
+		mux.HandleFunc("POST /api/auth/login", h.login)
+		// Logout is public: it always clears the cookie and answers 204,
+		// also with a missing, unknown or expired session.
+		mux.HandleFunc("POST /api/auth/logout", h.logout)
+	}
 	mux.Handle("GET /api/auth/me", requireAuth(http.HandlerFunc(h.me)))
 }
 
@@ -140,11 +149,14 @@ type UserResponse struct {
 	// PasswordLoginDisabled is true in the passkey-only mode (no password
 	// login, no password change).
 	PasswordLoginDisabled bool `json:"passwordLoginDisabled"`
+	// AppMode is the auth mode of the app ("server", "desktop"), so that
+	// the frontend can hide the login, logout, password and passkey UI.
+	AppMode Mode `json:"appMode"`
 }
 
 // NewUserResponse returns the user DTO of u; avatars gives the avatar
-// version.
-func NewUserResponse(ctx context.Context, u *User, avatars AvatarVersions) (UserResponse, error) {
+// version, mode is the auth mode of the app.
+func NewUserResponse(ctx context.Context, u *User, avatars AvatarVersions, mode Mode) (UserResponse, error) {
 	version, err := avatars.AvatarVersion(ctx, u.ID)
 	if err != nil {
 		return UserResponse{}, fmt.Errorf("avatar version of user %d: %w", u.ID, err)
@@ -157,6 +169,7 @@ func NewUserResponse(ctx context.Context, u *User, avatars AvatarVersions) (User
 		AvatarVersion:         version,
 		Language:              u.Language,
 		PasswordLoginDisabled: u.PasswordLoginDisabled,
+		AppMode:               mode,
 	}, nil
 }
 
@@ -235,7 +248,7 @@ func (h *Handler) StartSession(w http.ResponseWriter, r *http.Request, user *Use
 	}
 	user.LastActiveAt = &now
 	h.limiter.Reset(limiterKey)
-	resp, err := NewUserResponse(r.Context(), user, h.avatars)
+	resp, err := NewUserResponse(r.Context(), user, h.avatars, h.mode)
 	if err != nil {
 		// The session cookie is set; the client can load the user with /me.
 		httpapi.WriteServiceError(w, err)
@@ -266,7 +279,7 @@ func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
-	resp, err := NewUserResponse(r.Context(), UserFromContext(r.Context()), h.avatars)
+	resp, err := NewUserResponse(r.Context(), UserFromContext(r.Context()), h.avatars, h.mode)
 	if err != nil {
 		httpapi.WriteServiceError(w, err)
 		return
