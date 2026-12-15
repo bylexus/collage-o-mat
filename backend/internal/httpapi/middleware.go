@@ -74,7 +74,9 @@ func Recover(next http.Handler) http.Handler {
 // image/jpeg, image/png or image/webp. These are not CORS-safelisted Content-Types (only
 // application/x-www-form-urlencoded, multipart/form-data and text/plain
 // are), so a cross-site page also needs a preflight to send them, which
-// gives the same protection as application/json.
+// gives the same protection as application/json. The desktop export save,
+// POST /api/desktop/save-file (desktop mode only), may also send image/png
+// or image/jpeg.
 //
 // Violations get 415 with a JSON error.
 func RequireJSON(next http.Handler) http.Handler {
@@ -99,8 +101,9 @@ func needsJSONContentType(r *http.Request) bool {
 	}
 }
 
-// uploadContentTypes are the Content-Types allowed for the photo and avatar
-// uploads besides application/json (see RequireJSON).
+// uploadContentTypes are the Content-Types allowed for the photo, avatar
+// and thumbnail uploads and the desktop export save (only PNG and JPEG
+// there) besides application/json (see RequireJSON).
 var uploadContentTypes = map[string]bool{
 	"image/jpeg": true,
 	"image/png":  true,
@@ -122,6 +125,9 @@ func allowedContentType(r *http.Request) bool {
 	}
 	switch r.Method {
 	case http.MethodPost:
+		if r.URL.Path == "/api/desktop/save-file" {
+			return mediaType == "image/png" || mediaType == "image/jpeg"
+		}
 		return isCollagePath(r.URL.Path, "/uploads")
 	case http.MethodPut:
 		return r.URL.Path == "/api/profile/avatar" || isCollagePath(r.URL.Path, "/thumbnail")

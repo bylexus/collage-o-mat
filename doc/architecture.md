@@ -63,7 +63,8 @@ mutable state.
 | `connector` | Connectors per user, `Kind` registry (strategy per connector type), config encrypted with `secretbox` |
 | `connector/immich` | Immich HTTP client, album/asset listing, thumbnail proxy |
 | `connector/synology` | Synology Photos (DSM 7) Web API client with session cache, album/folder/item listing (Personal Space, shared albums, Shared Space), thumbnail proxy, import source. See [Synology connector](#synology-connector) |
-| `connector/googlephotos` | Google Photos Picker API: OAuth sign-in per import (`golang.org/x/oauth2`), in-memory token cache and picks (selections), picker session client, thumbnail proxy, import source. See [Google Photos connector](#google-photos-connector) |
+| `connector/googlephotos` | Google Photos Picker API: OAuth sign-in per import (`golang.org/x/oauth2`), in-memory token cache and picks (selections), picker session client, thumbnail proxy, import source. See [Google Photos connector](#google-photos-connector). Not registered in the desktop mode |
+| `desktop` | Desktop mode only (module registered only in `ModeDesktop`; server → 404). Interface `Native` (`SaveFile(ctx, suggestedName)` → path, ok, err; `OpenURL(url)`), implemented with Wails in `cmd/collageomat-desktop/native.go` and given in `app.Config.Native`. Routes: `POST /api/desktop/save-file?name=<file>`: name = plain file name (≤ 255 bytes, no path parts, no control characters) with `.png` / `.jpg`; `Content-Type` must match the extension (other image type → 415, mismatch → 400); body max. 512 MiB (413); shows the save dialog first, then streams the body into a temp file in the target folder and renames it (atomic, an existing file is replaced) → `{saved: true}`, cancel → `{saved: false}`. `POST /api/desktop/open-url` (`{url}`): only absolute `http` / `https` URLs with a host and no user info (else 400) → system browser, 204 |
 | `profile` | Profile of the session user: password change (through the `Passwords` interface), language setting, avatar (upload → `imaging` square ≤ 500×500 JPEG, store, serve, delete), own storage usage (through the `Storage` interface, `*quota.Service`) |
 | `admin` | User management for admins (`/api/admin/users...`): list with usage counts and storage usage, create, update (admin/active flags, own storage limit, language, new password), delete with all data. Rules: an admin cannot change (except the own storage limit), set the password of or delete the own account; at least one active admin always remains (checked in the same transaction). Deactivate and new password delete the user's sessions. Delete: each collage through `collage.Service.Delete` (rows + photo directory), then the `users` row (FK cascade). Interfaces: `Collages` (`*collage.Service`), `Usage` (`collage.UserUsage`), `Quotas` (`*quota.Service`), `Avatars` (`*profile.Service`) |
 | `settings` | System-wide settings (`/api/admin/settings`): typed `Settings` struct, one `system_settings` row per field (key = JSON name), defaults in `Defaults()`, rules in `validate()`. New setting = new field, no migration. `maxUserStorageBytes` (default 2·10⁹, 0 = unlimited) is the server default storage limit per user (see [Storage quota](#storage-quota)) |
@@ -110,7 +111,7 @@ omitted when empty). The backend stays language-free; the frontend shows a trans
 
 | Package | Content |
 |---|---|
-| `app` | Composition root: `Mode` (`ModeServer`, `ModeDesktop`; maps to `auth.Mode`), `Config` (`Mode` + `config.Config`), `New` (DB + migration, disk storages, all services and handlers; the wiring depends on the mode: desktop = `auth.EnsureLocalUser` + `auth.RequireLocalUser`, `quota.NewUnlimitedService`, no passkey, admin and settings modules, no WebAuthn), `Handler` (API + embedded SPA), `Close`, `OpenDB` (also used by the CLI commands), `models()` |
+| `app` | Composition root: `Mode` (`ModeServer`, `ModeDesktop`; maps to `auth.Mode`), `Config` (`Mode` + `config.Config` + `Native` (`desktop.Native`, desktop mode only)), `New` (DB + migration, disk storages, all services and handlers; the wiring depends on the mode: desktop = `auth.EnsureLocalUser` + `auth.RequireLocalUser`, `quota.NewUnlimitedService`, `desktop` module, no passkey, admin, settings and Google Photos modules, no WebAuthn), `Handler` (API + embedded SPA), `Close`, `OpenDB` (also used by the CLI commands), `models()` |
 | `httpapi` | Router (`NewRouter`), `Module` interface, JSON read/write, `Nullable[T]` (request field: missing vs. `null`), `PathID`, middleware (logging, recover, require JSON content type), error body (`WriteError`, `WriteErrorParams`) and error mapping (`WriteServiceError`) |
 | `apperr` | `ErrNotFound`, `ErrConflict`, `ErrTooLarge`, `ErrTooManyRequests`, validation error, upstream error; every client error has a `Detail` (error key, English message, params) and the generic key constants (see [Error responses](#error-responses)) |
 | `db` | Open SQLite with pragmas, `AutoMigrate`, transactor |
@@ -128,7 +129,8 @@ omitted when empty). The backend stays language-free; the frontend shows a trans
   (`users.is_active = false`) cannot log in (generic 401) and their sessions are rejected.
 - Mutating `/api` requests must have `Content-Type: application/json`. Exceptions (see
   `httpapi.RequireJSON`): `POST /api/collages/{id}/uploads`, `PUT /api/profile/avatar` and `PUT /api/collages/{id}/thumbnail` also accept
-  `image/jpeg|png|webp`. With the `SameSite=Lax` cookie this is the CSRF protection.
+  `image/jpeg|png|webp`; `POST /api/desktop/save-file` (desktop mode only) also accepts `image/png|jpeg`.
+  With the `SameSite=Lax` cookie this is the CSRF protection.
 - Password change (`PUT /api/profile/password`) needs the current password. Wrong current passwords count
   in the login rate limit (same `LoginLimiter`, same key username + client IP; blocked → 429). A wrong
   current password gives 400, not 401, because the frontend logs out on 401. Success deletes all other
@@ -165,7 +167,10 @@ omitted when empty). The backend stays language-free; the frontend shows a trans
   update). Not registered (→ JSON 404): `POST /api/auth/login`, `POST /api/auth/logout`, all passkey routes
   (`/api/auth/passkey/*`, `/api/profile/passkeys*`, `PUT /api/profile/passkey-only`),
   `PUT /api/profile/password`, `/api/admin/users*`, `/api/admin/settings`. No storage limit
-  (`quota.NewUnlimitedService`). **This is safe only because the desktop handler is in-process** (Wails
+  (`quota.NewUnlimitedService`). Google Photos is not available (no `googlephotos` kind, handler and
+  `photo.Sources` entry: create → 400 "unknown connector type", its routes → 404). Only in this mode:
+  `/api/desktop/save-file` and `/api/desktop/open-url` (package `desktop`; they write files and open
+  the system browser). **This is safe only because the desktop handler is in-process** (Wails
   asset server, no TCP listener): the middleware trusts every request. Never serve this handler on a
   network port.
 
@@ -201,7 +206,8 @@ omitted when empty). The backend stays language-free; the frontend shows a trans
 - A connector type is a `connector.Kind` (`Type`, `BuildConfig`, `PublicConfig`, `Test`), registered in
   `newConnectorService` in `internal/app/app.go`. Types: `immich` (`connector/immich`), `synology`
   (`connector/synology`), `googlephotos` (`connector/googlephotos`). `connector.Service` does not know the
-  concrete types.
+  concrete types. Desktop mode: `googlephotos` is not registered (Google blocks its sign-in in embedded
+  webviews; planned in `doc/agent-plans/007.5-desktop-google-photos.md`).
 - Each type has its own service + handler with type-specific browse routes
   (`/api/connectors/{id}/<type>/...`; Google Photos also has the connector-independent OAuth callback
   `/api/googlephotos/oauth/callback`); the service checks ownership (`connector.Service.LoadConfig`) and the
@@ -511,7 +517,8 @@ Angular i18n (`i18n="@@<feature>.<key>"`, `$localize`). One bundle; the translat
 |---|---|
 | `src/app/app.routes.ts` | Routes: `login` (own layout); `AppShell` with `authGuard` and the children `collages`, `collages/:id` (editor), `settings/connectors`, `profile`, `about`, `admin` (`adminGuard`; tab children `users`, `settings`) |
 | `src/app/layout/app-shell.*` | `AppShell`: base layout of all signed-in pages (main toolbar + page outlet). Toolbar: round profile button (`UserAvatar`) opens a `mat-menu` (username, Admin badge, Profile, Log out; no Log out in the desktop mode); for admins an icon button `manage_accounts` (Administration) left of About |
-| `src/app/core/api/` | One API service per resource (`CollageApi`, `PhotoApi`, `ConnectorApi`, `ImmichApi`, `SynologyApi`, `GooglePhotosApi`, `AuthApi` (incl. `beginPasskeyLogin`, `finishPasskeyLogin`), `ProfileApi`, `PasskeyApi` (`passkey.api.ts`: own passkeys list/register/delete, passkey-only on/off), `AdminApi`) |
+| `src/app/core/api/` | One API service per resource (`CollageApi`, `PhotoApi`, `ConnectorApi`, `ImmichApi`, `SynologyApi`, `GooglePhotosApi`, `AuthApi` (incl. `beginPasskeyLogin`, `finishPasskeyLogin`), `ProfileApi`, `PasskeyApi` (`passkey.api.ts`: own passkeys list/register/delete, passkey-only on/off), `AdminApi`, `DesktopApi` (`desktop.api.ts`, desktop mode only: `saveFile(blob, fileName)` → `false` on cancel, Content-Type from the `.png` / `.jpg` extension; `openUrl(url)`)) |
+| `src/app/core/desktop-links.ts` | `openExternalLinksInBrowser`: desktop mode only, registered once by the root `App` component. One document click listener: a click on an `<a>` (`closest('a')`) with an absolute `http` / `https` URL to another origin, or with `target="_blank"`, → `preventDefault()` + `DesktopApi.openUrl` (system browser; errors only `console.warn`). Router links (same origin) stay in the app. *Why:* the webview opens no new windows |
 | `src/app/core/webauthn.ts` | Small wrapper of the WebAuthn browser API with the browser JSON helpers (`PublicKeyCredential.parseCreationOptionsFromJSON` / `parseRequestOptionsFromJSON`, `credential.toJSON()`), no library: `isWebAuthnSupported()`, `createPasskeyCredential(options)`, `getPasskeyAssertion(options)` (both resolve `null` on cancel: `NotAllowedError`, `AbortError`), `isCancelError`, `isAlreadyRegisteredError` (`InvalidStateError`). `AuthService.loginWithPasskey(username?)` uses it |
 | `src/app/core/i18n/` | UI language: supported languages, resolution, loading of translations and locale data (see [UI language](#ui-language-runtime-i18n)) |
 | `src/app/core/models/` | Typed DTOs (incl. `api-error.ts`: error body) and JSON props models (`collage.ts`, `photo.ts`, `text.ts`, `shadow.ts`, `layout.ts`); connector DTOs (`connector.ts`, `immich.ts`, `synology.ts`, `google-photos.ts`), passkey DTOs (`passkey.ts`) and the neutral import types `SourceAlbum`, `SourceAsset`, `SourceAssetPage` (`source.ts`) |
@@ -530,8 +537,8 @@ location is set (COOP, see Google Photos connector)), `grid`
 (picked photos, all pre-selected, hint for skipped videos, "Pick more photos" appends without
 duplicates), `error` (message, "Try again", "Show picked photos" if photos are picked); closing the dialog
 deletes all its picks). All dialogs share the generic presentational components `AssetGrid<T extends SourceAsset>` (`asset-grid.ts`, thumbnail URL as function input) and (Immich, Synology) `AlbumList<T extends SourceAlbum>` (`album-list.ts`), `import-size.ts` (preview/original choice in localStorage) and `original-size.ts` |
-| `src/app/features/connectors/` | Connector settings page ("Add connector" menu per type), connector dialog, one config form per type (`immich-config-form.ts`, `synology-config-form.ts`, `google-photos-config-form.ts`: client ID, client secret, read-only redirect URI of the current origin with copy button), `connector-types.ts`; the connector card shows the URL (Immich, Synology) or the client ID (Google Photos) |
-| `features/editor/export/` | PNG/JPG export dialog |
+| `src/app/features/connectors/` | Connector settings page ("Add connector" menu per type), connector dialog, one config form per type (`immich-config-form.ts`, `synology-config-form.ts`, `google-photos-config-form.ts`: client ID, client secret, read-only redirect URI of the current origin with copy button), `connector-types.ts` (`connectorTypeAvailable(type, desktop)`, `availableConnectorTypes(desktop)`: no Google Photos in the desktop mode, neither in "Add connector" nor in the editor import menu); the connector card shows the URL (Immich, Synology) or the client ID (Google Photos) |
+| `features/editor/export/` | PNG/JPG export dialog. The editor page saves the image: server mode `downloadBlob` (`<a download>`); desktop mode `DesktopApi.saveFile` (native save dialog; cancel → the dialog closes without a message; error → error text in the export dialog) |
 | `src/app/features/collages/` | Collage list as a card grid (thumbnail or placeholder, name, last change, photo count, size, menu Rename / Duplicate / Delete; sort by title or last change), see [Collage thumbnails](#collage-thumbnails) |
 | `src/app/features/admin/` | Admin page (tab nav): Users tab (table with avatar, flags, last activity date (`DatePipe 'mediumDate'`, `—` if none), counts, storage "used / max" (red when full, "(default)" without own limit), language (Browser default / English / Deutsch); create, edit and type-username delete dialogs; create and edit set an own storage limit or the server default (`storage-limit.ts`) and the language (`user-language.ts`)), Settings tab (server default storage limit in GB, 1 GB = 10⁹ bytes) |
 | `src/app/features/login/` | Login page, 2 steps: step 1 username + "Next" (no server call) or "Sign in with passkey" (usernameless); step 2 shows the username with "Change", password + "Sign in", "Use passkey" (passkey of the typed user). The passkey buttons are hidden if `isWebAuthnSupported()` is false. A cancel in the browser dialog shows no error. After success: full reload to the return URL. `/api/auth/passkey/finish` is in the ignore list of `auth.interceptor.ts` (a 401 there is a failed login, not a lost session) |
@@ -694,8 +701,8 @@ background image always shows the original photo.
 
 ## API
 
-The desktop mode does not register the login, logout, passkey, password and admin routes (list:
-[Security](#security)).
+The desktop mode does not register the login, logout, passkey, password, admin and Google Photos routes
+(list: [Security](#security)). The `/api/desktop/...` routes exist only in the desktop mode.
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -750,6 +757,8 @@ The desktop mode does not register the login, logout, passkey, password and admi
 | DELETE | `/api/connectors/{id}/googlephotos/picks/{pickId}` | Remove the pick and its Google picker session → 204 |
 | GET | `/api/connectors/{id}/googlephotos/picks/{pickId}/items/{itemId}/thumbnail` | Proxied thumbnail (`=w400-h400`) |
 | GET | `/api/googlephotos/oauth/callback?code&state[&error]` | OAuth redirect target (popup, needs the session): 302 to `<pickerUri>/autoclose`, or HTML failure page (400) |
+| POST | `/api/desktop/save-file?name=<file.png\|file.jpg>` | Desktop mode only. Raw image body (`image/png` / `image/jpeg`, must match the extension, max. 512 MiB); native save dialog, then atomic write → `{saved: true}`, cancel → `{saved: false}`; bad name → 400, other image type → 415, too large → 413 |
+| POST | `/api/desktop/open-url` | Desktop mode only. `{url}` (absolute `http` / `https`) → opens the system browser, 204; other URL → 400 |
 
 Unknown `/api/...` paths always return a JSON 404 (`notFound`), never the SPA. All errors use the body
 `{errorKey, msg, params}` (see [Error responses](#error-responses)).

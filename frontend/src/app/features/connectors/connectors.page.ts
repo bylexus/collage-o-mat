@@ -7,13 +7,14 @@ import { MatMenuModule } from '@angular/material/menu';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { firstValueFrom } from 'rxjs';
 import { ConnectorApi } from '../../core/api/connector.api';
+import { AuthService } from '../../core/auth.service';
 import { ConnectorSummary, ConnectorTestResult, ConnectorType } from '../../core/models/connector';
 import { ConfirmService } from '../../shared/confirm-dialog/confirm.service';
 import { errorMessage } from '../../shared/error-message';
 import { localizeError } from '../../shared/error-texts';
 import { NotificationService } from '../../shared/notification.service';
 import { ConnectorDialog, ConnectorDialogData, ConnectorDialogValue } from './connector-dialog';
-import { CONNECTOR_TYPES, connectorTypeLabel } from './connector-types';
+import { availableConnectorTypes, connectorTypeLabel } from './connector-types';
 
 /** State of the connection test of one connector. */
 type TestState = { running: true } | { running: false; result: ConnectorTestResult };
@@ -36,7 +37,8 @@ export class ConnectorsPage {
   protected readonly loadError = signal<string | null>(null);
   protected readonly tests = signal<ReadonlyMap<number, TestState>>(new Map());
   protected readonly typeLabel = connectorTypeLabel;
-  protected readonly connectorTypes = CONNECTOR_TYPES;
+  /** Types of the "Add connector" menu (no Google Photos in desktop mode). */
+  protected readonly connectorTypes = availableConnectorTypes(inject(AuthService).isDesktop());
 
   constructor() {
     void this.load();

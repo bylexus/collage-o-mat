@@ -59,6 +59,15 @@ The desktop app has no login: the user `local` is always signed in (made at the 
 no logout, no password, no passkeys, no admin area and no storage limit (see
 [architecture.md](architecture.md#security)).
 
+Webview differences (desktop app only):
+
+- PNG/JPG export opens the native "Save as" dialog (`POST /api/desktop/save-file`); the webview has no
+  browser download.
+- External links (other origin or `target="_blank"`) open in the system browser
+  (`POST /api/desktop/open-url`); the webview opens no new windows.
+- Google Photos is not available ("Add connector", editor import menu, API). Planned in
+  [007.5-desktop-google-photos.md](agent-plans/007.5-desktop-google-photos.md).
+
 Workflow A — embedded SPA:
 
 ```sh

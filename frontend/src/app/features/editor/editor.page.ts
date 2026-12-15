@@ -23,7 +23,9 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { firstValueFrom, Subscription } from 'rxjs';
 import { ConnectorApi } from '../../core/api/connector.api';
+import { DesktopApi } from '../../core/api/desktop.api';
 import { PhotoApi } from '../../core/api/photo.api';
+import { AuthService } from '../../core/auth.service';
 import {
   ArrangementMode,
   DEFAULT_DPI,
@@ -34,7 +36,7 @@ import { ConnectorSummary } from '../../core/models/connector';
 import { ImportResult, isPlaced, photoFileUrl } from '../../core/models/photo';
 import { errorMessage } from '../../shared/error-message';
 import { NotificationService } from '../../shared/notification.service';
-import { connectorTypeLabel } from '../connectors/connector-types';
+import { connectorTypeAvailable, connectorTypeLabel } from '../connectors/connector-types';
 import { resolveCentrePhotoId } from './arrange/arrange';
 import { EditorCanvas } from './canvas/editor-canvas';
 import type { Point } from './canvas/viewport';
@@ -96,6 +98,8 @@ export class EditorPage {
   protected readonly store = inject(EditorStore);
   private readonly photoApi = inject(PhotoApi);
   private readonly connectorApi = inject(ConnectorApi);
+  private readonly desktopApi = inject(DesktopApi);
+  private readonly auth = inject(AuthService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly dialog = inject(MatDialog);
@@ -292,7 +296,13 @@ export class EditorPage {
     this.importConnectors.set(null);
     this.importConnectorsError.set(null);
     const subscription = this.connectorApi.list().subscribe({
-      next: (connectors) => this.importConnectors.set(connectors),
+      next: (connectors) => {
+        // Hides connectors whose type is not available in this mode (Google Photos in desktop mode).
+        const desktop = this.auth.isDesktop();
+        this.importConnectors.set(
+          connectors.filter((connector) => connectorTypeAvailable(connector.type, desktop)),
+        );
+      },
       error: (err: unknown) => {
         const message = errorMessage(err);
         this.importConnectorsError.set(
@@ -424,7 +434,14 @@ export class EditorPage {
       page: content.settings.page,
       runExport: async (options) => {
         const blob = await renderPageImage(content, options);
-        downloadBlob(blob, exportFileName(collage.name, options.format));
+        const fileName = exportFileName(collage.name, options.format);
+        if (this.auth.isDesktop()) {
+          // No `<a download>` in the desktop webview: the backend shows the native save dialog and
+          // writes the file. A cancel in the dialog is no error (dialog closes, no message).
+          await firstValueFrom(this.desktopApi.saveFile(blob, fileName));
+        } else {
+          downloadBlob(blob, fileName);
+        }
       },
     };
     this.dialog.open<ExportDialog, ExportDialogData, boolean>(ExportDialog, {

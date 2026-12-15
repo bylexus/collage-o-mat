@@ -47,7 +47,9 @@ func run() error {
 		// the auth handler only needs valid cookie options.
 		CookieSecure: false,
 	}
-	a, err := app.New(app.Config{Mode: app.ModeDesktop, Config: cfg})
+	// The Wails app does not exist yet: native gets it later (attach).
+	native := &wailsNative{}
+	a, err := app.New(app.Config{Mode: app.ModeDesktop, Config: cfg, Native: native})
 	if err != nil {
 		return err
 	}
@@ -81,12 +83,13 @@ func run() error {
 			}
 		},
 	})
-	wailsApp.Window.NewWithOptions(application.WebviewWindowOptions{
+	mainWindow := wailsApp.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:  "Collage-o-mat",
 		Width:  1400,
 		Height: 900,
 		URL:    "/",
 	})
+	native.attach(wailsApp, mainWindow)
 
 	slog.Info("desktop app starting", "dataDir", dataDir)
 	return wailsApp.Run()
