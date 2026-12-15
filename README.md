@@ -113,6 +113,44 @@ Notes:
 * **Videos** cannot be imported; selected videos are skipped. One selection can have up to 2000 items.
 * The selected photos stay available for about 1 hour (Google limit). After that, select them again.
 
+## Desktop app
+
+Collage-o-mat is also available as a desktop app for macOS, Windows and Linux. Download it from the
+[GitHub releases](https://github.com/bylexus/collage-o-mat/releases).
+
+* The desktop app is for **one local user**: no login, no server. Immich and Synology connectors and
+  local uploads work as in the web app. **Google Photos is not available** in the desktop app yet.
+* The data (database, photos) is stored in the user config directory of the OS:
+  * macOS: `~/Library/Application Support/Collage-o-mat`
+  * Windows: `%AppData%\Collage-o-mat`
+  * Linux: `~/.config/Collage-o-mat`
+* The apps are not signed by Apple or Microsoft. The OS shows a warning at the first start (see below).
+
+**macOS** (13.0 or newer, Intel and Apple Silicon): `Collage-o-mat-<version>-macos-universal.dmg`
+
+1. Open the DMG and drag *Collage-o-mat* to *Applications*.
+2. Start the app. macOS blocks it at the first start. Go to *System Settings → Privacy & Security* and
+   click *Open Anyway*. Or remove the quarantine flag in a terminal:
+
+   ```sh
+   xattr -dr com.apple.quarantine /Applications/Collage-o-mat.app
+   ```
+
+**Windows** (amd64 or arm64): `Collage-o-mat-<version>-windows-<arch>.zip`
+
+1. Unzip the file and start `Collage-o-mat.exe`.
+2. If SmartScreen shows "Windows protected your PC", click *More info → Run anyway*.
+3. The app needs the Microsoft Edge WebView2 runtime (preinstalled on Windows 10 and 11).
+
+**Linux** (amd64 or arm64): `Collage-o-mat-<version>-linux-<arch>.tar.gz`
+
+1. Unpack the file (`tar xzf Collage-o-mat-<version>-linux-<arch>.tar.gz`) and start `collageomat`.
+2. The app needs GTK4 and WebKitGTK 6.0, e.g. on Debian 13 / Ubuntu 24.04 or newer:
+
+   ```sh
+   sudo apt install libgtk-4-1 libwebkitgtk-6.0-4
+   ```
+
 ## Development
 
 Requirements: Docker (with compose), `make`. All tools (Go 1.27, Node 26) run in the dev container.
@@ -148,12 +186,14 @@ The prod image (`docker/Dockerfile`) is one Alpine image with the Go binary and 
 Build it on the host:
 
 ```sh
-make image     # build for the local platform, tags registry.alexi.ch/collageomat:latest and :<git sha>
-make publish   # build linux/amd64 + linux/arm64 and push both tags
+make image           # build for the local platform, tags registry.alexi.ch/collageomat:latest and :<git sha>
+make publish-image   # build linux/amd64 + linux/arm64 and push (latest, <git sha>, <version> if HEAD is tagged)
 ```
 
-`make publish` needs `docker login registry.alexi.ch` and a buildx builder that can build multi-platform
-images (docker-container driver or containerd image store). The Makefile does not select a builder.
+`make publish-image` needs `docker login registry.alexi.ch` and a buildx builder that can build
+multi-platform images (docker-container driver or containerd image store). The Makefile does not select a
+builder. A full release (`make release VERSION=x.y.z`, then `make publish`: image, desktop apps, GitHub
+draft release) is described in [doc/deployment.md](doc/deployment.md).
 
 Run the image:
 

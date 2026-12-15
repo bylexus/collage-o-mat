@@ -2,6 +2,9 @@
 /data-prod/
 /temp/
 /bin/
+/dist/
+# Windows resources, made by make desktop-dist-windows and removed after the build
+backend/cmd/collageomat-desktop/*.syso
 frontend/node_modules/
 frontend/dist/
 frontend/.angular/

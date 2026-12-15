@@ -39,7 +39,10 @@ make install                           # container: npm ci + go mod download
 make backend-run                       # container: Go server on :8080
 make frontend-serve                    # container: ng serve on :4200 (proxies /api to :8080)
 make build                             # container: SPA + Go binary -> bin/collageomat
-make image | make publish              # host: build prod image | build amd64+arm64 and push
+make image | make publish-image        # host: build prod image | build amd64+arm64 and push
+make desktop-dist                      # host: desktop dists (macOS DMG, Windows/Linux zip/tar.gz) -> dist/<version>/
+make release VERSION=x.y.z             # host: set UI version, commit, tag (no push)
+make publish                           # host: tag at HEAD -> publish-image, desktop-dist, push + GitHub draft release
 make desktop-run                       # host: run the desktop app (Go + Xcode CLT; needs `make build` first)
 ```
 
@@ -61,6 +64,6 @@ make desktop-run                       # host: run the desktop app (Go + Xcode C
 
 - [doc/architecture.md](doc/architecture.md) — architecture, backend/frontend structure, data model, API
 - [doc/development.md](doc/development.md) — dev container, make targets, env vars, verification
-- [doc/deployment.md](doc/deployment.md) — prod image build, publish, run, upgrade
+- [doc/deployment.md](doc/deployment.md) — release flow, prod image, desktop dists, run, upgrade
 - [doc/agent-plans/done/poc-implementation.md](doc/agent-plans/done/poc-implementation.md) — full PoC plan
   and decision log (history; the docs above are the current state)

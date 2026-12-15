@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Collage-o-mat
+Comment=Make photo collages
+Exec=collageomat
+Icon=collageomat
+Terminal=false
+Categories=Graphics;

@@ -19,6 +19,8 @@ make dev-up      # build and start the dev container
 make dev-shell   # open a shell in the dev container
 make dev-down    # stop and remove the dev container
 make desktop-run # run the desktop app (see "Desktop app")
+make desktop-dist # build all desktop dists into dist/<version>/ (see deployment.md)
+make publish     # full release of the tag at HEAD: image, desktop dists, GitHub draft release (see deployment.md)
 ```
 
 ## Make targets (inside the dev container, `/workspace`)

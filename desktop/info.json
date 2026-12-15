@@ -1,0 +1,18 @@
+{
+	"fixed": {
+		"file_version": "@WIN_VERSION@",
+		"product_version": "@WIN_VERSION@"
+	},
+	"info": {
+		"0409": {
+			"FileVersion": "@WIN_VERSION@",
+			"ProductVersion": "@VERSION@",
+			"CompanyName": "Collage-o-mat",
+			"FileDescription": "Collage-o-mat - make photo collages",
+			"InternalName": "Collage-o-mat",
+			"OriginalFilename": "Collage-o-mat.exe",
+			"ProductName": "Collage-o-mat",
+			"Comments": "https://github.com/bylexus/collage-o-mat"
+		}
+	}
+}

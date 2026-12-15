@@ -1,7 +1,13 @@
 # Deployment
 
-The prod artifact is one Docker image: `registry.alexi.ch/collageomat`. It contains only the Go binary with
-the embedded SPA, on Alpine. Build and publish run on the **host** (not in the dev container).
+Artifacts of a release:
+
+- The prod Docker image `registry.alexi.ch/collageomat`. It contains only the Go binary with the embedded
+  SPA, on Alpine.
+- The desktop app for macOS, Windows and Linux, as a draft release on GitHub
+  (`github.com/bylexus/collage-o-mat`).
+
+Build and publish run on the **macOS host** (not in the dev container).
 
 ## Image build (`docker/Dockerfile`)
 
@@ -23,31 +29,104 @@ The build context is filtered by `.dockerignore` (no `.env`, `.git`, `data*`, `b
 When you change the Go or Node version, update both `docker/Dockerfile` (pinned tags) and
 `docker/Dockerfile.dev`, plus `backend/go.mod` / `.nvmrc` as needed.
 
-## Build and publish
-
-Makefile variables: `REGISTRY` (default `registry.alexi.ch`), `IMAGE` (`collageomat`),
-`PLATFORMS` (`linux/amd64,linux/arm64`). Tags: `latest` and the short git SHA of `HEAD`.
+## Release flow
 
 ```sh
 make release VERSION=1.2.0   # set the UI version (app-version.ts), commit only that file, tag "1.2.0"
-make image     # local platform only, loaded into the local Docker (--load)
-make publish   # linux/amd64 + linux/arm64, pushed to the registry (--push)
+make publish                 # image, desktop dists, git push + tag, GitHub draft release
 ```
 
-Prerequisites for `make publish`:
+`make release` does not push and does not build. `make publish` first checks (else it stops before a build
+or a push):
 
-1. `docker login registry.alexi.ch` (done by the developer).
-2. A buildx builder that can build multi-platform images (docker-container driver or containerd image
+- A release tag is exactly at `HEAD` (`git describe --exact-match --tags HEAD`). The version is this tag.
+- The working tree is clean (`git status --porcelain` is empty; git-ignored files do not count).
+- `gh auth status` and `docker buildx version` are OK.
+
+Then it runs these targets in this order. A failed step stops the steps after it:
+
+1. `publish-image`: build and push the image with the tags `latest`, `<git sha>` and `<version>`.
+2. `desktop-dist`: build the desktop dists into `dist/<version>/`.
+3. `publish-github`: `git push origin HEAD`, `git push origin <tag>`, then
+   `gh release create <tag> --draft --title <tag> --generate-notes --verify-tag` with the 5 artifacts and
+   `SHA256SUMS`.
+
+After `make publish`:
+
+- The GitHub release is a **draft**. Check it and publish it by hand on GitHub
+  (`gh release view <tag> --web`).
+- If a desktop build fails after step 1, the image with the version tag is already in the registry. Repair
+  the cause, then run `make desktop-dist` and `make publish-github` (or `make publish` again: it pushes the
+  image again with the same tags).
+
+### Prerequisites on the host
+
+1. macOS with Xcode (or the Xcode Command Line Tools): CGO build for macOS, `lipo`, `codesign`, `hdiutil`.
+2. Go 1.27 and Node 26 (e.g. with nvm, `.nvmrc`).
+3. `gh auth login` (GitHub CLI, write access to `bylexus/collage-o-mat`).
+4. `docker login registry.alexi.ch`.
+5. A buildx builder that can build multi-platform images (docker-container driver or containerd image
    store). The Makefile uses the current default builder and does not select one. The default OrbStack
    builder (docker driver) cannot build multi-platform.
-3. A commit exists. The SHA tag is the `HEAD` commit, so uncommitted changes are in the image but not
-   visible in the tag. Commit first.
+
+### Single targets
+
+Makefile variables: `REGISTRY` (default `registry.alexi.ch`), `IMAGE` (`collageomat`),
+`PLATFORMS` (`linux/amd64,linux/arm64`).
+
+| Target | Effect |
+|---|---|
+| `make image` | Image for the local platform only, loaded into the local Docker (`--load`). Tags `latest`, `<git sha>` |
+| `make publish-image` | Image for `linux/amd64` + `linux/arm64`, pushed (`--push`). Tags `latest`, `<git sha>`, plus `<version>` if a release tag is at `HEAD` |
+| `make desktop-spa` | `npm ci` + `ng build` on the host, copy the SPA to `backend/internal/web/dist/` |
+| `make desktop-dist-darwin` | macOS universal `Collage-o-mat.app` in a DMG |
+| `make desktop-dist-windows` | Windows amd64 + arm64 zips |
+| `make desktop-dist-linux` | Linux amd64 + arm64 tar.gz files |
+| `make desktop-dist` | All 3 above + `SHA256SUMS` |
+| `make publish-github` | Needs a release tag at `HEAD` and all files in `dist/<version>/`. Push the branch and the tag, create the GitHub draft release |
+
+The `desktop-dist*` targets do not need a tag (local test builds). `publish-image` without a tag at `HEAD`
+pushes only `latest` and `<git sha>`. The SHA tag is the `HEAD` commit, so uncommitted changes are in the
+image but not visible in the tag. Commit first.
 
 Check the pushed image:
 
 ```sh
 docker buildx imagetools inspect registry.alexi.ch/collageomat:latest
 ```
+
+## Desktop dists
+
+All 6 binaries are built on the macOS host with `go build -tags desktop,production` (no Docker, no Wails
+Taskfile). The `wails3` CLI v3.1.0 is used only as a build tool (icons, Windows resources). Packaging files
+are in `desktop/`, intermediate output in `bin/desktop/`, artifacts in `dist/<version>/` (git-ignored).
+
+| Artifact | OS / arch | Format |
+|---|---|---|
+| `Collage-o-mat-<ver>-macos-universal.dmg` | macOS 13.0+, amd64 + arm64 (universal) | DMG with `Collage-o-mat.app` (CGO build) |
+| `Collage-o-mat-<ver>-windows-amd64.zip` | Windows amd64 | zip with `Collage-o-mat.exe` (no CGO) |
+| `Collage-o-mat-<ver>-windows-arm64.zip` | Windows arm64 | zip with `Collage-o-mat.exe` (no CGO) |
+| `Collage-o-mat-<ver>-linux-amd64.tar.gz` | Linux amd64 | tar.gz with `collageomat`, `.desktop` file, icon (no CGO, purego) |
+| `Collage-o-mat-<ver>-linux-arm64.tar.gz` | Linux arm64 | tar.gz with `collageomat`, `.desktop` file, icon (no CGO, purego) |
+| `SHA256SUMS` | — | SHA-256 of the 5 files (`shasum -a 256 -c SHA256SUMS`) |
+
+Version rules:
+
+- `DIST_VERSION`: the tag exactly at `HEAD`, else `git describe --tags --always --dirty` (e.g.
+  `0.12.0-6-g09d66f0-dirty`). A leading `v` is removed. It is used in the file names, in `dist/<version>/`
+  and in the macOS `Info.plist`.
+- Windows version info needs 4 numbers: `x.y.z` of `DIST_VERSION` + the number of commits after the tag
+  (else 0). Other suffixes are removed (`0.13.0-rc.1` → `0.13.0.0`). The string `ProductVersion` keeps the
+  full version.
+
+Runtime notes:
+
+- macOS: minimum macOS 13.0 (Go 1.27 linker minimum). The app has only an ad-hoc signature, no
+  notarization: at the first start, macOS shows a Gatekeeper warning (see README).
+- Windows: unsigned (SmartScreen warning at the first start). Needs the WebView2 runtime (preinstalled
+  on Windows 10/11).
+- Linux: the purego backend is experimental in Wails 3.1. The user needs the GTK4 and WebKitGTK 6.0
+  runtime libraries (e.g. Debian 13, Ubuntu 24.04+).
 
 ## Run
 
