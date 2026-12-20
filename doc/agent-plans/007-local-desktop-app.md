@@ -2,7 +2,7 @@
 
 **Ticket/Source:** none (idea of the developer, 2026-12-13)
 **Branch:** none
-**Status:** research done, decision made, detail planning in the sub-plans 007.1–007.4
+**Status:** research done, decision made, sub-plans 007.1–007.4 done, 007.5 open
 
 ## Goal
 
@@ -35,10 +35,10 @@ Worked on one by one, in this order:
 
 | # | Plan | Content | Status |
 |---|---|---|---|
-| 007.1 | [007.1-app-entry-points.md](007.1-app-entry-points.md) | Shared wiring package with app config (mode), server entry point unchanged, new Wails desktop entry point, desktop data dir and secret | done |
-| 007.2 | [007.2-local-auth-mode.md](007.2-local-auth-mode.md) | Desktop mode: local user, auto-login, no login/logout/password/passkeys, no storage limit; frontend adapts | done |
-| 007.3 | [007.3-desktop-webview-integration.md](007.3-desktop-webview-integration.md) | Webview problems: export download, external links / `window.open`, Google Photos off in desktop mode | done |
-| 007.4 | [007.4-build-and-release.md](007.4-build-and-release.md) | Desktop cross-builds (win/mac/linux × amd64/arm64), packaging, `make publish` incl. image + GitHub draft release | in progress |
+| 007.1 | [007.1-app-entry-points.md](done/007.1-app-entry-points.md) | Shared wiring package with app config (mode), server entry point unchanged, new Wails desktop entry point, desktop data dir and secret | done |
+| 007.2 | [007.2-local-auth-mode.md](done/007.2-local-auth-mode.md) | Desktop mode: local user, auto-login, no login/logout/password/passkeys, no storage limit; frontend adapts | done |
+| 007.3 | [007.3-desktop-webview-integration.md](done/007.3-desktop-webview-integration.md) | Webview problems: export download, external links / `window.open`, Google Photos off in desktop mode | done |
+| 007.4 | [007.4-build-and-release.md](done/007.4-build-and-release.md) | Desktop cross-builds (win/mac/linux × amd64/arm64), packaging, `make publish` incl. image + GitHub draft release | done |
 | 007.5 | [007.5-desktop-google-photos.md](007.5-desktop-google-photos.md) | Google Photos in the desktop app (system browser + loopback OAuth callback); disabled in desktop mode until then. The very last sub-plan | planning |
 
 ## Research: options (2026-12-13)
