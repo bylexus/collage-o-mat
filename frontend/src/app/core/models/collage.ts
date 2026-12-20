@@ -403,7 +403,7 @@ export function customPageSettings(size: PageSize, dpi = DEFAULT_DPI): PageSetti
  * black at 180°, image without photo and with a transparent black overlay), no border (colour
  * border values: 3 mm white; Polaroid: 600 format, white card; photo corners: black, 12 % of the
  * shorter frame side, fixed size 10 mm), shadow off
- * (black, 40 %, blur 3 mm, offset 1.5/1.5 mm), grid mode,
+ * (black, 40 %, blur 3 mm, spread 0 mm, offset 1.5/1.5 mm), grid mode,
  * grid and center mode in import order (random order off), heap mode with the whole image,
  * 120 % coverage, ±20 % size, ±15° rotation, masonry mode in rows with an automatic line count
  * (random order off), snap grid off (5 mm), lengths shown in mm.
@@ -427,6 +427,7 @@ export function defaultCollageSettings(): CollageSettings {
       enabled: false,
       color: '#000000',
       blurMm: 3,
+      spreadMm: 0,
       offsetXMm: 1.5,
       offsetYMm: 1.5,
       opacity: 0.4,
@@ -589,6 +590,7 @@ function normalizeShadow(raw: unknown, defaults: Shadow): Shadow {
     enabled: booleanOr(source['enabled'], defaults.enabled),
     color: stringOr(source['color'], defaults.color),
     blurMm: numberOr(source['blurMm'], defaults.blurMm),
+    spreadMm: numberOr(source['spreadMm'], defaults.spreadMm ?? 0),
     offsetXMm: numberOr(source['offsetXMm'], defaults.offsetXMm),
     offsetYMm: numberOr(source['offsetYMm'], defaults.offsetYMm),
     opacity: numberOr(source['opacity'], defaults.opacity),

@@ -9,6 +9,11 @@ export interface Shadow {
   color: string;
   /** Blur radius in mm. */
   blurMm: number;
+  /**
+   * Photos only: enlarges the shadow by this length in mm on each side of the frame. Missing = 0
+   * (shadow of frame size; shadows saved before the spread existed). Not used by texts.
+   */
+  spreadMm?: number;
   /** Horizontal offset in mm (positive = to the right, not rotated with the node). */
   offsetXMm: number;
   /** Vertical offset in mm (positive = down, not rotated with the node). */

@@ -20,13 +20,12 @@ import { adjustedImage, isNeutralAdjust } from './adjusted-image';
 import { BackdropBlur } from './backdrop-blur';
 import { DRAG_THRESHOLD_PX } from './canvas-theme';
 import { isLoaded } from './image-cache';
+import { drawRectShadow } from './rect-shadow';
 import type { Point } from './viewport';
 
 /** Konva name of the photo groups. */
 const PHOTO_NAME = 'photo';
 const PLACEHOLDER_FILL = '#c8c8c8';
-/** Fill of the shadow-casting rect; any opaque colour (the photo covers it). */
-const SHADOW_CASTER_FILL = '#000000';
 /** Border used before the first `update` (no collage default known yet): type `none`. */
 const FALLBACK_BORDER = defaultCollageSettings().defaultBorder;
 /**
@@ -84,8 +83,9 @@ export interface FrameTransform {
 /**
  * The Konva nodes of one placed photo: a group at the frame centre (rotated, draggable, not
  * clipped) with
- * 1. a rect of frame size that only casts the drop shadow (a clip would cut the shadow off; the
- *    rect itself is hidden under the photo and does not listen to events),
+ * 1. a custom shape that draws only the drop shadow of the frame, enlarged by the spread (a clip
+ *    would cut the shadow off; the rect that casts it is never visible, see `drawRectShadow`). It
+ *    does not listen and has no size, so it is not in the hit graph and not in the bounds,
  * 2. an inner group clipped to the frame with the border (a rect of frame size filled with the
  *    border colour or the Polaroid card colour, hidden without a border) and, on top of it, a group
  *    clipped to the area inside the border with the image. The border layout comes from
@@ -103,9 +103,9 @@ export interface FrameTransform {
  * top, the anti-aliased pixels at the outer frame edge mix image and border, and a thin line of the
  * image shows around the border.
  *
- * Shadow blur and offset are world mm: Konva multiplies them by the absolute scale and the pixel
- * ratio when it draws, so they keep their mm size at every zoom and in the export. The offset is
- * not rotated with the frame (same light direction for all photos).
+ * Shadow blur, offset and spread are world mm: `drawRectShadow` converts them to device px when it
+ * draws, so they keep their mm size at every zoom, in the export and while a resize gesture scales
+ * the group. The offset is not rotated with the frame (same light direction for all photos).
  *
  * With an adjustment (`props.adjust`, not neutral) the image is an adjusted copy of the source
  * (`adjustedImage`, same size as the source, so the crop in source px applies unchanged). The copy
@@ -114,12 +114,12 @@ export interface FrameTransform {
  * Frosted border (a transparent colour border or Polaroid card with `backdropBlurMm` > 0, see
  * `BorderLayout.backdropBlurMm`): two more custom shapes (`BackdropBlur`, not listening, no
  * size, so they are not in the hit graph and not in the bounds):
- * - `backdropCapture`, the first child of the outer group (before the shadow caster): reads and
- *   blurs what the layer holds below the frame. Read before the black shadow caster is drawn, so
- *   the caster is not in the glass.
+ * - `backdropCapture`, the first child of the outer group (before the drop shadow): reads and
+ *   blurs what the layer holds below the frame. Read before the drop shadow is drawn, so the
+ *   photo's own shadow is not in the glass.
  * - `backdropGlass`, the first child of the clipped group (below the border rect): draws the
  *   opaque blurred backdrop into the frame clip. The image covers the inner part, so it shows in
- *   the ring only, tinted by the transparent border fill on top. It covers the shadow caster in
+ *   the ring only, tinted by the transparent border fill on top. It covers the drop shadow in
  *   the ring (the photo's own shadow is then not seen through the ring).
  * Both run on every draw, so the glass follows anything that moves below; they are hidden (no
  * cost) when the border has no blur.
@@ -135,7 +135,8 @@ export class PhotoView {
   private readonly content: Konva.Group;
   /** Group of the image, clipped to the area inside the border. */
   private readonly picture: Konva.Group;
-  private readonly shadowCaster: KonvaRect;
+  /** Draws the drop shadow (outer group, not clipped); hidden without a shadow. */
+  private readonly shadowCaster: Shape;
   private readonly image: KonvaImage;
   private readonly border: KonvaRect;
   /** The four photo-corner triangles (in the outer group, not clipped); hidden for the other types. */
@@ -159,6 +160,8 @@ export class PhotoView {
   private adjusted: { key: AdjustKey; canvas: HTMLCanvasElement } | null = null;
   private defaultBorder: BorderSettings | null = null;
   private defaultShadow: Shadow | null = null;
+  /** Effective shadow of the last `showProps`; `null` if none is drawn. */
+  private shadow: Shadow | null = null;
   /** True while a drag or transform changes the group; `update` then keeps the gesture's geometry. */
   private inGesture = false;
 
@@ -180,19 +183,19 @@ export class PhotoView {
     // Listens: the image is clipped to the area inside the border, so the border must take the
     // clicks on its part of the frame.
     this.border = new KonvaRect({ perfectDrawEnabled: false });
-    this.shadowCaster = new KonvaRect({
-      fill: SHADOW_CASTER_FILL,
-      listening: false,
-      perfectDrawEnabled: false,
-      visible: false,
-    });
     this.picture = new Konva.Group();
     this.picture.add(this.image);
     this.corners = Array.from(
       { length: 4 },
       () => new KonvaLine({ closed: true, visible: false, perfectDrawEnabled: false }),
     );
-    // No size: Konva skips zero-size children when it measures the groups (selection, bounds).
+    // No size (the three custom shapes): Konva skips zero-size children when it measures the groups
+    // (selection, bounds).
+    this.shadowCaster = new Shape({
+      listening: false,
+      visible: false,
+      sceneFunc: (context, shape) => this.castShadow(context, shape),
+    });
     this.backdropCapture = new Shape({
       listening: false,
       visible: false,
@@ -421,26 +424,21 @@ export class PhotoView {
     this.backdrop.capture(context, shape, frame, pageRect(page), blurMm);
   }
 
-  /** Drop shadow of the effective shadow (own or collage default), cast by a rect of frame size. */
+  /** Drop shadow of the effective shadow (own or collage default); drawn by `castShadow`. */
   private drawShadow(props: PhotoProps): void {
     const shadow = this.defaultShadow
       ? effectiveShadow(props, this.defaultShadow)
       : (props.shadow ?? null);
-    if (!shadow?.enabled) {
-      this.shadowCaster.visible(false);
-      return;
+    this.shadow = shadow?.enabled ? shadow : null;
+    this.shadowCaster.visible(this.shadow !== null);
+  }
+
+  /** Scene function of `shadowCaster`: the shadow of the frame (frame-local mm of the outer group). */
+  private castShadow(context: Context, shape: Shape): void {
+    if (this.shadow) {
+      const frame = { x: 0, y: 0, width: this.frameWidthMm, height: this.frameHeightMm };
+      drawRectShadow(context, shape, frame, this.shadow);
     }
-    this.shadowCaster.setAttrs({
-      width: props.widthMm,
-      height: props.heightMm,
-      visible: true,
-      shadowEnabled: true,
-      shadowColor: shadow.color,
-      shadowBlur: shadow.blurMm,
-      shadowOffsetX: shadow.offsetXMm,
-      shadowOffsetY: shadow.offsetYMm,
-      shadowOpacity: shadow.opacity,
-    });
   }
 
   /**

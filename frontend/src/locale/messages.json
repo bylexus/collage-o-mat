@@ -266,6 +266,7 @@
     "editor.shadow.color": "Colour",
     "editor.shadow.opacityPercent": "Opacity (%)",
     "editor.shadow.blur": "Blur",
+    "editor.shadow.spread": "Spread",
     "editor.shadow.offsetX": "Offset X",
     "editor.shadow.offsetY": "Offset Y",
     "import.albums.empty": "No albums found.",

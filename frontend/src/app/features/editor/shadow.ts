@@ -7,6 +7,7 @@ export function sameShadow(a: Shadow, b: Shadow): boolean {
     a.enabled === b.enabled &&
     a.color === b.color &&
     a.blurMm === b.blurMm &&
+    (a.spreadMm ?? 0) === (b.spreadMm ?? 0) &&
     a.offsetXMm === b.offsetXMm &&
     a.offsetYMm === b.offsetYMm &&
     a.opacity === b.opacity

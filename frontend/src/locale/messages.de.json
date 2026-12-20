@@ -266,6 +266,7 @@
     "editor.shadow.color": "Farbe",
     "editor.shadow.opacityPercent": "Deckkraft (%)",
     "editor.shadow.blur": "Unschärfe",
+    "editor.shadow.spread": "Ausdehnung",
     "editor.shadow.offsetX": "Versatz X",
     "editor.shadow.offsetY": "Versatz Y",
     "import.albums.empty": "Keine Alben gefunden.",

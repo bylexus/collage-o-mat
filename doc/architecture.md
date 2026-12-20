@@ -592,6 +592,8 @@ reports the frame as its client rect (`PhotoGroup` in `photo-view.ts`), so the s
 resize snapping and the toolbar anchor use the frame only, as for the other types. `BorderFields`
 (type select + fields of the type) is used in Appearance and in the photo border popover. An own
 `shadow` with `enabled: false` = no shadow for this photo. Texts and photos use the same `Shadow` type.
+`Shadow.spreadMm` (missing = 0, 0-20 mm, photos only; the text shadow form has no Spread field) enlarges
+the photo shadow by this length on each side. The spread rotates with the photo, the offset does not.
 Re-arrange sets new frames but keeps each photo's own border, shadow and adjustment.
 
 Colour transparency: four colours can be semi-transparent: the colour border colour, the Polaroid card
@@ -625,8 +627,8 @@ only that).
   the target canvas: sharp at every zoom and in the export, no `cache()` to rebuild, no big bitmaps.
   All other texts use the single `Konva.Text` as before.
 - **Known limitations:**
-  1. The photo shadow uses an opaque black helper rect under the photo (see Drop shadow). It shows
-     through a transparent colour border or Polaroid card, so the border looks darker. Avoid shadow +
+  1. The photo shadow is drawn under the photo (see Drop shadow). It shows through a transparent colour
+     border or Polaroid card, in its own colour and opacity, so the border looks darker. Avoid shadow +
      transparent border.
   2. The outline of a transparent text casts no shadow (a canvas shadow takes its strength from the
      drawn alpha, and Konva groups have no shadow). The text shadow comes from the fill and shows
@@ -657,9 +659,9 @@ opaque (border/card colour, or text colour and outline colour all 100 %) or the 
   anchor and in-place edit are unchanged. No opacity/shadow, so Konva uses no buffer canvas; they draw
   directly on the layer canvas. The transformer is on top of the layer and is not part of any backdrop.
 - **Border (`canvas/photo-view.ts`):** `backdropCapture` is the first child of the photo group, **before**
-  the shadow caster (the black helper rect of the drop shadow), and reads the frame area; `backdropGlass`
+  the shadow caster (see Drop shadow), and reads the frame area; `backdropGlass`
   is the first child of `content` (frame clip), below the `border` rect, and draws the blurred backdrop
-  into the frame. So the frosted border shows the blurred page, not the black helper rect. The glass fills
+  into the frame. So the frosted border shows the blurred page, not the photo's own shadow. The glass fills
   the whole frame clip (not only the ring); the image covers the inner area. `BorderLayout.backdropBlurMm`
   (`border-geometry.ts`) is the blur of the border type in use, or 0 when the blur does not apply.
 - **Text (`canvas/text-view.ts`):** the shape `glass` is the first child of the text group (before `text`
@@ -677,8 +679,9 @@ opaque (border/card colour, or text colour and outline colour all 100 %) or the 
 - **Limitations:**
   1. The glass fills the whole frame of a photo, not only the ring: a photo with transparent pixels (e.g.
      PNG with alpha) shows the blurred backdrop through them.
-  2. The frosted ring hides the photo's own drop shadow (the black helper rect is not in the backdrop).
-     With blur 0 the limitation of the colour transparency stays.
+  2. The frosted ring hides the photo's own drop shadow inside the frame (the shadow is not in the
+     backdrop); the part of the shadow outside the frame stays visible. With blur 0 the limitation of the
+     colour transparency stays.
   3. Editor only: beside the page the glass shows the repeated page edge pixels (opaque), not the
      workspace. A frame at the edge of the visible canvas repeats the canvas edge pixels for the part out
      of view, so the blur near the view edge can differ slightly while panning.
@@ -792,5 +795,7 @@ Unknown `/api/...` paths always return a JSON 404 (`notFound`), never the SPA. A
 - **User handle:** `WebAuthnID()` of the user, stored in the passkey: the user ID as 8-byte big-endian.
 - **Passkey-only:** `users.password_login_disabled = true`: the user can sign in only with a passkey.
 - **Layout:** collage settings + all photo props + all texts, saved together.
-- **Drop shadow (photo):** drawn by an unclipped rect under the clipped photo content
-  (`canvas/photo-view.ts`); offset is not rotated with the photo (same light direction for all).
+- **Drop shadow (photo):** drawn by `shadowCaster` under the clipped photo content (`canvas/photo-view.ts`).
+  It is a custom Konva `Shape` without size that draws the frame rect, enlarged by `spreadMm` on each side,
+  fully outside the canvas, so only its shadow is visible (never the rect itself). Offset is not rotated
+  with the photo (same light direction for all); the spread rotates with the photo.

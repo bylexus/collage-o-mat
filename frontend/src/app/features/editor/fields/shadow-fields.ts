@@ -18,6 +18,8 @@ import { NumberField } from './number-field';
 /** Limits of the numeric shadow fields (text shadow, collage default shadow, per-photo shadow). */
 export const SHADOW_LIMITS = {
   blurMm: { min: 0, max: 20, step: 0.5 },
+  /** Spread (photos only). */
+  spreadMm: { min: 0, max: 20, step: 0.1 },
   /** Offset X and Y. */
   offsetMm: { min: -20, max: 20, step: 0.5 },
   /** Opacity in percent (stored as 0..1). */
@@ -31,6 +33,8 @@ export interface ShadowFormValue {
   /** 0..100 (stored as 0..1). */
   opacityPercent: number;
   blurMm: number;
+  /** Photos only; texts keep 0. */
+  spreadMm: number;
   offsetXMm: number;
   offsetYMm: number;
 }
@@ -48,6 +52,7 @@ export function shadowFormGroup(fb: NonNullableFormBuilder, shadow: Shadow): Sha
     color: [value.color],
     opacityPercent: [value.opacityPercent, limitValidators(SHADOW_LIMITS.opacityPercent)],
     blurMm: [value.blurMm, limitValidators(SHADOW_LIMITS.blurMm)],
+    spreadMm: [value.spreadMm, limitValidators(SHADOW_LIMITS.spreadMm)],
     offsetXMm: [value.offsetXMm, limitValidators(SHADOW_LIMITS.offsetMm)],
     offsetYMm: [value.offsetYMm, limitValidators(SHADOW_LIMITS.offsetMm)],
   });
@@ -61,6 +66,7 @@ export function toShadowFormValue(shadow: Shadow): ShadowFormValue {
     // Rounded to 0.1 % against float noise (e.g. 0.07 × 100).
     opacityPercent: Math.round(shadow.opacity * 1000) / 10,
     blurMm: shadow.blurMm,
+    spreadMm: shadow.spreadMm ?? 0,
     offsetXMm: shadow.offsetXMm,
     offsetYMm: shadow.offsetYMm,
   };
@@ -72,6 +78,7 @@ export function shadowFromFormValue(value: ShadowFormValue): Shadow {
     enabled: value.enabled,
     color: value.color,
     blurMm: value.blurMm,
+    spreadMm: value.spreadMm,
     offsetXMm: value.offsetXMm,
     offsetYMm: value.offsetYMm,
     opacity: value.opacityPercent / 100,
@@ -79,10 +86,10 @@ export function shadowFromFormValue(value: ShadowFormValue): Shadow {
 }
 
 /**
- * "Shadow" checkbox and, only if it is checked, colour, opacity, blur and offset X/Y (blur and
- * offset in the display unit, the form in mm). The owner creates the form group (e.g. with
- * `shadowFormGroup`); `committed` is emitted when the checkbox changes or a field is committed,
- * `colorPreview` while the colour is changed in the picker.
+ * "Shadow" checkbox and, only if it is checked, colour, opacity, blur, spread (hidden with
+ * `hideSpread`) and offset X/Y (lengths in the display unit, the form in mm). The owner creates the
+ * form group (e.g. with `shadowFormGroup`); `committed` is emitted when the checkbox changes or a
+ * field is committed, `colorPreview` while the colour is changed in the picker.
  *
  * The fields follow the `valueChanges` of the `enabled` control. An owner that resets the group with
  * `emitEvent: false` must then emit them for that control (e.g.
@@ -118,14 +125,26 @@ export function shadowFromFormValue(value: ShadowFormValue): Shadow {
           (committed)="committed.emit()"
         />
       </div>
-      <app-length-field
-        [control]="shadow.blurMm"
-        [limits]="limits.blurMm"
-        [lengthUnit]="lengthUnit()"
-        i18n-label="@@editor.shadow.blur"
-        label="Blur"
-        (committed)="committed.emit()"
-      />
+      <div class="field-row">
+        <app-length-field
+          [control]="shadow.blurMm"
+          [limits]="limits.blurMm"
+          [lengthUnit]="lengthUnit()"
+          i18n-label="@@editor.shadow.blur"
+          label="Blur"
+          (committed)="committed.emit()"
+        />
+        @if (!hideSpread()) {
+          <app-length-field
+            [control]="shadow.spreadMm"
+            [limits]="limits.spreadMm"
+            [lengthUnit]="lengthUnit()"
+            i18n-label="@@editor.shadow.spread"
+            label="Spread"
+            (committed)="committed.emit()"
+          />
+        }
+      </div>
       <div class="field-row">
         <app-length-field
           [control]="shadow.offsetXMm"
@@ -171,8 +190,10 @@ export function shadowFromFormValue(value: ShadowFormValue): Shadow {
 })
 export class ShadowFields {
   readonly group = input.required<ShadowFormGroup>();
-  /** Display unit of the blur and offset fields with the collage DPI. */
+  /** Display unit of the blur, spread and offset fields with the collage DPI. */
   readonly lengthUnit = input.required<LengthUnit>();
+  /** Hides the spread field (texts have no spread); the blur field then has the full width. */
+  readonly hideSpread = input(false);
   readonly committed = output<void>();
   /** The colour while it is changed in the picker (not committed yet). */
   readonly colorPreview = output<string>();
