@@ -14,11 +14,13 @@ import { BorderLayout, borderLayout, CornersLayout, coverPart } from '../border-
 import { fullCrop } from '../geometry/crop';
 import { pageRect } from '../geometry/rect';
 import type { FrameBox } from '../geometry/transform';
+import { glassFade } from '../fill';
 import { effectiveBorder } from '../photo-border';
 import { effectiveShadow } from '../photo-shadow';
 import { adjustedImage, isNeutralAdjust } from './adjusted-image';
 import { BackdropBlur } from './backdrop-blur';
 import { DRAG_THRESHOLD_PX } from './canvas-theme';
+import { fillAttrs } from './fill-attrs';
 import { isLoaded } from './image-cache';
 import { drawRectShadow } from './rect-shadow';
 import type { Point } from './viewport';
@@ -86,8 +88,9 @@ export interface FrameTransform {
  * 1. a custom shape that draws only the drop shadow of the frame, enlarged by the spread (a clip
  *    would cut the shadow off; the rect that casts it is never visible, see `drawRectShadow`). It
  *    does not listen and has no size, so it is not in the hit graph and not in the bounds,
- * 2. an inner group clipped to the frame with the border (a rect of frame size filled with the
- *    border colour or the Polaroid card colour, hidden without a border) and, on top of it, a group
+ * 2. an inner group clipped to the frame with the border (a rect of frame size with the fill of
+ *    the colour border or the Polaroid card, a solid colour or a gradient across the frame; hidden
+ *    without a border) and, on top of it, a group
  *    clipped to the area inside the border with the image. The border layout comes from
  *    `borderLayout` (`border-geometry.ts`): without a border and with a colour border the image is
  *    the source crop at frame size (the border covers its edges); with a Polaroid border it is the
@@ -118,7 +121,8 @@ export interface FrameTransform {
  *   blurs what the layer holds below the frame. Read before the drop shadow is drawn, so the
  *   photo's own shadow is not in the glass.
  * - `backdropGlass`, the first child of the clipped group (below the border rect): draws the
- *   opaque blurred backdrop into the frame clip. The image covers the inner part, so it shows in
+ *   blurred backdrop into the frame clip (opaque; with a gradient of different opacities it fades
+ *   with the colour, see `glassFade`). The image covers the inner part, so it shows in
  *   the ring only, tinted by the transparent border fill on top. It covers the drop shadow in
  *   the ring (the photo's own shadow is then not seen through the ring).
  * Both run on every draw, so the glass follows anything that moves below; they are hidden (no
@@ -146,6 +150,13 @@ export class PhotoView {
   /** Draws the blurred backdrop into the frame clip (first in `content`); hidden without blur. */
   private readonly backdropGlass: Shape;
   private readonly backdrop = new BackdropBlur();
+  /**
+   * Mask of a glass that fades with a gradient (see `glassFade`): a rect of frame size. Not in the
+   * group: drawn only by `backdropGlass` into the mask canvas.
+   */
+  private readonly glassMask = new KonvaRect({ perfectDrawEnabled: false, listening: false });
+  /** True if the glass of the last `showProps` fades (drawn with `glassMask`). */
+  private glassFades = false;
   /** Page of the last `update` (the glass uses only pixels inside it); `null` before. */
   private page: PageSize | null = null;
   private source: HTMLImageElement | null = null;
@@ -204,7 +215,7 @@ export class PhotoView {
     this.backdropGlass = new Shape({
       listening: false,
       visible: false,
-      sceneFunc: (context) => this.backdrop.draw(context),
+      sceneFunc: (context) => this.drawGlass(context),
     });
     this.content = new Konva.Group();
     this.content.add(this.backdropGlass, this.border, this.picture);
@@ -350,12 +361,14 @@ export class PhotoView {
 
   destroy(): void {
     this.group.destroy();
+    this.glassMask.destroy();
   }
 
   /**
    * Border of the effective border (own or collage default) inside the frame: a filled rect of
-   * frame size; the image is placed at the layout's image rect and clipped to the area inside the
-   * border. The crop is applied later by `applySource` (it uses the stored layout).
+   * frame size with the solid or gradient fill of the layout; the image is placed at the layout's
+   * image rect and clipped to the area inside the border. The crop is applied later by
+   * `applySource` (it uses the stored layout).
    */
   private drawBorder(props: PhotoProps): void {
     const border = effectiveBorder(props, this.defaultBorder ?? FALLBACK_BORDER);
@@ -370,11 +383,19 @@ export class PhotoView {
       visible: fill !== null,
     });
     if (fill !== null) {
-      this.border.fill(fill);
+      const frame = { x: 0, y: 0, width: props.widthMm, height: props.heightMm };
+      this.border.setAttrs(fillAttrs(fill.settings, frame, fill.radialStartRadiusMm));
     }
     const frosted = layout.backdropBlurMm > 0;
     this.backdropCapture.visible(frosted);
     this.backdropGlass.visible(frosted);
+    const fade = frosted && fill !== null ? glassFade(fill.settings) : null;
+    this.glassFades = fade !== null;
+    if (fill !== null && fade !== null) {
+      const frame = { x: 0, y: 0, width: props.widthMm, height: props.heightMm };
+      this.glassMask.size({ width: props.widthMm, height: props.heightMm });
+      this.glassMask.setAttrs(fillAttrs(fade, frame, fill.radialStartRadiusMm));
+    }
     this.picture.clip(inner);
     // Konva ignores a clip of zero size and would draw the whole image: hide it instead.
     this.picture.visible(inner.width > 0 && inner.height > 0);
@@ -422,6 +443,15 @@ export class PhotoView {
     }
     const frame = { x: 0, y: 0, width: this.frameWidthMm, height: this.frameHeightMm };
     this.backdrop.capture(context, shape, frame, pageRect(page), blurMm);
+  }
+
+  /** Scene function of `backdropGlass`: the blurred backdrop, faded with a gradient (`glassMask`). */
+  private drawGlass(context: Context): void {
+    if (this.glassFades) {
+      this.backdrop.drawMasked(context, (mask) => this.glassMask.drawScene(mask));
+    } else {
+      this.backdrop.draw(context);
+    }
   }
 
   /** Drop shadow of the effective shadow (own or collage default); drawn by `castShadow`. */

@@ -528,7 +528,7 @@ Angular i18n (`i18n="@@<feature>.<key>"`, `$localize`). One bundle; the translat
 | `features/editor/toolbar/` | `SelectionToolbar`: floating toolbar below the selected photo or text (anchor from `CollageRenderer`, hidden during gestures and crop mode, only the Swap button in swap mode); actions and movable CDK overlay popovers |
 | `features/editor/photo-panel/`, `text-panel/` | Popover sections of the selection toolbar (photo: border, shadow, adjustments; text: edit, outline, shadow) |
 | `features/editor/settings-panel/` | Collage settings in the right panel (the only content of the right panel) |
-| `features/editor/fields/` | Shared form fields (colour, opacity, backdrop blur (`BackdropBlurField` + `BACKDROP_BLUR_LIMITS`), number, `BorderFields` + `borderFormGroup`, `ShadowFields` + `SHADOW_LIMITS`) |
+| `features/editor/fields/` | Shared form fields (colour, opacity, `FillSelect`, `GradientFields`, backdrop blur (`BackdropBlurField` + `BACKDROP_BLUR_LIMITS`), number, `BorderFields` + `borderFormGroup`, `ShadowFields` + `SHADOW_LIMITS`) |
 | `features/editor/geometry/` | Pure math: crop, units (mm/pt/px), gradients, snap grid |
 | `features/editor/import/`, `upload/` | Connector import dialogs, local file upload. The editor toolbar "Import" button opens a `mat-menu` that lists the user's connectors (name + type; loaded with `ConnectorApi.list()` each time the menu opens; "Add a connector" links to the connector settings if there is none). An entry opens the dialog of the connector's type with that connector (`ImportDialogData.connector`): Immich (`import-dialog.*`: albums) or Synology (`synology-import-dialog.*`: tabs "Albums" / "Folders" / "Shared with me" / "Shared Space"; "Shared Space" is shown only if `SynologyApi.sharedSpace` returns `available: true` (checked when the dialog opens; on an error the tab is shown); folder navigation with breadcrumb, one trail per space (Personal Space, Shared Space)) or Google Photos (`google-photos-import-dialog.*`:
 phases `start` ("Open Google Photos"), `waiting` (spinner, Cancel; popup opened synchronously on the
@@ -571,7 +571,7 @@ The exact JSON shapes are the TypeScript models in `frontend/src/app/core/models
 Photo look: the collage settings hold `defaultBorder` and `defaultShadow`; each photo's props can override
 them (`border` and `shadow`: missing or `null` = default, else a full own object). A border
 (`BorderSettings`) has a `type` (`none`, `color`, `polaroid`, `corners`) and the values of each type
-(`color`: `widthMm`, `color`; `polaroid`: `format` `p600`/`go`/`spectra`, card `color`; `corners`:
+(`color`: `widthMm`, fill; `polaroid`: `format` `p600`/`go`/`spectra`, card fill (fill: see Fills); `corners`:
 `color`, `sizeMode` `fixed`/`relative`, `sizeMm`, `sizePercent`), kept when the type changes. A collage `defaultBorder` without a valid `type` (old format
 `{ widthMm, color }`) is normalized to the defaults (type `none`); a photo `border` that is no valid
 `BorderSettings` counts as no own border (`features/editor/photo-border.ts`: `effectiveBorder`,
@@ -596,18 +596,41 @@ resize snapping and the toolbar anchor use the frame only, as for the other type
 the photo shadow by this length on each side. The spread rotates with the photo, the offset does not.
 Re-arrange sets new frames but keeps each photo's own border, shadow and adjustment.
 
-Colour transparency: four colours can be semi-transparent: the colour border colour, the Polaroid card
-colour, the text colour and the text outline colour. They are stored as one string: `#rrggbb` (opaque,
+Fills (solid colour or gradient): the colour border, the Polaroid card and the text letters have a
+`FillSettings` (`core/models/collage.ts`): `fillType` (`color`/`gradient`), `color` and `gradient`
+(`GradientSettings`: `kind` `linear`/`radial`, `from`, `to`, `angleDeg` as in CSS). The values that are not
+in use are kept. Missing values = solid colour and the default gradient (linear, white to black, 180°), set
+by `normalizeFill` (from `normalizeBorder`, `ownBorder` and `normalizeText`): no migration, no backend
+change. The page background has the same `gradient`, but its own `type` (`color`/`gradient`/`image`).
+
+- **Drawing:** `geometry/gradient.ts` gives the gradient line or circle of a rect, `canvas/fill-attrs.ts`
+  (`fillAttrs`) the Konva fill attributes; used by `PageBackgroundView`, `PhotoView` and `TextView`.
+  `fill.ts` has the comparisons and `isFillTransparent` (looks only at the colours in use).
+- **Border area:** the full frame. A radial gradient starts (From) at the inner border edge, at the point
+  nearest to the frame centre (`BorderFill.radialStartRadiusMm`), and ends (To) at the frame corners.
+  *Why:* the photo hides the centre, so From would not be visible.
+- **Text area:** the visible lines, not the text box (`visibleTextRect` in `canvas/text-view.ts`):
+  horizontally from the line widths of Konva, vertically from the highest to the lowest point of the drawn
+  glyphs (`inkExtent`, measured with the canvas), calculated again after a web font has loaded (`relayout`). *Why:* a short text in
+  a wide box would show only the middle of the gradient, and the line height has free space around the
+  letters.
+- **UI:** `FillSelect` (Colour / Linear gradient / Radial gradient, page background also Image) and
+  `GradientFields` (From, To, angle for linear, optional opacity sliders) in `fields/`. An invalid angle
+  blocks a border or text edit only while a linear gradient is in use.
+- **Not covered:** text outline and photo corners (solid colour only).
+
+Colour transparency: these colours can be semi-transparent: the solid and the gradient colours of the
+colour border, the Polaroid card and the text, and the text outline colour. They are stored as one string: `#rrggbb` (opaque,
 also all old values) or `#rrggbbaa` (CSS Color 4 hex, lower case) below 100 % opacity. No separate field,
 no migration, no backend change (the backend does not check colours); canvas and Konva accept
 `#rrggbbaa`, so `PhotoView`, `TextView` and the export draw it unchanged. All other colours (corners,
-page background, gradient, overlay, tint, shadow) stay `#rrggbb` (`parseHexColor` of the tint accepts
+page background incl. its gradient, overlay, tint, shadow) stay `#rrggbb` (`parseHexColor` of the tint accepts
 only that).
 
 - **UI:** `ColorField` (native `<input type="color">`) shows and edits only the RGB part and keeps the
   existing alpha part of the value. `OpacityField` (`fields/opacity-field.ts`, slider 0–100 %, step 1)
-  is bound to the same `FormControl<string>`, is placed below the colour row (`BorderFields` for colour
-  border and Polaroid card, `text-edit-section` for the text colour, `text-outline-section` for the
+  is bound to the same `FormControl<string>`, is placed below the colour field (`BorderFields` for colour
+  border and Polaroid card, `text-edit-section` for the text colour, `GradientFields` for From and To, `text-outline-section` for the
   outline colour, also in the toolbar popover) and writes RGB + new alpha. Both emit `previewed`
   (input) and `committed` (change). The native `alpha` attribute of the colour input is not used
   (Safari 18.4+ only, CSS `color()` output).
@@ -620,7 +643,7 @@ only that).
   every model-to-view update) and sets the signal, independent of change detection of the owner.
 - **Transparent text with an outline:** the single `Konva.Text` draws the outline with double width
   under the fill and the fill hides the inner half. With a transparent fill that half would show
-  through. So when the text colour is below 100 % and the outline is on, `TextView`
+  through. So when a colour of the text fill is below 100 % and the outline is on, `TextView`
   (`canvas/text-view.ts`) draws the outline in the `ring`, a `Konva.Group` with `isolated: true`:
   an outline text (stroke) and an eraser text (`destination-out`, same layout) in an own buffer;
   `text` draws only the fill on top. `isolated` redraws the buffer on every draw at the pixel ratio of
@@ -640,7 +663,7 @@ through it. Field `backdropBlurMm` (number, mm, world unit; 0 = off): `ColorBord
 letters and the outline). Missing = 0, so old data needs no migration and no backend change: collage
 settings are normalized (`normalizeBorder`), per-photo borders by `ownBorder` (`photo-border.ts`), texts by
 `normalizeText` (`text-props.ts`, called in `EditorStore.load`). The blur is not applied when the colour is
-opaque (border/card colour, or text colour and outline colour all 100 %) or the value is 0 (no cost then).
+opaque (all colours in use of the border/card fill, or of the text fill and the outline, 100 %) or the value is 0 (no cost then).
 
 - **Concept (`canvas/backdrop-blur.ts`):** the editor, the export and the thumbnail draw all photos and
   texts on **one** Konva layer in z-order, so the layer canvas already holds everything below a node when
@@ -672,8 +695,12 @@ opaque (border/card colour, or text colour and outline colour all 100 %) or the 
   `source-in`. So the glass has exactly the shape of the letters and the outline. The text shadow is drawn
   after the glass.
 - **UI:** `BackdropBlurField` (`fields/backdrop-blur-field.ts`, slider "Blur: N mm" in the display unit,
-  0–10 mm, step 0.5, `BACKDROP_BLUR_LIMITS`) below the opacity slider; visible only while the colour is not
-  opaque (text: text colour or an enabled outline colour). The stored value stays while hidden. Live
+  0–10 mm, step 0.5, `BACKDROP_BLUR_LIMITS`) below the opacity slider; visible only while a colour in use
+  is not opaque (text: text fill or an enabled outline colour). With a gradient of two different opacities the blur
+  fades with the colour (`glassFade` in `fill.ts`): full strength at the more opaque colour, at the other one
+  the ratio of both opacities, so 0 % is not visible. `PhotoView` and `TextView` draw it with a gradient mask
+  (`drawMasked`); below a text outline the blur keeps its full strength. Where the glass of a border fades,
+  the photo's own drop shadow shows through. The stored value stays while hidden. Live
   preview while sliding (`previewed`), commit on release (`committed`). Used by `BorderFields` and
   `text-edit-section`.
 - **Limitations:**

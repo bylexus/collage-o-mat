@@ -16,8 +16,9 @@ A Photo collage web app inspired by CollageIt! Pro, in Go / Angular.
 * Settings dialog per arrangement mode, quick re-roll with the same settings
 * Random photo order for grid and center mode
 * Swap two photos, set the centre photo
-* Background (color, gradient, image)
+* Background (color, linear or radial gradient, image)
 * **Photo borders** for all photos or per photo: colour border, Polaroid card (600 / i-Type, Go, Spectra formats, scaled to the frame), photo corners (album-style triangles)
+* **Gradient fills** (linear, radial) for colour borders, Polaroid cards and texts, with an opacity per colour
 * Border margins, paddings
 * Free placement and rotation
 * Crop photos inside their frame (pan, zoom)

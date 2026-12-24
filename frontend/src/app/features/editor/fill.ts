@@ -1,0 +1,47 @@
+// Comparisons and colours of a fill (solid colour or gradient). Pure functions: no Angular, no Konva.
+import type { FillSettings, GradientSettings } from '../../core/models/collage';
+import { colorOpacityPercent, joinColorAlpha } from './fields/color-alpha';
+
+/** The colours in use: the solid colour, or From and To of the gradient. */
+export function fillColors(fill: FillSettings): string[] {
+  return fill.fillType === 'gradient' ? [fill.gradient.from, fill.gradient.to] : [fill.color];
+}
+
+/** True if a colour in use is not opaque. */
+export function isFillTransparent(fill: FillSettings): boolean {
+  return fillColors(fill).some((color) => colorOpacityPercent(color) < 100);
+}
+
+/**
+ * Strength of the frosted glass behind `fill` as a black gradient (its alpha is the strength), or
+ * `null` if the glass has full strength everywhere: a solid colour, or From and To with the same
+ * opacity. The glass fades with the colour: full strength at the more opaque colour, and at the other
+ * one the ratio of both opacities, so it is not visible where the colour is fully transparent.
+ */
+export function glassFade(fill: FillSettings): FillSettings | null {
+  if (fill.fillType !== 'gradient') {
+    return null;
+  }
+  const from = colorOpacityPercent(fill.gradient.from);
+  const to = colorOpacityPercent(fill.gradient.to);
+  if (from === to) {
+    return null;
+  }
+  const max = Math.max(from, to);
+  const strength = (percent: number) => joinColorAlpha('#000000', (percent / max) * 100);
+  return {
+    fillType: 'gradient',
+    color: '#000000',
+    gradient: { ...fill.gradient, from: strength(from), to: strength(to) },
+  };
+}
+
+/** True if all values of the gradients are equal. */
+export function sameGradient(a: GradientSettings, b: GradientSettings): boolean {
+  return a.kind === b.kind && a.from === b.from && a.to === b.to && a.angleDeg === b.angleDeg;
+}
+
+/** True if type, colour and gradient are equal (also the values that are not in use). */
+export function sameFill(a: FillSettings, b: FillSettings): boolean {
+  return a.fillType === b.fillType && a.color === b.color && sameGradient(a.gradient, b.gradient);
+}

@@ -20,8 +20,6 @@ export const SETTINGS_LIMITS = {
   maxRotationDeg: { min: 0, max: 45, step: 1, integer: true },
   /** Cell size of the snap grid (toolbar popover). */
   snapGridSizeMm: { min: 1, max: 100, step: 0.5 },
-  /** Direction of a linear background gradient in degrees (CSS convention). */
-  gradientAngleDeg: { min: 0, max: 359, step: 1, integer: true },
   /** Opacity of the overlay colour over a background image (slider). */
   overlayOpacityPercent: { min: 0, max: 100, step: 1, integer: true },
   /** Blur radius of a background image in mm (slider). */

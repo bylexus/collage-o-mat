@@ -1,4 +1,4 @@
-import { Component, computed, input, output } from '@angular/core';
+import { Component, computed, input, output, Signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import {
   FormControl,
@@ -12,16 +12,21 @@ import { startWith, switchMap } from 'rxjs';
 import type {
   BorderSettings,
   BorderType,
+  ColorBorderSettings,
   CornerSizeMode,
   CornersBorderSettings,
+  FillType,
+  PolaroidBorderSettings,
   PolaroidFormat,
 } from '../../../core/models/collage';
 import { limitValidators, NumberLimits } from '../../../shared/number-limits';
+import { isFillTransparent } from '../fill';
 import { LengthUnit } from '../geometry/length-unit';
 import { BACKDROP_BLUR_LIMITS, BackdropBlurField } from './backdrop-blur-field';
-import { colorOpacityPercent } from './color-alpha';
 import { ColorField } from './color-field';
 import { controlValue } from './control-value';
+import { fillOption, FillOption, FillSelect } from './fill-select';
+import { GradientFields, GradientFormGroup, gradientFormGroup } from './gradient-fields';
 import { LengthField } from './length-field';
 import { NumberField } from './number-field';
 import { OpacityField } from './opacity-field';
@@ -59,19 +64,19 @@ const POLAROID_FORMAT_OPTIONS: readonly { value: PolaroidFormat; label: string }
 /** Values of the border form: the same shape as `BorderSettings`. */
 export type BorderFormValue = BorderSettings;
 
+/** Controls which the colour border and the Polaroid card have in common. */
+interface FillControls {
+  fillType: FormControl<FillType>;
+  color: FormControl<string>;
+  gradient: GradientFormGroup;
+  backdropBlurMm: FormControl<number>;
+}
+
 /** Form group of the border fields (see `borderFormGroup`): the type and one sub-group per type. */
 export type BorderFormGroup = FormGroup<{
   type: FormControl<BorderType>;
-  color: FormGroup<{
-    widthMm: FormControl<number>;
-    color: FormControl<string>;
-    backdropBlurMm: FormControl<number>;
-  }>;
-  polaroid: FormGroup<{
-    format: FormControl<PolaroidFormat>;
-    color: FormControl<string>;
-    backdropBlurMm: FormControl<number>;
-  }>;
+  color: FormGroup<{ widthMm: FormControl<number> } & FillControls>;
+  polaroid: FormGroup<{ format: FormControl<PolaroidFormat> } & FillControls>;
   corners: FormGroup<{
     color: FormControl<string>;
     sizeMode: FormControl<CornerSizeMode>;
@@ -90,12 +95,16 @@ export function borderFormGroup(
     type: [value.type],
     color: fb.group({
       widthMm: [value.color.widthMm, limitValidators(BORDER_WIDTH_LIMITS)],
+      fillType: [value.color.fillType],
       color: [value.color.color],
+      gradient: gradientFormGroup(fb, value.color.gradient),
       backdropBlurMm: [value.color.backdropBlurMm, limitValidators(BACKDROP_BLUR_LIMITS)],
     }),
     polaroid: fb.group({
       format: [value.polaroid.format],
+      fillType: [value.polaroid.fillType],
       color: [value.polaroid.color],
+      gradient: gradientFormGroup(fb, value.polaroid.gradient),
       backdropBlurMm: [value.polaroid.backdropBlurMm, limitValidators(BACKDROP_BLUR_LIMITS)],
     }),
     corners: fb.group({
@@ -118,8 +127,11 @@ export function toBorderFormValue(border: BorderSettings): BorderFormValue {
 }
 
 /**
- * The border of the form, or `null` if the fields of the selected type are invalid. The values of
- * an other type that are invalid (e.g. edited and then the type changed) are taken from `fallback`.
+ * The border of the form, or `null` if the fields in use of the selected type are invalid. The
+ * invalid values of an other type (e.g. edited and then the type changed) are taken from `fallback`,
+ * value by value.
+ * Colour border and Polaroid card: the gradient angle counts only with a linear gradient fill; else
+ * an invalid angle is hidden and is taken from `fallback`.
  * Photo corners: only the size field of the selected size mode counts; an invalid hidden size field
  * is taken from `fallback` (value by value).
  */
@@ -133,15 +145,75 @@ export function borderFromForm(
     if (corners.controls.color.invalid || corners.controls[size].invalid) {
       return null;
     }
-  } else if (type.value !== 'none' && group.controls[type.value].invalid) {
-    return null;
+  } else if (type.value === 'color') {
+    if (color.controls.widthMm.invalid || isFillInvalid(color.controls)) {
+      return null;
+    }
+  } else if (type.value === 'polaroid') {
+    if (polaroid.controls.format.invalid || isFillInvalid(polaroid.controls)) {
+      return null;
+    }
   }
-  const value = group.getRawValue();
   return {
-    type: value.type,
-    color: color.valid ? value.color : { ...fallback.color },
-    polaroid: polaroid.valid ? value.polaroid : { ...fallback.polaroid },
+    type: type.value,
+    color: colorFromForm(group, fallback.color),
+    polaroid: polaroidFromForm(group, fallback.polaroid),
     corners: cornersFromForm(group, fallback.corners),
+  };
+}
+
+/** True if a fill or blur field in use is invalid (see `borderFromForm`). */
+function isFillInvalid({ fillType, color, gradient, backdropBlurMm }: FillControls): boolean {
+  const { kind, from, to, angleDeg } = gradient.controls;
+  const linear = fillType.value === 'gradient' && kind.value === 'linear';
+  return (
+    fillType.invalid ||
+    color.invalid ||
+    backdropBlurMm.invalid ||
+    kind.invalid ||
+    from.invalid ||
+    to.invalid ||
+    (linear && angleDeg.invalid)
+  );
+}
+
+/** The colour border values of the form; each invalid value is taken from `fallback`. */
+function colorFromForm(group: BorderFormGroup, fallback: ColorBorderSettings): ColorBorderSettings {
+  const { widthMm, ...fill } = group.controls.color.controls;
+  return {
+    widthMm: widthMm.valid ? widthMm.value : fallback.widthMm,
+    ...fillFromForm(fill, fallback),
+  };
+}
+
+/** The Polaroid values of the form; each invalid value is taken from `fallback`. */
+function polaroidFromForm(
+  group: BorderFormGroup,
+  fallback: PolaroidBorderSettings,
+): PolaroidBorderSettings {
+  const { format, ...fill } = group.controls.polaroid.controls;
+  return {
+    format: format.valid ? format.value : fallback.format,
+    ...fillFromForm(fill, fallback),
+  };
+}
+
+/** The fill and blur values of the form; each invalid value is taken from `fallback`. */
+function fillFromForm(
+  { fillType, color, gradient, backdropBlurMm }: FillControls,
+  fallback: ColorBorderSettings | PolaroidBorderSettings,
+): Pick<ColorBorderSettings, keyof FillControls> {
+  const { kind, from, to, angleDeg } = gradient.controls;
+  return {
+    fillType: fillType.valid ? fillType.value : fallback.fillType,
+    color: color.valid ? color.value : fallback.color,
+    gradient: {
+      kind: kind.valid ? kind.value : fallback.gradient.kind,
+      from: from.valid ? from.value : fallback.gradient.from,
+      to: to.valid ? to.value : fallback.gradient.to,
+      angleDeg: angleDeg.valid ? angleDeg.value : fallback.gradient.angleDeg,
+    },
+    backdropBlurMm: backdropBlurMm.valid ? backdropBlurMm.value : fallback.backdropBlurMm,
   };
 }
 
@@ -160,8 +232,8 @@ function cornersFromForm(
 }
 
 /**
- * The border of the form with `color` as the colour of the selected type (a colour preview), or
- * `null` if the fields of the selected type are invalid.
+ * The border of the form with `color` as the solid colour of the selected type (a colour preview),
+ * or `null` if the fields in use of the selected type are invalid.
  */
 export function borderWithPreviewColor(
   group: BorderFormGroup,
@@ -186,13 +258,14 @@ export function borderWithPreviewColor(
 
 /**
  * "Border type" select (None / Colour / Polaroid / Photo corners) and, below it, only the fields of
- * the selected type: Colour = width (in the display unit, the form in mm) and colour; Polaroid =
- * format and card colour; Photo corners = colour, size mode and the size of that mode (length in
- * the display unit, or % of the shorter frame side). Colour border and Polaroid card also have an
- * opacity slider and, while their colour is not opaque, a backdrop blur slider. The owner creates
- * the form group (e.g. with `borderFormGroup`); `committed` is emitted when the type changes or a
- * field is committed, `colorPreview` while a colour is changed in the picker or the opacity slider,
- * `previewed` while the blur slider moves.
+ * the selected type: Colour = width (in the display unit, the form in mm); Polaroid = format;
+ * both then the fill select (Colour / Linear gradient / Radial gradient) with the colour and its
+ * opacity slider, or the gradient fields, and, while the fill in use is transparent, a backdrop
+ * blur slider. Photo corners = colour, size mode and the size of that mode (length in the display
+ * unit, or % of the shorter frame side). The owner creates the form group (e.g. with
+ * `borderFormGroup`); `committed` is emitted when the type or the fill changes or a field is
+ * committed, `colorPreview` while a solid colour is changed in the picker or the opacity slider,
+ * `previewed` while a gradient colour, its opacity or the blur slider changes.
  *
  * The fields follow the `valueChanges` of the `type` and the corners `sizeMode` control. An owner
  * that resets the group with `emitEvent: false` must then emit them for these controls.
@@ -205,6 +278,8 @@ export function borderWithPreviewColor(
     MatSelectModule,
     BackdropBlurField,
     ColorField,
+    FillSelect,
+    GradientFields,
     LengthField,
     NumberField,
     OpacityField,
@@ -221,72 +296,27 @@ export function borderWithPreviewColor(
     </mat-form-field>
     @switch (type()) {
       @case ('color') {
-        @let color = border.color.controls;
-        <div class="field-row">
-          <app-length-field
-            [control]="color.widthMm"
-            [limits]="limits"
-            [lengthUnit]="lengthUnit()"
-            i18n-label="@@editor.border.width"
-            label="Width"
-            (committed)="committed.emit()"
-          />
-          <app-color-field
-            class="color-cell"
-            [control]="color.color"
-            i18n-label="@@editor.border.color"
-            label="Colour"
-            (previewed)="colorPreview.emit($event)"
-            (committed)="committed.emit()"
-          />
-        </div>
-        <app-opacity-field
-          [control]="color.color"
-          (previewed)="colorPreview.emit($event)"
+        <app-length-field
+          [control]="border.color.controls.widthMm"
+          [limits]="limits"
+          [lengthUnit]="lengthUnit()"
+          i18n-label="@@editor.border.width"
+          label="Width"
           (committed)="committed.emit()"
         />
-        @if (isTransparent(colorBorderColor())) {
-          <app-backdrop-blur-field
-            [control]="color.backdropBlurMm"
-            [lengthUnit]="lengthUnit()"
-            (previewed)="previewed.emit()"
-            (committed)="committed.emit()"
-          />
-        }
       }
       @case ('polaroid') {
-        @let polaroid = border.polaroid.controls;
-        <div class="field-row">
-          <mat-form-field subscriptSizing="dynamic">
-            <mat-label i18n="@@editor.border.polaroidFormat">Format</mat-label>
-            <mat-select [formControl]="polaroid.format" (selectionChange)="committed.emit()">
-              @for (option of formatOptions; track option.value) {
-                <mat-option [value]="option.value">{{ option.label }}</mat-option>
-              }
-            </mat-select>
-          </mat-form-field>
-          <app-color-field
-            class="color-cell"
-            [control]="polaroid.color"
-            i18n-label="@@editor.border.polaroidColor"
-            label="Card colour"
-            (previewed)="colorPreview.emit($event)"
-            (committed)="committed.emit()"
-          />
-        </div>
-        <app-opacity-field
-          [control]="polaroid.color"
-          (previewed)="colorPreview.emit($event)"
-          (committed)="committed.emit()"
-        />
-        @if (isTransparent(polaroidColor())) {
-          <app-backdrop-blur-field
-            [control]="polaroid.backdropBlurMm"
-            [lengthUnit]="lengthUnit()"
-            (previewed)="previewed.emit()"
-            (committed)="committed.emit()"
-          />
-        }
+        <mat-form-field subscriptSizing="dynamic">
+          <mat-label i18n="@@editor.border.polaroidFormat">Format</mat-label>
+          <mat-select
+            [formControl]="border.polaroid.controls.format"
+            (selectionChange)="committed.emit()"
+          >
+            @for (option of formatOptions; track option.value) {
+              <mat-option [value]="option.value">{{ option.label }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
       }
       @case ('corners') {
         @let corners = border.corners.controls;
@@ -328,6 +358,55 @@ export function borderWithPreviewColor(
         }
       }
     }
+    @if (type() === 'color' || type() === 'polaroid') {
+      @let values = type() === 'color' ? border.color.controls : border.polaroid.controls;
+      @let state = type() === 'color' ? colorFill() : polaroidFill();
+      <app-fill-select
+        [value]="state.option"
+        i18n-label="@@editor.fill.label"
+        label="Fill"
+        (selected)="selectFill(values, $event)"
+      />
+      @if (state.option === 'color') {
+        @if (type() === 'color') {
+          <app-color-field
+            [control]="values.color"
+            i18n-label="@@editor.border.color"
+            label="Colour"
+            (previewed)="colorPreview.emit($event)"
+            (committed)="committed.emit()"
+          />
+        } @else {
+          <app-color-field
+            [control]="values.color"
+            i18n-label="@@editor.border.polaroidColor"
+            label="Card colour"
+            (previewed)="colorPreview.emit($event)"
+            (committed)="committed.emit()"
+          />
+        }
+        <app-opacity-field
+          [control]="values.color"
+          (previewed)="colorPreview.emit($event)"
+          (committed)="committed.emit()"
+        />
+      } @else {
+        <app-gradient-fields
+          [group]="values.gradient"
+          [withOpacity]="true"
+          (previewed)="previewed.emit()"
+          (committed)="committed.emit()"
+        />
+      }
+      @if (state.transparent) {
+        <app-backdrop-blur-field
+          [control]="values.backdropBlurMm"
+          [lengthUnit]="lengthUnit()"
+          (previewed)="previewed.emit()"
+          (committed)="committed.emit()"
+        />
+      }
+    }
   `,
   styles: `
     :host {
@@ -361,11 +440,11 @@ export class BorderFields {
   /** Display unit of the length fields with the collage DPI. */
   readonly lengthUnit = input.required<LengthUnit>();
   readonly committed = output<void>();
-  /** A colour of the selected type while it is changed in the picker (not committed yet). */
+  /** The solid colour of the selected type while it is changed (not committed yet). */
   readonly colorPreview = output<string>();
   /**
-   * A value of the selected type changed live in the form (the blur slider moves; not committed
-   * yet). The owner previews the border of the form.
+   * A value of the selected type changed live in the form (a gradient colour, its opacity or the
+   * blur slider; not committed yet). The owner previews the border of the form.
    */
   readonly previewed = output<void>();
 
@@ -383,22 +462,11 @@ export class BorderFields {
     { initialValue: 'none' as BorderType },
   );
 
-  /**
-   * Colour values of the colour border and the Polaroid card: the blur slider of a type is shown
-   * only while its colour is not opaque (the stored blur is kept while hidden). `controlValue`
-   * follows every model change (picker, opacity slider, reset), also without events.
-   */
-  protected readonly colorBorderColor = controlValue(
-    computed(() => this.group().controls.color.controls.color),
+  /** Fill option and transparency of the colour border and the Polaroid card (see `fillState`). */
+  protected readonly colorFill = fillState(computed(() => this.group().controls.color.controls));
+  protected readonly polaroidFill = fillState(
+    computed(() => this.group().controls.polaroid.controls),
   );
-  protected readonly polaroidColor = controlValue(
-    computed(() => this.group().controls.polaroid.controls.color),
-  );
-
-  /** True if the colour is not opaque (same test as the opacity slider). */
-  protected isTransparent(color: string): boolean {
-    return colorOpacityPercent(color) < 100;
-  }
 
   /** Value of the corners `sizeMode` control; follows a new group instance. */
   protected readonly sizeMode = toSignal(
@@ -410,4 +478,40 @@ export class BorderFields {
     ),
     { initialValue: 'relative' as CornerSizeMode },
   );
+
+  /** Writes the selected option to the fill type (and gradient kind) controls and commits. */
+  protected selectFill({ fillType, gradient }: FillControls, option: FillOption): void {
+    if (option === 'linear' || option === 'radial') {
+      gradient.controls.kind.setValue(option);
+      fillType.setValue('gradient');
+    } else {
+      fillType.setValue('color');
+    }
+    this.committed.emit();
+  }
+}
+
+/**
+ * The option of the fill select and whether the fill in use is transparent (the blur slider is shown
+ * only then; the stored blur is kept while hidden). `controlValue` follows every model change
+ * (picker, opacity slider, select, reset), also without events. Must be called in an injection
+ * context.
+ */
+function fillState(
+  controls: Signal<FillControls>,
+): Signal<{ option: FillOption; transparent: boolean }> {
+  const fillType = controlValue(computed(() => controls().fillType));
+  const color = controlValue(computed(() => controls().color));
+  const kind = controlValue(computed(() => controls().gradient.controls.kind));
+  const from = controlValue(computed(() => controls().gradient.controls.from));
+  const to = controlValue(computed(() => controls().gradient.controls.to));
+  return computed(() => ({
+    option: fillOption(fillType(), kind()),
+    transparent: isFillTransparent({
+      fillType: fillType(),
+      color: color(),
+      // The angle does not change the transparency.
+      gradient: { kind: kind(), from: from(), to: to(), angleDeg: 0 },
+    }),
+  }));
 }

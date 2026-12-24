@@ -23,23 +23,35 @@
   </mat-select>
 </mat-form-field>
 
-<div class="field-row">
-  <app-number-field
-    [control]="form.controls.fontSizePt"
-    [limits]="limits.fontSizePt"
-    i18n-label="@@editor.text.fontSizePt"
-    label="Size (pt)"
-    (committed)="commit()"
-  />
+<app-number-field
+  [control]="form.controls.fontSizePt"
+  [limits]="limits.fontSizePt"
+  i18n-label="@@editor.text.fontSizePt"
+  label="Size (pt)"
+  (committed)="commit()"
+/>
+
+<app-fill-select
+  [value]="selectedFill()"
+  i18n-label="@@editor.fill.label"
+  label="Fill"
+  (selected)="selectFill($event)"
+/>
+@if (selectedFill() === 'color') {
   <app-color-field
-    class="color-cell"
     [control]="form.controls.color"
     i18n-label="@@editor.text.color"
     label="Colour"
     (committed)="commit()"
   />
-</div>
-<app-opacity-field [control]="form.controls.color" (committed)="commit()" />
+  <app-opacity-field [control]="form.controls.color" (committed)="commit()" />
+} @else {
+  <app-gradient-fields
+    [group]="form.controls.gradient"
+    [withOpacity]="true"
+    (committed)="commit()"
+  />
+}
 @if (seeThrough()) {
   <app-backdrop-blur-field
     [control]="form.controls.backdropBlurMm"

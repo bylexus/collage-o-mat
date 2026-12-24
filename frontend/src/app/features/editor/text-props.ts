@@ -1,6 +1,7 @@
 // Overlay text props: defaults of a new text and comparisons. Pure functions: no Angular, no DOM.
-import type { PageSize } from '../../core/models/collage';
+import { defaultGradient, normalizeFill, PageSize } from '../../core/models/collage';
 import type { CollageText, TextOutline, TextProps } from '../../core/models/text';
+import { sameFill } from './fill';
 import { sameShadow } from './shadow';
 
 /** Width of the text box of a new text as part of the page width. */
@@ -16,7 +17,9 @@ export function newTextProps(text: string, page: PageSize, z: number): TextProps
     text,
     fontFamily: 'Inter',
     fontSizePt: 24,
+    fillType: 'color',
     color: '#000000',
+    gradient: defaultGradient(),
     bold: false,
     italic: false,
     align: 'center',
@@ -40,14 +43,22 @@ export function newTextProps(text: string, page: PageSize, z: number): TextProps
 
 /**
  * The text as loaded, with the values that older saved texts do not have: a missing or invalid
- * `backdropBlurMm` is 0 (no blur). Returns the same object if nothing is missing.
+ * `backdropBlurMm` is 0 (no blur), a missing or invalid fill value gives a solid black fill or the
+ * default gradient value. Returns the same object if nothing is missing.
  */
 export function normalizeText(text: CollageText): CollageText {
-  const blurMm: unknown = text.props.backdropBlurMm;
-  if (typeof blurMm === 'number' && Number.isFinite(blurMm)) {
+  const { props } = text;
+  const blurMm: unknown = props.backdropBlurMm;
+  const hasBlur = typeof blurMm === 'number' && Number.isFinite(blurMm);
+  const fill = normalizeFill(props, {
+    fillType: 'color',
+    color: '#000000',
+    gradient: defaultGradient(),
+  });
+  if (hasBlur && props.gradient && sameFill(fill, props)) {
     return text;
   }
-  return { ...text, props: { ...text.props, backdropBlurMm: 0 } };
+  return { ...text, props: { ...props, ...fill, backdropBlurMm: hasBlur ? blurMm : 0 } };
 }
 
 /** True if the text has no visible characters (such a text is deleted on commit). */
@@ -62,7 +73,7 @@ export function sameTextProps(a: TextProps, b: TextProps): boolean {
     (a.text === b.text &&
       a.fontFamily === b.fontFamily &&
       a.fontSizePt === b.fontSizePt &&
-      a.color === b.color &&
+      sameFill(a, b) &&
       a.bold === b.bold &&
       a.italic === b.italic &&
       a.align === b.align &&

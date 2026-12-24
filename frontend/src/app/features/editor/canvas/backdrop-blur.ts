@@ -182,8 +182,8 @@ export class BackdropBlur {
   }
 
   /**
-   * Like `draw`, but only where `drawMask` paints: `drawMask` draws the mask shape (any opaque
-   * colour) into a canvas of the capture area that has the current transform of `context` (so the
+   * Like `draw`, but only where `drawMask` paints: `drawMask` draws the mask shape (any
+   * colour; its alpha is the strength of the glass) into a canvas of the capture area that has the current transform of `context` (so the
    * shape lines up exactly with what the node draws next, e.g. the same text). The blurred backdrop
    * is kept only inside the shape (`source-in`, anti-aliased edges included) and drawn at its
    * device area. Forgets the capture, like `draw`.

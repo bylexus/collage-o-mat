@@ -3,20 +3,24 @@ import type { Context } from 'konva/lib/Context';
 import Konva from 'konva/lib/Core';
 import { Shape } from 'konva/lib/Shape';
 import { Text as KonvaText } from 'konva/lib/shapes/Text';
-import type { PageSize } from '../../../core/models/collage';
+import type { FillSettings, PageSize } from '../../../core/models/collage';
 import { TextProps } from '../../../core/models/text';
 import { ptToMm } from '../../../core/models/units';
 import { colorOpacityPercent } from '../fields/color-alpha';
-import { pageRect } from '../geometry/rect';
+import { glassFade, isFillTransparent } from '../fill';
+import { pageRect, Rect } from '../geometry/rect';
 import type { FrameBox } from '../geometry/transform';
 import { BackdropBlur } from './backdrop-blur';
 import { DRAG_THRESHOLD_PX } from './canvas-theme';
+import { fillAttrs } from './fill-attrs';
 import type { TextBox } from './scene';
 
 /** Konva name of the text groups. */
 const TEXT_NAME = 'text';
 /** CSS font size of the font face strings (`textFontFace`); any size loads the same face. */
 const FONT_FACE_SIZE_PX = 16;
+/** Font size of the glyph measurement (`inkExtent`): large, so rounding to whole px has no effect. */
+const INK_MEASURE_SIZE_PX = 200;
 /**
  * Margin (in font sizes) around the text box that the frosted glass reads: glyphs may reach out
  * of the Konva box (line height 1, italic and script fonts). Glyph parts outside get no glass.
@@ -70,9 +74,11 @@ export interface TextViewEvents {
  * Normally one `Konva.Text` draws outline and fill (see `showProps`). A semi-transparent text with
  * an outline uses the outline ring instead (see `ring`).
  *
- * Frosted text (`backdropBlurMm` > 0 and the text colour or the drawn outline colour not opaque):
- * the custom shape `glass`, first in the group, reads and blurs what the layer holds below the
- * text (`BackdropBlur`) and draws it masked to the letters and the full outline stroke (`maskText`,
+ * A gradient fill spans the visible text, not the box (see `visibleTextRect`).
+ *
+ * Frosted text (`backdropBlurMm` > 0 and a colour of the fill or the drawn outline colour not
+ * opaque): the custom shape `glass`, first in the group, reads and blurs what the layer holds below
+ * the text (`BackdropBlur`) and draws it masked to the letters and the full outline stroke (`maskText`,
  * the same layout drawn opaque). `text` and `ring` then draw on top as without blur.
  */
 export class TextView {
@@ -103,10 +109,21 @@ export class TextView {
    * drawn only by `glass` into the mask canvas, with the same layout attributes as `text`.
    */
   private readonly maskText: KonvaText;
+  /**
+   * Mask of a glass that fades with a gradient (see `glassFade`), drawn like `maskText`: the
+   * letters filled with the strength of the glass. With an outline, `fadeEraser` first removes the
+   * letters from the opaque `maskText`, so the glass keeps its full strength below the outline only.
+   */
+  private readonly fadeText: KonvaText;
+  private readonly fadeEraser: KonvaText;
+  /** Strength of a fading glass; `null` = full strength everywhere (or no glass). */
+  private fade: FillSettings | null = null;
   private readonly backdrop = new BackdropBlur();
   /** Blur of the glass in mm (0 = no glass) and the page of the last `update`. */
   private glassBlurMm = 0;
   private page: PageSize | null = null;
+  /** Fill of the last `showProps` (`relayout` applies it again). */
+  private fill: FillSettings | null = null;
   private face = '';
   /** True while a drag or transform changes the group; `update` then keeps the gesture's geometry. */
   private inGesture = false;
@@ -139,6 +156,14 @@ export class TextView {
       fill: 'black',
       stroke: 'black',
       lineJoin: 'round',
+      perfectDrawEnabled: false,
+      listening: false,
+    });
+    this.fadeText = new KonvaText({ wrap: 'word', perfectDrawEnabled: false, listening: false });
+    this.fadeEraser = new KonvaText({
+      wrap: 'word',
+      fill: 'black',
+      globalCompositeOperation: 'destination-out',
       perfectDrawEnabled: false,
       listening: false,
     });
@@ -179,13 +204,12 @@ export class TextView {
     const { shadow, outline } = props;
     const layout = textLayoutAttrs(props);
     const outlined = outline.enabled && outline.widthMm > 0;
-    const ringed = outlined && colorOpacityPercent(props.color) < 100;
+    const ringed = outlined && isFillTransparent(props);
     // The fill covers the inner half of the stroke: twice the width gives a visible outline of
     // `widthMm` outside the letters.
     const strokeWidth = outline.widthMm * 2;
     this.text.setAttrs({
       ...layout,
-      fill: props.color,
       stroke: outline.color,
       strokeWidth,
       // With the ring, the outline is drawn by the ring and `text` draws only the fill.
@@ -205,16 +229,22 @@ export class TextView {
       this.outlineText.setAttrs({ ...layout, stroke: outline.color, strokeWidth });
       this.eraserText.setAttrs(layout);
     }
-    // Glass only if something shows through: the text colour or the drawn outline colour is not
-    // opaque (the same test as the blur slider).
+    // Glass only if something shows through: a colour of the fill or the drawn outline colour is
+    // not opaque (the same test as the blur slider).
     const seeThrough =
-      colorOpacityPercent(props.color) < 100 ||
-      (outlined && colorOpacityPercent(outline.color) < 100);
+      isFillTransparent(props) || (outlined && colorOpacityPercent(outline.color) < 100);
     this.glassBlurMm = seeThrough && props.backdropBlurMm > 0 ? props.backdropBlurMm : 0;
     this.glass.visible(this.glassBlurMm > 0);
     if (this.glassBlurMm > 0) {
       this.maskText.setAttrs({ ...layout, strokeWidth, strokeEnabled: outlined });
     }
+    this.fade = this.glassBlurMm > 0 ? glassFade(props) : null;
+    if (this.fade) {
+      this.fadeText.setAttrs(layout);
+      this.fadeEraser.setAttrs(layout);
+    }
+    this.fill = props;
+    this.applyFill();
     this.group.setAttrs({
       x: props.cxMm,
       y: props.cyMm,
@@ -233,9 +263,12 @@ export class TextView {
   relayout(): void {
     // Also the hidden ring and mask texts: they keep their attributes while hidden, and a later
     // `showProps` with the same attributes would not measure them again.
-    for (const text of [this.text, this.outlineText, this.eraserText, this.maskText]) {
-      text._setTextData();
+    const { text, outlineText, eraserText, maskText, fadeText, fadeEraser } = this;
+    for (const node of [text, outlineText, eraserText, maskText, fadeText, fadeEraser]) {
+      node._setTextData();
     }
+    // The new glyphs and line widths change the area of a gradient.
+    this.applyFill();
     this.centreOrigin();
   }
 
@@ -280,6 +313,8 @@ export class TextView {
   destroy(): void {
     this.group.destroy();
     this.maskText.destroy();
+    this.fadeText.destroy();
+    this.fadeEraser.destroy();
   }
 
   /**
@@ -302,13 +337,94 @@ export class TextView {
       height: this.text.height() + 2 * margin,
     };
     this.backdrop.capture(context, shape, box, pageRect(page), this.glassBlurMm);
-    this.backdrop.drawMasked(context, (mask) => this.maskText.drawScene(mask));
+    this.backdrop.drawMasked(context, (mask) => {
+      if (!this.fade || stroke > 0) {
+        this.maskText.drawScene(mask);
+      }
+      if (this.fade) {
+        if (stroke > 0) {
+          this.fadeEraser.drawScene(mask);
+        }
+        this.fadeText.drawScene(mask);
+      }
+    });
+  }
+
+  /**
+   * Sets the fill of `text` and the strength of a fading glass; call after the layout attributes (a
+   * gradient depends on the wrap).
+   */
+  private applyFill(): void {
+    if (!this.fill) {
+      return;
+    }
+    // The measured area is needed for a gradient only.
+    const area =
+      this.fill.fillType === 'gradient' ? visibleTextRect(this.text) : this.text.getSelfRect();
+    this.text.setAttrs(fillAttrs(this.fill, area));
+    if (this.fade) {
+      this.fadeText.setAttrs(fillAttrs(this.fade, area));
+    }
   }
 
   /** Puts the group origin at the box centre (rotation around the centre). */
   private centreOrigin(): void {
     this.group.offset({ x: this.text.width() / 2, y: this.text.height() / 2 });
   }
+}
+
+/**
+ * The area of the drawn lines in the coordinates of `text` (origin = top-left of the box, no
+ * padding): from the leftmost line start to the rightmost line end, and from the highest to the
+ * lowest point of the drawn glyphs (`inkExtent`). A line wider than the box starts at a negative x
+ * (align center or right). Empty without lines.
+ */
+function visibleTextRect(text: KonvaText): Rect {
+  const lines = text.textArr;
+  if (lines.length === 0) {
+    return { x: 0, y: 0, width: 0, height: 0 };
+  }
+  const boxWidth = text.width();
+  const align = text.align();
+  // Part of the free width left of a line, as `Konva.Text` places it.
+  const shift = align === 'right' ? 1 : align === 'center' ? 0.5 : 0;
+  const starts = lines.map((line) => (boxWidth - line.width) * shift);
+  const left = Math.min(...starts);
+  const right = Math.max(...lines.map((line, index) => starts[index] + line.width));
+  const { top, bottom } = inkExtent(text);
+  return { x: left, y: top, width: right - left, height: bottom - top };
+}
+
+/**
+ * Highest and lowest point of the drawn glyphs of all lines in the coordinates of `text`; the full
+ * text height without visible glyphs. The line height has free space above and below most letters
+ * (e.g. below capitals), so a gradient across it would not reach its end colours on the letters.
+ */
+function inkExtent(text: KonvaText): { top: number; bottom: number } {
+  const fontSize = text.fontSize();
+  const lineHeight = text.lineHeight() * fontSize;
+  // Baseline of the first line, as `Konva.Text` places it (`_sceneFunc`).
+  const font = text.measureSize('M');
+  const baseline = (font.fontBoundingBoxAscent - font.fontBoundingBoxDescent + lineHeight) / 2;
+  const scale = fontSize / INK_MEASURE_SIZE_PX;
+  const probe = new KonvaText({
+    fontFamily: text.fontFamily(),
+    fontStyle: text.fontStyle(),
+    fontSize: INK_MEASURE_SIZE_PX,
+  });
+  let top = Infinity;
+  let bottom = -Infinity;
+  text.textArr.forEach((line, index) => {
+    if (line.text.trim() === '') {
+      return;
+    }
+    const ink = probe.measureSize(line.text);
+    const y = baseline + index * lineHeight;
+    top = Math.min(top, y - ink.actualBoundingBoxAscent * scale);
+    bottom = Math.max(bottom, y + ink.actualBoundingBoxDescent * scale);
+  });
+  probe.destroy();
+  return bottom > top ? { top, bottom } : { top: 0, bottom: text.height() };
 }
 
 /** The Konva attributes that set where the glyphs are (same for the text and its ring texts). */

@@ -2,12 +2,13 @@
 import Konva from 'konva/lib/Core';
 import { Image as KonvaImage } from 'konva/lib/shapes/Image';
 import { Rect as KonvaRect } from 'konva/lib/shapes/Rect';
-import type { GradientSettings, PageSize } from '../../../core/models/collage';
+import type { PageSize } from '../../../core/models/collage';
 import type { NormalizedRect } from '../../../core/models/photo';
 import { coverCrop, imageAspect } from '../geometry/crop';
-import { linearGradientLine, radialGradientCircle } from '../geometry/gradient';
+import { pageRect } from '../geometry/rect';
 import type { ImageSize } from '../geometry/transform';
 import { blurredImage } from './blurred-image';
+import { fillAttrs } from './fill-attrs';
 import { isLoaded } from './image-cache';
 import type { SceneBackground } from './scene';
 
@@ -58,7 +59,13 @@ export class PageBackgroundView {
     const showGradient = background.type === 'gradient';
     this.gradientRect.visible(showGradient);
     if (showGradient) {
-      this.updateGradient(page, background.gradient);
+      const area = pageRect(page);
+      const { color, gradient } = background;
+      this.gradientRect.setAttrs({
+        width: area.width,
+        height: area.height,
+        ...fillAttrs({ fillType: 'gradient', color, gradient }, area),
+      });
     }
     this.updateOverlay(page, background);
     this.applyImage();
@@ -159,30 +166,5 @@ export class PageBackgroundView {
       canvas,
     };
     return canvas;
-  }
-
-  /** Sets the gradient fill of the gradient rect (linear or radial, colour stops From → To). */
-  private updateGradient(page: PageSize, gradient: GradientSettings): void {
-    const colorStops = [0, gradient.from, 1, gradient.to];
-    this.gradientRect.setAttrs({ width: page.widthMm, height: page.heightMm });
-    if (gradient.kind === 'radial') {
-      const { center, radius } = radialGradientCircle(page);
-      this.gradientRect.setAttrs({
-        fillPriority: 'radial-gradient',
-        fillRadialGradientStartPoint: center,
-        fillRadialGradientEndPoint: center,
-        fillRadialGradientStartRadius: 0,
-        fillRadialGradientEndRadius: radius,
-        fillRadialGradientColorStops: colorStops,
-      });
-    } else {
-      const { start, end } = linearGradientLine(page, gradient.angleDeg);
-      this.gradientRect.setAttrs({
-        fillPriority: 'linear-gradient',
-        fillLinearGradientStartPoint: start,
-        fillLinearGradientEndPoint: end,
-        fillLinearGradientColorStops: colorStops,
-      });
-    }
   }
 }

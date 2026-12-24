@@ -2,10 +2,17 @@
 import {
   BORDER_TYPES,
   BorderSettings,
+  ColorBorderSettings,
   CORNER_SIZE_MODES,
+  defaultGradient,
+  FILL_TYPES,
+  GRADIENT_KINDS,
+  normalizeFill,
   POLAROID_FORMATS,
+  PolaroidBorderSettings,
 } from '../../core/models/collage';
 import type { PhotoProps } from '../../core/models/photo';
+import { sameFill } from './fill';
 
 /** The border drawn for the photo: its own border, or the collage `defaultBorder` without one. */
 export function effectiveBorder(props: PhotoProps, defaultBorder: BorderSettings): BorderSettings {
@@ -22,22 +29,19 @@ export function hasBorderOverride(props: PhotoProps): boolean {
 
 /**
  * The own border of the photo; `null` if it has none (see `hasBorderOverride`). Photo props are
- * not normalized on load, so a border saved before the backdrop blur existed gets
- * `backdropBlurMm` 0 here (a missing or invalid value = no blur).
+ * not normalized on load, so values that did not exist when a border was saved are added here (see
+ * `completeValues`). A complete border is returned as it is (same object).
  */
 export function ownBorder(props: PhotoProps): BorderSettings | null {
   const border = props.border;
   if (!isBorderSettings(border)) {
     return null;
   }
-  if (isBlurMm(border.color.backdropBlurMm) && isBlurMm(border.polaroid.backdropBlurMm)) {
-    return border;
-  }
-  return {
-    ...border,
-    color: { ...border.color, backdropBlurMm: blurMmOrZero(border.color.backdropBlurMm) },
-    polaroid: { ...border.polaroid, backdropBlurMm: blurMmOrZero(border.polaroid.backdropBlurMm) },
-  };
+  const color = completeValues(border.color);
+  const polaroid = completeValues(border.polaroid);
+  return color === border.color && polaroid === border.polaroid
+    ? border
+    : { ...border, color, polaroid };
 }
 
 /** True if both borders have the same type and the same values of all types. */
@@ -45,10 +49,10 @@ export function sameBorder(a: BorderSettings, b: BorderSettings): boolean {
   return (
     a.type === b.type &&
     a.color.widthMm === b.color.widthMm &&
-    a.color.color === b.color.color &&
+    sameFill(a.color, b.color) &&
     a.color.backdropBlurMm === b.color.backdropBlurMm &&
     a.polaroid.format === b.polaroid.format &&
-    a.polaroid.color === b.polaroid.color &&
+    sameFill(a.polaroid, b.polaroid) &&
     a.polaroid.backdropBlurMm === b.polaroid.backdropBlurMm &&
     a.corners.color === b.corners.color &&
     a.corners.sizeMode === b.corners.sizeMode &&
@@ -83,8 +87,35 @@ function isBlurMm(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
 }
 
-function blurMmOrZero(value: unknown): number {
-  return isBlurMm(value) ? value : 0;
+/**
+ * The values of the colour border or the Polaroid card with a usable fill and backdrop blur: a
+ * missing or invalid `fillType` or gradient value = solid colour or the value of the default
+ * gradient, a missing or invalid `backdropBlurMm` = 0 (no blur). Same object if nothing is missing.
+ */
+function completeValues<T extends ColorBorderSettings | PolaroidBorderSettings>(values: T): T {
+  if (isBlurMm(values.backdropBlurMm) && hasFill(values)) {
+    return values;
+  }
+  const fill = normalizeFill(values, {
+    fillType: 'color',
+    color: values.color,
+    gradient: defaultGradient(),
+  });
+  const backdropBlurMm = isBlurMm(values.backdropBlurMm) ? values.backdropBlurMm : 0;
+  return { ...values, ...fill, backdropBlurMm };
+}
+
+/** True if the fill type and all gradient values are present and valid. */
+function hasFill({ fillType, gradient }: ColorBorderSettings | PolaroidBorderSettings): boolean {
+  return (
+    FILL_TYPES.some((item) => item === fillType) &&
+    typeof gradient === 'object' &&
+    gradient !== null &&
+    GRADIENT_KINDS.some((item) => item === gradient.kind) &&
+    typeof gradient.from === 'string' &&
+    typeof gradient.to === 'string' &&
+    Number.isFinite(gradient.angleDeg)
+  );
 }
 
 function isColorBorder(value: unknown): boolean {

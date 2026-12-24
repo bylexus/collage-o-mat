@@ -1,4 +1,5 @@
 /** Overlay text DTOs of a collage (table `collage_texts`, JSON `props`). */
+import type { FillSettings } from './collage';
 import type { Shadow } from './shadow';
 
 /** Fonts bundled with the app (self-hosted `@fontsource` packages). Value = CSS font family. */
@@ -33,13 +34,16 @@ export interface TextOutline {
   widthMm: number;
 }
 
-/** The `props` JSON document of an overlay text. All lengths in mm, page origin top-left. */
-export interface TextProps {
+/**
+ * The `props` JSON document of an overlay text. All lengths in mm, page origin top-left. The fill of
+ * the letters is a `FillSettings` (solid colour or gradient); texts saved before `fillType` and
+ * `gradient` existed get a solid colour on load (`normalizeText`).
+ */
+export interface TextProps extends FillSettings {
   /** Multi-line text (`\n` separates lines); never empty in a saved layout. */
   text: string;
   fontFamily: TextFontFamily;
   fontSizePt: number;
-  color: string;
   bold: boolean;
   italic: boolean;
   align: TextAlign;
@@ -55,8 +59,8 @@ export interface TextProps {
   outline: TextOutline;
   /**
    * Blur radius of what shows through the transparent letters and outline (frosted glass);
-   * 0 = no blur. Used only while the text colour or the outline colour is not opaque. Texts saved
-   * before this field existed get 0 on load (`normalizeText`).
+   * 0 = no blur. Used only while a colour of the text fill or the outline colour is not opaque.
+   * Texts saved before this field existed get 0 on load (`normalizeText`).
    */
   backdropBlurMm: number;
 }

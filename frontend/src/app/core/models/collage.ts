@@ -63,23 +63,23 @@ export type CornerSizeMode = 'fixed' | 'relative';
 export const CORNER_SIZE_MODES: readonly CornerSizeMode[] = ['fixed', 'relative'];
 
 /**
- * Values of the `color` border type: a filled border of `widthMm` inside the frame. With a
- * transparent `color`, `backdropBlurMm` (> 0) blurs what shows through the border (frosted glass);
- * 0 = no blur. Missing in old data = 0.
+ * Values of the `color` border type: a filled border of `widthMm` inside the frame, in a solid
+ * colour or a gradient (`FillSettings`; missing in old data = solid colour and the default
+ * gradient). With a transparent fill, `backdropBlurMm` (> 0) blurs what shows through the border
+ * (frosted glass); 0 = no blur. Missing in old data = 0.
  */
-export interface ColorBorderSettings {
+export interface ColorBorderSettings extends FillSettings {
   widthMm: number;
-  color: string;
   backdropBlurMm: number;
 }
 
 /**
  * Values of the `polaroid` border type: a card of the `format` (scaled to the frame, thick border
- * at the bottom) in the card `color`. `backdropBlurMm` as in `ColorBorderSettings`.
+ * at the bottom) with the card fill (`FillSettings`). The fill and `backdropBlurMm` as in
+ * `ColorBorderSettings`.
  */
-export interface PolaroidBorderSettings {
+export interface PolaroidBorderSettings extends FillSettings {
   format: PolaroidFormat;
-  color: string;
   backdropBlurMm: number;
 }
 
@@ -190,21 +190,37 @@ export type BackgroundType = 'color' | 'gradient' | 'image';
 /** All background types. */
 export const BACKGROUND_TYPES: readonly BackgroundType[] = ['color', 'gradient', 'image'];
 
-/** Shape of a gradient background: along an angle, or from the page centre outwards. */
+/** What fills an area or a text: a solid colour or a gradient. */
+export type FillType = 'color' | 'gradient';
+
+/** All fill types. */
+export const FILL_TYPES: readonly FillType[] = ['color', 'gradient'];
+
+/** Shape of a gradient: along an angle, or from the centre outwards. */
 export type GradientKind = 'linear' | 'radial';
 
 /** All gradient kinds. */
 export const GRADIENT_KINDS: readonly GradientKind[] = ['linear', 'radial'];
 
-/** Two-colour gradient of the page background. */
+/** Two-colour gradient (page background, borders, texts). */
 export interface GradientSettings {
   kind: GradientKind;
-  /** Start colour (linear: start of the gradient line; radial: page centre). */
+  /** Start colour (linear: start of the gradient line; radial: inner circle). */
   from: string;
-  /** End colour (linear: end of the gradient line; radial: farthest page corner). */
+  /** End colour (linear: end of the gradient line; radial: farthest corner of the filled area). */
   to: string;
   /** Direction of a linear gradient in degrees, CSS convention (0 = towards top, 90 = towards right). */
   angleDeg: number;
+}
+
+/**
+ * Fill of an area or a text: `fillType` selects the solid `color` or the `gradient`. Both values are
+ * kept, so switching the type restores the earlier value.
+ */
+export interface FillSettings {
+  fillType: FillType;
+  color: string;
+  gradient: GradientSettings;
 }
 
 /** Image background: a collage photo covers the page, dimmed by an overlay colour. */
@@ -398,6 +414,11 @@ export function customPageSettings(size: PageSize, dpi = DEFAULT_DPI): PageSetti
   };
 }
 
+/** Start value of a gradient: linear, white to black at 180° (towards bottom). */
+export function defaultGradient(): GradientSettings {
+  return { kind: 'linear', from: '#ffffff', to: '#000000', angleDeg: 180 };
+}
+
 /**
  * Settings of a new collage: A4 landscape, 300 DPI, white colour background (gradient white to
  * black at 180°, image without photo and with a transparent black overlay), no border (colour
@@ -414,13 +435,25 @@ export function defaultCollageSettings(): CollageSettings {
     background: {
       type: 'color',
       color: '#ffffff',
-      gradient: { kind: 'linear', from: '#ffffff', to: '#000000', angleDeg: 180 },
+      gradient: defaultGradient(),
       image: { photoId: null, overlayColor: '#000000', overlayOpacityPercent: 0, blurMm: 0 },
     },
     defaultBorder: {
       type: 'none',
-      color: { widthMm: 3, color: '#ffffff', backdropBlurMm: 0 },
-      polaroid: { format: 'p600', color: '#ffffff', backdropBlurMm: 0 },
+      color: {
+        widthMm: 3,
+        fillType: 'color',
+        color: '#ffffff',
+        gradient: defaultGradient(),
+        backdropBlurMm: 0,
+      },
+      polaroid: {
+        format: 'p600',
+        fillType: 'color',
+        color: '#ffffff',
+        gradient: defaultGradient(),
+        backdropBlurMm: 0,
+      },
       corners: { color: '#000000', sizeMode: 'relative', sizeMm: 10, sizePercent: 12 },
     },
     defaultShadow: {
@@ -517,13 +550,24 @@ function normalizeBackground(
   };
 }
 
-function normalizeGradient(raw: unknown, defaults: GradientSettings): GradientSettings {
+/** Gradient merged field by field: a missing or wrongly typed value comes from `defaults`. */
+export function normalizeGradient(raw: unknown, defaults: GradientSettings): GradientSettings {
   const source = asRecord(raw);
   return {
     kind: oneOf(source['kind'], GRADIENT_KINDS, defaults.kind),
     from: stringOr(source['from'], defaults.from),
     to: stringOr(source['to'], defaults.to),
     angleDeg: numberOr(source['angleDeg'], defaults.angleDeg),
+  };
+}
+
+/** Fill merged field by field: a missing or wrongly typed value comes from `defaults`. */
+export function normalizeFill(raw: unknown, defaults: FillSettings): FillSettings {
+  const source = asRecord(raw);
+  return {
+    fillType: oneOf(source['fillType'], FILL_TYPES, defaults.fillType),
+    color: stringOr(source['color'], defaults.color),
+    gradient: normalizeGradient(source['gradient'], defaults.gradient),
   };
 }
 
@@ -565,13 +609,13 @@ function normalizeBorder(raw: unknown, defaults: BorderSettings): BorderSettings
     type,
     color: {
       widthMm: numberOr(color['widthMm'], defaults.color.widthMm),
-      color: stringOr(color['color'], defaults.color.color),
+      ...normalizeFill(color, defaults.color),
       backdropBlurMm: numberOr(color['backdropBlurMm'], defaults.color.backdropBlurMm),
     },
     polaroid: {
       format:
         POLAROID_FORMATS.find((item) => item === polaroid['format']) ?? defaults.polaroid.format,
-      color: stringOr(polaroid['color'], defaults.polaroid.color),
+      ...normalizeFill(polaroid, defaults.polaroid),
       backdropBlurMm: numberOr(polaroid['backdropBlurMm'], defaults.polaroid.backdropBlurMm),
     },
     corners: {

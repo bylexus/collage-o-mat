@@ -1,0 +1,42 @@
+// Konva fill attributes of a solid or gradient fill. Pure: no Angular, no Konva nodes.
+import type { ShapeConfig } from 'konva/lib/Shape';
+import type { FillSettings } from '../../../core/models/collage';
+import { linearGradientLine, radialGradientCircle } from '../geometry/gradient';
+import { clamp } from '../geometry/numbers';
+import type { Rect } from '../geometry/rect';
+
+/**
+ * Konva attributes that fill a shape with `fill`. `area` is the rectangle the gradient spans, in the
+ * coordinates of the shape. `radialStartRadius` is the radius of the From colour of a radial
+ * gradient, clamped to 0..end radius.
+ *
+ * `fill` is always a colour and `fillPriority` is always set, so a shape can change between solid and
+ * gradient fill, and hit detection does not depend on the type.
+ */
+export function fillAttrs(fill: FillSettings, area: Rect, radialStartRadius = 0): ShapeConfig {
+  if (fill.fillType === 'color') {
+    return { fill: fill.color, fillPriority: 'color' };
+  }
+  const { kind, from, to, angleDeg } = fill.gradient;
+  const colorStops = [0, from, 1, to];
+  if (kind === 'radial') {
+    const { center, radius } = radialGradientCircle(area);
+    return {
+      fill: fill.color,
+      fillPriority: 'radial-gradient',
+      fillRadialGradientStartPoint: center,
+      fillRadialGradientEndPoint: center,
+      fillRadialGradientStartRadius: clamp(radialStartRadius, 0, radius),
+      fillRadialGradientEndRadius: radius,
+      fillRadialGradientColorStops: colorStops,
+    };
+  }
+  const { start, end } = linearGradientLine(area, angleDeg);
+  return {
+    fill: fill.color,
+    fillPriority: 'linear-gradient',
+    fillLinearGradientStartPoint: start,
+    fillLinearGradientEndPoint: end,
+    fillLinearGradientColorStops: colorStops,
+  };
+}

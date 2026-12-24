@@ -2,9 +2,10 @@
 import type {
   BorderSettings,
   CornersBorderSettings,
+  FillSettings,
   PolaroidFormat,
 } from '../../core/models/collage';
-import { colorOpacityPercent } from './fields/color-alpha';
+import { isFillTransparent } from './fill';
 import type { Rect } from './geometry/rect';
 
 /** Size of a Polaroid card and its border on each side, in mm (approximations). */
@@ -34,8 +35,8 @@ export const CORNER_GAP_RATIO = 0.025;
  * What `PhotoView` draws for a border, in frame-local mm (origin at the top-left frame corner).
  */
 export interface BorderLayout {
-  /** Fill colour of a rect of frame size behind the image (the border); `null` = no rect. */
-  fill: string | null;
+  /** Fill of a rect of frame size behind the image (the border); `null` = no rect. */
+  fill: BorderFill | null;
   /**
    * Blur radius in mm of the backdrop behind a transparent `fill` (frosted glass); 0 = no blur
    * (no fill, an opaque fill, or the blur of the type is 0).
@@ -53,6 +54,16 @@ export interface BorderLayout {
   cover: boolean;
   /** Photo corners drawn on top of the image; `null` for the other types. */
   corners: CornersLayout | null;
+}
+
+/** Fill of the border rect; a gradient spans the full frame. */
+export interface BorderFill {
+  settings: FillSettings;
+  /**
+   * Radius of the From colour of a radial gradient: the shortest distance from the frame centre to
+   * the edges of the inner area, so From is visible at the nearest point of the inner border edge.
+   */
+  radialStartRadiusMm: number;
 }
 
 /** Photo corners of a `corners` border, in frame-local mm. */
@@ -99,26 +110,30 @@ export function borderLayout(
     case 'none':
       return noFill;
     case 'color': {
-      const { color, backdropBlurMm } = border.color;
       const width = Math.max(0, Math.min(border.color.widthMm, widthMm / 2, heightMm / 2));
       if (width === 0) {
         return noFill;
       }
+      const inner: Rect = {
+        x: width,
+        y: width,
+        width: widthMm - 2 * width,
+        height: heightMm - 2 * width,
+      };
       return {
-        fill: color,
-        backdropBlurMm: glassBlurMm(color, backdropBlurMm),
-        inner: { x: width, y: width, width: widthMm - 2 * width, height: heightMm - 2 * width },
+        fill: borderFill(border.color, frame, inner),
+        backdropBlurMm: glassBlurMm(border.color, border.color.backdropBlurMm),
+        inner,
         image: frame,
         cover: false,
         corners: null,
       };
     }
     case 'polaroid': {
-      const { color, backdropBlurMm } = border.polaroid;
       const inner = polaroidInner(border.polaroid.format, widthMm, heightMm);
       return {
-        fill: color,
-        backdropBlurMm: glassBlurMm(color, backdropBlurMm),
+        fill: borderFill(border.polaroid, frame, inner),
+        backdropBlurMm: glassBlurMm(border.polaroid, border.polaroid.backdropBlurMm),
         inner,
         image: inner,
         cover: true,
@@ -137,13 +152,26 @@ export function borderLayout(
   }
 }
 
+/** The fill of a border with the inner area `inner` in `frame`. */
+function borderFill(settings: FillSettings, frame: Rect, inner: Rect): BorderFill {
+  const x = frame.x + frame.width / 2;
+  const y = frame.y + frame.height / 2;
+  const distance = Math.min(
+    x - inner.x,
+    inner.x + inner.width - x,
+    y - inner.y,
+    inner.y + inner.height - y,
+  );
+  return { settings, radialStartRadiusMm: Math.max(0, distance) };
+}
+
 /**
- * The backdrop blur to draw behind a fill of `color`: `blurMm` if the colour is not opaque (the
- * same test as the opacity slider) and the blur is positive, else 0. An opaque fill hides the
- * backdrop, so a stored blur has no effect there.
+ * The backdrop blur to draw behind `fill`: `blurMm` if a colour in use is not opaque (the same test
+ * as the opacity slider) and the blur is positive, else 0. An opaque fill hides the backdrop, so a
+ * stored blur has no effect there.
  */
-function glassBlurMm(color: string, blurMm: number): number {
-  return colorOpacityPercent(color) < 100 && blurMm > 0 ? blurMm : 0;
+function glassBlurMm(fill: FillSettings, blurMm: number): number {
+  return isFillTransparent(fill) && blurMm > 0 ? blurMm : 0;
 }
 
 /**

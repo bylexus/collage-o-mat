@@ -17,6 +17,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
+import { defaultGradient, FillSettings } from '../../../core/models/collage';
 import {
   CollageText,
   TEXT_FONT_FAMILIES,
@@ -28,21 +29,23 @@ import { limitValidators } from '../../../shared/number-limits';
 import { BACKDROP_BLUR_LIMITS, BackdropBlurField } from '../fields/backdrop-blur-field';
 import { colorOpacityPercent } from '../fields/color-alpha';
 import { ColorField } from '../fields/color-field';
+import { FillOption, fillOption, FillSelect } from '../fields/fill-select';
+import { GradientFields, gradientFormGroup } from '../fields/gradient-fields';
 import { NumberField } from '../fields/number-field';
 import { OpacityField } from '../fields/opacity-field';
 import { syncFromInput } from '../fields/sync-from-input';
+import { isFillTransparent, sameFill } from '../fill';
 import { LengthUnit } from '../geometry/length-unit';
 import { TEXT_LIMITS } from './text-limits';
 
 /** Font styles of the bold/italic toggle group. */
 type FontStyle = 'bold' | 'italic';
 
-/** Values of the edit form: text, font, size, colour, style and alignment. */
-interface TextEditFormValue {
+/** Values of the edit form: text, font, size, fill, style and alignment. */
+interface TextEditFormValue extends FillSettings {
   text: string;
   fontFamily: TextFontFamily;
   fontSizePt: number;
-  color: string;
   styles: FontStyle[];
   align: TextAlign;
   backdropBlurMm: number;
@@ -55,9 +58,9 @@ interface ShownText {
 }
 
 /**
- * Text, font, size, colour, bold/italic, alignment and the blur behind the transparent text
- * (frosted glass; the slider shows only while the text colour or the outline colour is not
- * opaque) of the selected text (presentational).
+ * Text, font, size, fill (solid colour or gradient), bold/italic, alignment and the blur behind the
+ * transparent text (frosted glass; the slider shows only while a colour of the fill or the outline
+ * colour is not opaque) of the selected text (presentational).
  * Every edit emits `preview` with the full new props (only if all values are valid); a committed
  * edit (field loses focus, picker closes, select/toggle changes, Escape) emits `propsChange`. The
  * props are built from the committed `text` input, so the other text sections keep their values.
@@ -75,6 +78,8 @@ interface ShownText {
     MatInputModule,
     MatSelectModule,
     ColorField,
+    FillSelect,
+    GradientFields,
     NumberField,
     OpacityField,
     BackdropBlurField,
@@ -106,7 +111,9 @@ export class TextEditSection {
     text: [''],
     fontFamily: this.fb.control<TextFontFamily>('Inter'),
     fontSizePt: [0, limitValidators(TEXT_LIMITS.fontSizePt)],
+    fillType: this.fb.control<FillSettings['fillType']>('color'),
     color: [''],
+    gradient: gradientFormGroup(this.fb, defaultGradient()),
     styles: this.fb.control<FontStyle[]>([]),
     align: this.fb.control<TextAlign>('center'),
     backdropBlurMm: [0, limitValidators(BACKDROP_BLUR_LIMITS)],
@@ -116,17 +123,22 @@ export class TextEditSection {
   private readonly formValue = signal<TextEditFormValue>(this.form.getRawValue());
   protected readonly fontFamily = computed(() => this.formValue().fontFamily);
 
+  /** Option of the fill select: the solid colour, or the kind of the gradient. */
+  protected readonly selectedFill = computed<FillOption>(() => {
+    const { fillType, gradient } = this.formValue();
+    return fillOption(fillType, gradient.kind);
+  });
+
   /**
-   * True if something shows through the text: the text colour (form value, live while the
-   * colour or opacity changes) or the drawn outline colour is not opaque. Same test as the glass
+   * True if something shows through the text: a colour of the fill in use (form value, live while
+   * a colour or opacity changes) or the drawn outline colour is not opaque. Same test as the glass
    * in `TextView`; the blur slider is shown only then (its value is kept while hidden).
    */
   protected readonly seeThrough = computed(() => {
     const { outline } = this.text().props;
     const outlined = outline.enabled && outline.widthMm > 0;
     return (
-      colorOpacityPercent(this.formValue().color) < 100 ||
-      (outlined && colorOpacityPercent(outline.color) < 100)
+      isFillTransparent(this.formValue()) || (outlined && colorOpacityPercent(outline.color) < 100)
     );
   });
 
@@ -158,6 +170,19 @@ export class TextEditSection {
     textArea.select();
   }
 
+  /** Writes the selected option to the fill type (and gradient kind) controls and commits. */
+  protected selectFill(option: FillOption): void {
+    const { fillType, gradient } = this.form.controls;
+    if (option === 'linear' || option === 'radial') {
+      // No event of its own: the preview follows with the fill type, with both values set.
+      gradient.controls.kind.setValue(option, { emitEvent: false });
+      fillType.setValue('gradient');
+    } else {
+      fillType.setValue('color');
+    }
+    this.commit();
+  }
+
   /** Emits the form values as committed props; invalid values show their error instead. */
   protected commit(): void {
     const props = this.validProps();
@@ -168,9 +193,24 @@ export class TextEditSection {
     }
   }
 
-  /** The committed props of the shown text with the form values; `null` if a value is invalid. */
+  /**
+   * The committed props of the shown text with the form values; `null` if a value is invalid. An
+   * invalid gradient angle counts only while a linear gradient is in use; else its field is hidden
+   * and the angle of the shown text stays.
+   */
   private validProps(): TextProps | null {
-    return this.form.valid ? applyFormValue(this.text().props, this.form.getRawValue()) : null;
+    const { gradient, ...others } = this.form.controls;
+    const value = this.form.getRawValue();
+    const angleValid = gradient.controls.angleDeg.valid;
+    const linear = value.fillType === 'gradient' && value.gradient.kind === 'linear';
+    if (Object.values(others).some((control) => control.invalid) || (linear && !angleValid)) {
+      return null;
+    }
+    const base = this.text().props;
+    if (!angleValid) {
+      value.gradient.angleDeg = base.gradient.angleDeg;
+    }
+    return applyFormValue(base, value);
   }
 }
 
@@ -187,7 +227,9 @@ function toFormValue(props: TextProps): TextEditFormValue {
     text: props.text,
     fontFamily: props.fontFamily,
     fontSizePt: props.fontSizePt,
+    fillType: props.fillType,
     color: props.color,
+    gradient: { ...props.gradient },
     styles,
     align: props.align,
     backdropBlurMm: props.backdropBlurMm,
@@ -201,7 +243,9 @@ function applyFormValue(base: TextProps, value: TextEditFormValue): TextProps {
     text: value.text,
     fontFamily: value.fontFamily,
     fontSizePt: value.fontSizePt,
+    fillType: value.fillType,
     color: value.color,
+    gradient: value.gradient,
     bold: value.styles.includes('bold'),
     italic: value.styles.includes('italic'),
     align: value.align,
@@ -210,9 +254,18 @@ function applyFormValue(base: TextProps, value: TextEditFormValue): TextProps {
 }
 
 /**
- * True for the same text with the same form values. The values are compared as JSON: both are
- * built by `toFormValue`, so the key order is the same.
+ * True for the same text with the same form values. The values without the fill are compared as
+ * JSON: both are built by `toFormValue`, so the key order is the same.
  */
 function sameShownText(a: ShownText, b: ShownText): boolean {
-  return a.id === b.id && JSON.stringify(a.value) === JSON.stringify(b.value);
+  return (
+    a.id === b.id &&
+    sameFill(a.value, b.value) &&
+    JSON.stringify(withoutFill(a.value)) === JSON.stringify(withoutFill(b.value))
+  );
+}
+
+/** The form value with the fill values left out of its JSON. */
+function withoutFill(value: TextEditFormValue) {
+  return { ...value, fillType: undefined, color: undefined, gradient: undefined };
 }

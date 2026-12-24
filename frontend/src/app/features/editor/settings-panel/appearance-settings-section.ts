@@ -4,17 +4,14 @@ import { NonNullableFormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
-import { MatSelectModule } from '@angular/material/select';
 import { MatSliderModule } from '@angular/material/slider';
 import {
   BackgroundSettings,
   BorderSettings,
   defaultCollageSettings,
-  GradientSettings,
   ImageBackgroundSettings,
 } from '../../../core/models/collage';
 import type { Shadow } from '../../../core/models/shadow';
-import { limitValidators } from '../../../shared/number-limits';
 import {
   BorderFields,
   borderFormGroup,
@@ -23,7 +20,8 @@ import {
   toBorderFormValue,
 } from '../fields/border-fields';
 import { ColorField } from '../fields/color-field';
-import { NumberField } from '../fields/number-field';
+import { FillOption, fillOption, FillSelect } from '../fields/fill-select';
+import { GradientFields, gradientFormGroup } from '../fields/gradient-fields';
 import {
   shadowFormGroup,
   ShadowFields,
@@ -46,26 +44,22 @@ import { SETTINGS_LIMITS } from './settings-limits';
     MatButtonModule,
     MatFormFieldModule,
     MatIconModule,
-    MatSelectModule,
     MatSliderModule,
     BorderFields,
     ColorField,
-    NumberField,
+    FillSelect,
+    GradientFields,
     ShadowFields,
   ],
   template: `
     @let bg = form.controls.background.controls;
-    @let gradient = bg.gradient.controls;
-    <mat-form-field subscriptSizing="dynamic">
-      <mat-label i18n="@@editor.settings.backgroundType">Background</mat-label>
-      <mat-select [formControl]="bg.type" (selectionChange)="commitBackground()">
-        <mat-option value="color" i18n="@@editor.settings.backgroundTypeColor">Colour</mat-option>
-        <mat-option value="gradient" i18n="@@editor.settings.backgroundTypeGradient">
-          Gradient
-        </mat-option>
-        <mat-option value="image" i18n="@@editor.settings.backgroundTypeImage">Image</mat-option>
-      </mat-select>
-    </mat-form-field>
+    <app-fill-select
+      [value]="selectedFill()"
+      [withImage]="true"
+      i18n-label="@@editor.settings.backgroundType"
+      label="Background"
+      (selected)="selectFill($event)"
+    />
     @switch (selectedType()) {
       @case ('color') {
         <app-color-field
@@ -77,42 +71,11 @@ import { SETTINGS_LIMITS } from './settings-limits';
         />
       }
       @case ('gradient') {
-        <mat-form-field subscriptSizing="dynamic">
-          <mat-label i18n="@@editor.settings.gradientKind">Gradient</mat-label>
-          <mat-select [formControl]="gradient.kind" (selectionChange)="commitBackground()">
-            <mat-option value="linear" i18n="@@editor.settings.gradientKindLinear">
-              Linear
-            </mat-option>
-            <mat-option value="radial" i18n="@@editor.settings.gradientKindRadial">
-              Radial
-            </mat-option>
-          </mat-select>
-        </mat-form-field>
-        <div class="field-row">
-          <app-color-field
-            [control]="gradient.from"
-            i18n-label="@@editor.settings.gradientFrom"
-            label="From"
-            (previewed)="previewGradient({ from: $event })"
-            (committed)="commitBackground()"
-          />
-          <app-color-field
-            [control]="gradient.to"
-            i18n-label="@@editor.settings.gradientTo"
-            label="To"
-            (previewed)="previewGradient({ to: $event })"
-            (committed)="commitBackground()"
-          />
-        </div>
-        @if (selectedGradientKind() === 'linear') {
-          <app-number-field
-            [control]="gradient.angleDeg"
-            [limits]="limits.gradientAngleDeg"
-            i18n-label="@@editor.settings.gradientAngleDeg"
-            label="Angle (°)"
-            (committed)="commitBackground()"
-          />
-        }
+        <app-gradient-fields
+          [group]="bg.gradient"
+          (previewed)="previewBackground()"
+          (committed)="commitBackground()"
+        />
       }
       @case ('image') {
         @if (backgroundImageUrl(); as url) {
@@ -292,33 +255,30 @@ export class AppearanceSettingsSection {
     background: this.fb.group({
       type: [this.defaults.background.type],
       color: [this.defaults.background.color],
-      gradient: this.fb.group({
-        kind: [this.defaults.background.gradient.kind],
-        from: [this.defaults.background.gradient.from],
-        to: [this.defaults.background.gradient.to],
-        angleDeg: [
-          this.defaults.background.gradient.angleDeg,
-          limitValidators(this.limits.gradientAngleDeg),
-        ],
-      }),
+      gradient: gradientFormGroup(this.fb, this.defaults.background.gradient),
       overlayColor: [this.defaults.background.image.overlayColor],
     }),
     border: borderFormGroup(this.fb, this.defaults.defaultBorder),
     shadow: shadowFormGroup(this.fb, this.defaults.defaultShadow),
   });
 
-  /** Background type shown in the select (equals `background().type` after each commit). */
+  /** Selected background type (equals `background().type` after each commit). */
   protected readonly selectedType = toSignal(
     this.form.controls.background.controls.type.valueChanges,
     {
       initialValue: this.form.controls.background.controls.type.value,
     },
   );
-  /** Gradient kind shown in the select (the angle field is shown only for `linear`). */
-  protected readonly selectedGradientKind = toSignal(
+  private readonly selectedGradientKind = toSignal(
     this.form.controls.background.controls.gradient.controls.kind.valueChanges,
     { initialValue: this.form.controls.background.controls.gradient.controls.kind.value },
   );
+
+  /** Option of the fill select: the background type, for a gradient its kind. */
+  protected readonly selectedFill = computed<FillOption>(() => {
+    const type = this.selectedType();
+    return type === 'image' ? 'image' : fillOption(type, this.selectedGradientKind());
+  });
 
   /** Overlay opacity (%) shown by the slider; follows the thumb while it moves. */
   protected readonly overlayOpacity = signal(this.defaults.background.image.overlayOpacityPercent);
@@ -360,6 +320,18 @@ export class AppearanceSettingsSection {
     this.backgroundChange.emit({ ...this.formBackground(), ...change });
   }
 
+  /** Writes the selected option to the type (and gradient kind) controls and commits. */
+  protected selectFill(option: FillOption): void {
+    const { type, gradient } = this.form.controls.background.controls;
+    if (option === 'linear' || option === 'radial') {
+      gradient.controls.kind.setValue(option);
+      type.setValue('gradient');
+    } else {
+      type.setValue(option);
+    }
+    this.commitBackground();
+  }
+
   /** "Remove image": commits the background without a bg photo (the type stays `image`). */
   protected removeImage(): void {
     const { image } = this.formBackground();
@@ -386,15 +358,9 @@ export class AppearanceSettingsSection {
     this.previewImage({ blurMm });
   }
 
-  /** Emits the background of the form with a changed value as a preview (not committed). */
-  protected previewBackground(change: Partial<BackgroundSettings>): void {
+  /** Emits the background of the form, with the changed values, as a preview (not committed). */
+  protected previewBackground(change: Partial<BackgroundSettings> = {}): void {
     this.backgroundPreview.emit({ ...this.formBackground(), ...change });
-  }
-
-  /** Emits the background of the form with a changed gradient value as a preview (not committed). */
-  protected previewGradient(change: Partial<GradientSettings>): void {
-    const background = this.formBackground();
-    this.previewBackground({ gradient: { ...background.gradient, ...change } });
   }
 
   /** Emits the default border of the form with the picker colour as a preview (only if valid). */
