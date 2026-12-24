@@ -50,8 +50,23 @@ export interface PhotoProps {
   rotationDeg: number;
   /** Stacking order, shared with texts; higher is in front. */
   z: number;
-  /** Part of the source image shown in the frame. */
+  /**
+   * Part of the source image shown in the frame. Its centre is the image point at the frame centre;
+   * `width * widthPx` and `height * heightPx` are the visible frame sides in source px along the
+   * frame axes. With an `imageRotationDeg` the rectangle is turned around its centre, so `x` / `y`
+   * can be negative and `width` / `height` greater than 1.
+   */
   crop: NormalizedRect;
+  /**
+   * Clockwise rotation (degrees, (-180, 180]) of the photo inside its frame; the frame does not
+   * rotate. Missing = 0. Read it with `imageOrientation`.
+   */
+  imageRotationDeg?: number;
+  /**
+   * The photo is mirrored left-right along its own axes, before the rotation. Missing = false. A
+   * top-bottom mirror is this flag plus a rotation by 180°. Read it with `imageOrientation`.
+   */
+  mirrored?: boolean;
   /**
    * Own border of the photo (drawn inside the frame). Missing or `null` = the collage
    * `defaultBorder`; an object = a full own border. Photo props are not normalized on load: a value
@@ -74,6 +89,23 @@ export interface PhotoProps {
 
 /** `props` of a photo that is not arranged yet. */
 export type UnplacedProps = Record<string, never>;
+
+/** Rotation and mirror of a photo inside its frame (see `PhotoProps`). */
+export interface ImageOrientation {
+  rotationDeg: number;
+  mirrored: boolean;
+}
+
+/** Rotation and mirror of the props with the defaults for missing or invalid values. */
+export function imageOrientation(
+  props: Pick<PhotoProps, 'imageRotationDeg' | 'mirrored'>,
+): ImageOrientation {
+  const rotationDeg = props.imageRotationDeg;
+  return {
+    rotationDeg: typeof rotationDeg === 'number' && Number.isFinite(rotationDeg) ? rotationDeg : 0,
+    mirrored: props.mirrored === true,
+  };
+}
 
 /** True if the photo has a frame on the page (or beside it). */
 export function isPlaced(props: PhotoProps | UnplacedProps): props is PhotoProps {

@@ -566,6 +566,9 @@ All tables have `created_at`, `updated_at` (except `passkeys`: `created_at` only
 
 Units: page and element geometry in mm (frame centre `cxMm/cyMm`, rotation around the centre), font size
 in pt, crop as normalized rectangle (0..1) of the source image. `z` is shared between photos and texts.
+The centre of a crop is the image point at the frame centre. `width * widthPx` and `height * heightPx` are
+the visible frame sides in source px along the frame axes. With an image rotation the rectangle is turned
+around its centre, so `x` / `y` can be negative and `width` / `height` greater than 1.
 The exact JSON shapes are the TypeScript models in `frontend/src/app/core/models/`.
 
 Photo look: the collage settings hold `defaultBorder` and `defaultShadow`; each photo's props can override
@@ -594,7 +597,8 @@ resize snapping and the toolbar anchor use the frame only, as for the other type
 `shadow` with `enabled: false` = no shadow for this photo. Texts and photos use the same `Shadow` type.
 `Shadow.spreadMm` (missing = 0, 0-20 mm, photos only; the text shadow form has no Spread field) enlarges
 the photo shadow by this length on each side. The spread rotates with the photo, the offset does not.
-Re-arrange sets new frames but keeps each photo's own border, shadow and adjustment.
+Re-arrange sets new frames but keeps each photo's own border, shadow, adjustment, image rotation and
+mirror (see Photo rotation and mirror).
 
 Fills (solid colour or gradient): the colour border, the Polaroid card and the text letters have a
 `FillSettings` (`core/models/collage.ts`): `fillType` (`color`/`gradient`), `color` and `gradient`
@@ -729,6 +733,29 @@ pass, same size as the source, so crop and export work unchanged). `ctx.filter` 
 used (Safari has `ctx.filter` only behind a flag; Konva filters need `cache()` per zoom and DPI). The page
 background image always shows the original photo.
 
+Photo rotation and mirror in the frame: each photo's props can have `imageRotationDeg` (clockwise,
+(-180, 180], missing = 0) and `mirrored` (missing = false), read with `imageOrientation`. The frame does
+not change. Old data needs no migration and no backend change.
+
+- **Fill rule:** the frame is always inside the turned image (no empty corners). Cover = the largest crop
+  that obeys this rule at the current angle. The zoom value (1..5) is relative to this cover crop, so it
+  stays the same while the photo turns.
+- **Mirror:** `mirrored` mirrors the photo left-right along its own axes, before the rotation. A vertical
+  mirror is this flag plus 180°. The mirror buttons work along the frame axes, as the user sees the photo,
+  so they also negate the angle (horizontal: `t → -t`, vertical: `t → 180° - t`; `t` = angle).
+- **Drawing:** `PhotoView` draws photos without rotation and mirror with the Konva `crop`. For all other
+  photos it draws the whole image, turned around the crop centre, and clips it. The bounds of the photo
+  group stay the frame.
+- **Crop mode:** the panel below the frame has the zoom slider, a rotation slider (±45° from the current
+  quarter turn) with a degree field, and buttons for 90° turns, horizontal and vertical mirror and reset
+  (angle 0°, no mirror; the zoom stays). A pointer drag of the rotation slider snaps to 0° within ±0.5°;
+  `Alt` / `Option` = no snap. A helper grid parallel to the frame edges is always visible in crop mode. It
+  is not in the export or the thumbnail.
+- **Other actions:** frame resize, swap and re-arrange keep rotation and mirror and calculate the crop with
+  the angle. Re-arrange gives a turned photo a centred cover crop, and the arrangement uses its turned
+  size (nearest quarter turn 90° or 270°: width and height exchanged, `turnedImageSize`).
+- **Page background:** shows the original photo, without rotation and mirror.
+
 ## API
 
 The desktop mode does not register the login, logout, passkey, password, admin and Google Photos routes
@@ -796,8 +823,10 @@ Unknown `/api/...` paths always return a JSON 404 (`notFound`), never the SPA. A
 ## Domain terms
 
 - **Collage / Page:** one page (size in mm, DPI for export) with photos and texts, owned by one user.
-- **Frame:** the rectangle of a photo on the page. **Crop:** the visible part of the source image.
-- **Cover:** crop with the frame aspect, as large as possible (frame filled, image cut).
+- **Frame:** the rectangle of a photo on the page. **Crop:** the visible part of the source image, along
+  the frame axes (turned against the image if the photo is rotated in the frame).
+- **Cover:** crop with the frame aspect, as large as possible at the current image rotation (frame filled,
+  image cut).
 - **Arrangement / mode:** algorithm that sets all frames at once (`grid`, `center`, `heap` = random heap,
   `masonry` = justified rows or columns, free placement).
 - **Connector:** a configured external photo source of a user (`immich`, `synology` or `googlephotos`).

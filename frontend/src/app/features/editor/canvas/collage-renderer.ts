@@ -6,7 +6,7 @@ import type { TextProps } from '../../../core/models/text';
 import { snapRectDelta } from '../geometry/snap-grid';
 import { applyFrameBox, FrameBox } from '../geometry/transform';
 import { EditorSelection, sameSelection, selectedPhotoIdOf } from '../selection';
-import { CropMode, CropModeState } from './crop-mode';
+import { CropMode, CropModeState, MirrorAxis } from './crop-mode';
 import { bottomCentreOf, sameAnchor } from './element-anchor';
 import { FontLoader } from './font-loader';
 import { ImageCache } from './image-cache';
@@ -245,6 +245,31 @@ export class CollageRenderer {
   /** Commits the crop zoom of the slider (slider released). */
   commitCropZoom(): void {
     this.cropMode.commitZoom();
+  }
+
+  /** Sets the rotation of the photo in crop mode while the slider moves (see `CropModeState`). */
+  setCropRotation(fineDeg: number): void {
+    this.cropMode.setRotation(fineDeg);
+  }
+
+  /** Commits the rotation of the slider or the degree field. */
+  commitCropRotation(): void {
+    this.cropMode.commitRotation();
+  }
+
+  /** Turns the photo in crop mode by 90° (1 = clockwise, -1 = counterclockwise). */
+  turnCropPhoto(quarterTurns: 1 | -1): void {
+    this.cropMode.turn(quarterTurns);
+  }
+
+  /** Mirrors the photo in crop mode. */
+  mirrorCropPhoto(axis: MirrorAxis): void {
+    this.cropMode.mirror(axis);
+  }
+
+  /** Removes rotation and mirror of the photo in crop mode. */
+  resetCropOrientation(): void {
+    this.cropMode.resetOrientation();
   }
 
   /**
@@ -582,12 +607,7 @@ export class CollageRenderer {
 
   private computeToolbarAnchor(): Point | null {
     const selection = this.scene?.selection ?? null;
-    if (
-      !selection ||
-      !this.cropMode ||
-      this.cropMode.photoId !== null ||
-      this.elementGesture
-    ) {
+    if (!selection || !this.cropMode || this.cropMode.photoId !== null || this.elementGesture) {
       return null;
     }
     const view =

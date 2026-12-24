@@ -20,6 +20,7 @@ import type { Photo, PhotoProps } from '../../../core/models/photo';
 import type { CollageText, TextProps } from '../../../core/models/text';
 import type { EditorSelection } from '../selection';
 import { CollageRenderer, CropModeState, Scene } from './collage-renderer';
+import type { MirrorAxis } from './crop-mode';
 import { sceneBackground, scenePhotos } from './scene';
 import { snapGridOf } from '../geometry/snap-grid';
 import { CropModeControls } from './crop-mode-controls';
@@ -44,7 +45,7 @@ export interface TextChange {
  * texts, reports the selection, committed photo edits (move, rotate, resize, crop), committed text
  * edits (move, rotate, box width), text edit requests (double-click) and the target photo of the
  * swap mode, reports the anchor of the selection toolbar, and shows the zoom controls and the crop
- * mode controls. Fills its container. The view is zoomed to fit on the first render and when the
+ * mode panel (zoom, rotation, mirror). Fills its container. The view is zoomed to fit on the first render and when the
  * page size or orientation changes. All canvas input is handled by the renderer (see
  * `CollageRenderer`).
  */
@@ -61,8 +62,14 @@ export interface TextChange {
         [zoom]="crop.zoom"
         [minZoom]="crop.minZoom"
         [maxZoom]="crop.maxZoom"
+        [rotationDeg]="crop.rotationDeg"
         (zoomInput)="setCropZoom($event)"
         (zoomCommit)="commitCropZoom()"
+        (rotationInput)="setCropRotation($event)"
+        (rotationCommit)="commitCropRotation()"
+        (turn)="turnCropPhoto($event)"
+        (mirror)="mirrorCropPhoto($event)"
+        (resetOrientation)="resetCropOrientation()"
       />
     }
     <div
@@ -126,11 +133,11 @@ export interface TextChange {
       touch-action: none;
     }
 
-    /* Directly below the frame in crop mode, kept inside the canvas. */
+    /* Crop mode panel (204px x 108px + margin): below the frame, kept inside the canvas. */
     .crop-controls {
       position: absolute;
-      top: clamp(0px, var(--anchor-y), calc(100% - 52px));
-      left: clamp(92px, var(--anchor-x), calc(100% - 92px));
+      top: clamp(0px, var(--anchor-y), calc(100% - 112px));
+      left: clamp(102px, var(--anchor-x), calc(100% - 102px));
       transform: translateX(-50%);
     }
 
@@ -264,6 +271,26 @@ export class EditorCanvas {
 
   protected commitCropZoom(): void {
     this.renderer()?.commitCropZoom();
+  }
+
+  protected setCropRotation(fineDeg: number): void {
+    this.renderer()?.setCropRotation(fineDeg);
+  }
+
+  protected commitCropRotation(): void {
+    this.renderer()?.commitCropRotation();
+  }
+
+  protected turnCropPhoto(quarterTurns: 1 | -1): void {
+    this.renderer()?.turnCropPhoto(quarterTurns);
+  }
+
+  protected mirrorCropPhoto(axis: MirrorAxis): void {
+    this.renderer()?.mirrorCropPhoto(axis);
+  }
+
+  protected resetCropOrientation(): void {
+    this.renderer()?.resetCropOrientation();
   }
 
   /** Draws the scene; fits the view after a page size or orientation change. */

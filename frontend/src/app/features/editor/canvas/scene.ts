@@ -1,7 +1,12 @@
 // Input model of the collage renderer. Pure types and helpers: no Angular, no Konva.
 import type { BackgroundSettings, BorderSettings, PageSize } from '../../../core/models/collage';
-import { isPlaced, photoFileUrl } from '../../../core/models/photo';
-import type { NormalizedRect, Photo, PhotoProps } from '../../../core/models/photo';
+import { imageOrientation, isPlaced, photoFileUrl } from '../../../core/models/photo';
+import type {
+  ImageOrientation,
+  NormalizedRect,
+  Photo,
+  PhotoProps,
+} from '../../../core/models/photo';
 import type { Shadow } from '../../../core/models/shadow';
 import type { TextProps } from '../../../core/models/text';
 import type { EditorSelection } from '../selection';
@@ -111,7 +116,10 @@ export function elementsByZ(scene: Pick<Scene, 'photos' | 'texts'>): SceneElemen
   return elements.sort((a, b) => a.z - b.z).map(({ element }) => element);
 }
 
-/** True if both props have the same frame (centre, size, rotation) and crop; z, border and shadow are ignored. */
+/**
+ * True if both props have the same frame (centre, size, rotation), crop and image orientation; z, border and
+ * shadow are ignored.
+ */
 export function sameGeometry(a: PhotoProps, b: PhotoProps): boolean {
   return (
     a.cxMm === b.cxMm &&
@@ -119,8 +127,14 @@ export function sameGeometry(a: PhotoProps, b: PhotoProps): boolean {
     a.widthMm === b.widthMm &&
     a.heightMm === b.heightMm &&
     a.rotationDeg === b.rotationDeg &&
-    sameCrop(a.crop, b.crop)
+    sameCrop(a.crop, b.crop) &&
+    sameOrientation(imageOrientation(a), imageOrientation(b))
   );
+}
+
+/** True if both orientations have the same rotation and mirror. */
+export function sameOrientation(a: ImageOrientation, b: ImageOrientation): boolean {
+  return a.rotationDeg === b.rotationDeg && a.mirrored === b.mirrored;
 }
 
 /** True if both crops are the same rectangle. */

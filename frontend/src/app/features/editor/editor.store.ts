@@ -10,15 +10,30 @@ import {
   normalizeSettings,
 } from '../../core/models/collage';
 import { SaveLayoutRequest } from '../../core/models/layout';
-import { ImportResult, isPlaced, Photo, PhotoAdjust, PhotoProps } from '../../core/models/photo';
+import {
+  imageOrientation,
+  ImportResult,
+  isPlaced,
+  Photo,
+  PhotoAdjust,
+  PhotoProps,
+} from '../../core/models/photo';
 import type { Shadow } from '../../core/models/shadow';
 import { CollageText, TextProps } from '../../core/models/text';
 import { ConfirmService } from '../../shared/confirm-dialog/confirm.service';
 import { errorMessage } from '../../shared/error-message';
 import { NotificationService } from '../../shared/notification.service';
-import { arrangePhotos, FrameMap, placeBesidePage, resolveCentrePhotoId } from './arrange/arrange';
+import {
+  ArrangePhoto,
+  arrangePhotos,
+  FrameMap,
+  placeBesidePage,
+  resolveCentrePhotoId,
+} from './arrange/arrange';
 import { AutoSaver } from './auto-saver';
 import { ExportContent } from './export/page-export';
+import { coverCrop, imageAspect } from './geometry/crop';
+import { turnedImageSize } from './geometry/image-orientation';
 import { PreloadedImages, renderThumbnail } from './canvas/page-image-renderer';
 import { ThumbnailUpdater } from './thumbnail-updater';
 import { LayoutSnapshot, restoreSnapshot, takeSnapshot } from './layout-snapshot';
@@ -695,11 +710,13 @@ export class EditorStore {
 
   /**
    * Arranges all photos with the current settings (not committed). Placed photos keep their own
-   * border and shadow (look, not layout); not placed photos get the collage defaults.
+   * border, shadow, adjustment, image rotation and mirror (look, not layout); not placed photos get
+   * the collage defaults. A turned photo is arranged with its turned image size (see `asTurned`).
    */
   private arrangeAll(): void {
     const photos = this.photosSignal();
-    this.applyFrames(keepLook(arrangePhotos(photos, this.requireSettings()), photos));
+    const frames = arrangePhotos(photos.map(asTurned), this.requireSettings());
+    this.applyFrames(keepLook(frames, photos));
     this.layoutIsArrangement = true;
   }
 
@@ -904,20 +921,33 @@ function sameOptionalShadow(a: Shadow | null, b: Shadow | null): boolean {
 }
 
 /**
- * The arrangement frames with the `border`, `shadow` and `adjust` of the photos that are placed
- * already. A missing `border` or `shadow` stays missing (collage default), a missing `adjust` stays
- * missing (no adjustment). Frames of not placed photos are unchanged.
+ * The photo as the arrangement sees it: a placed photo that is turned by a quarter turn of 90° or
+ * 270° (nearest to its image rotation) has its width and height exchanged.
+ */
+function asTurned(photo: Photo): ArrangePhoto {
+  const { id, props } = photo;
+  return isPlaced(props)
+    ? { id, ...turnedImageSize(photo, imageOrientation(props).rotationDeg) }
+    : photo;
+}
+
+/**
+ * The arrangement frames with the `border`, `shadow`, `adjust`, `imageRotationDeg` and `mirrored` of
+ * the photos that are placed already. A missing field stays missing (`border`, `shadow`: collage
+ * default; else no adjustment, no rotation, not mirrored). A rotated photo gets a new centred cover
+ * crop for its frame, made with the real image size and the rotation; all other crops stay as
+ * arranged. Frames of not placed photos are unchanged.
  */
 function keepLook(frames: FrameMap, photos: readonly Photo[]): FrameMap {
-  const propsById = new Map(photos.map((photo) => [photo.id, photo.props]));
+  const photosById = new Map(photos.map((photo) => [photo.id, photo]));
   const kept: FrameMap = new Map();
   for (const [id, frame] of frames) {
-    const props = propsById.get(id);
-    if (!props || !isPlaced(props)) {
+    const photo = photosById.get(id);
+    if (!photo || !isPlaced(photo.props)) {
       kept.set(id, frame);
       continue;
     }
-    const { border, shadow, adjust } = props;
+    const { border, shadow, adjust, imageRotationDeg, mirrored } = photo.props;
     const look: PhotoProps = { ...frame };
     if (border !== undefined) {
       look.border = border;
@@ -927,6 +957,21 @@ function keepLook(frames: FrameMap, photos: readonly Photo[]): FrameMap {
     }
     if (adjust !== undefined) {
       look.adjust = adjust;
+    }
+    if (imageRotationDeg !== undefined) {
+      look.imageRotationDeg = imageRotationDeg;
+    }
+    if (mirrored !== undefined) {
+      look.mirrored = mirrored;
+    }
+    const { rotationDeg } = imageOrientation(photo.props);
+    if (rotationDeg !== 0) {
+      look.crop = coverCrop(
+        imageAspect(photo.widthPx, photo.heightPx),
+        frame.widthMm / frame.heightMm,
+        undefined,
+        rotationDeg,
+      );
     }
     kept.set(id, look);
   }

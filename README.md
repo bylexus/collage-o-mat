@@ -21,7 +21,7 @@ A Photo collage web app inspired by CollageIt! Pro, in Go / Angular.
 * **Gradient fills** (linear, radial) for colour borders, Polaroid cards and texts, with an opacity per colour
 * Border margins, paddings
 * Free placement and rotation
-* Crop photos inside their frame (pan, zoom)
+* **Crop photos inside their frame**: pan, zoom, free rotation with a helper grid (e.g. to level a tilted horizon), 90° turns, horizontal and vertical mirror
 * Photo adjustments (non-destructive): brightness, contrast, colour tint (e.g. sepia, greyscale)
 * Display lengths in mm or px
 * **Snap grid** to align photos and texts

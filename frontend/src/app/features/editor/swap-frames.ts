@@ -1,4 +1,5 @@
 // Swap of the frames of two photos. Pure function: no Angular, no DOM.
+import { imageOrientation } from '../../core/models/photo';
 import type { NormalizedRect, PhotoProps } from '../../core/models/photo';
 import { coverCrop, imageAspect } from './geometry/crop';
 import type { ImageSize } from './geometry/transform';
@@ -11,8 +12,9 @@ export interface FramedPhoto {
 
 /**
  * Swaps the places of two photos: each photo gets the frame of the other (centre, size, rotation,
- * z). Its crop is the largest cover crop of its own image for the new frame, centred on the centre of
- * its current crop and clamped inside the image. The border stays with the photo.
+ * z). Its crop is the largest cover crop of its own image for the new frame at its own image rotation,
+ * centred on the centre of its current crop and clamped inside the image. The border, image rotation
+ * and mirror stay with the photo.
  * Returns the new props of `a` and of `b`.
  */
 export function swapFrames(a: FramedPhoto, b: FramedPhoto): [PhotoProps, PhotoProps] {
@@ -21,7 +23,8 @@ export function swapFrames(a: FramedPhoto, b: FramedPhoto): [PhotoProps, PhotoPr
 
 /**
  * `photo` moved into the frame of `frame`, with a maximal cover crop for the new frame centred on the
- * centre of the photo's current crop (clamped inside the image).
+ * centre of the photo's current crop (clamped inside the image). The crop uses the image rotation of
+ * the photo.
  */
 function inFrameOf(photo: FramedPhoto, frame: PhotoProps): PhotoProps {
   const { cxMm, cyMm, widthMm, heightMm, rotationDeg, z } = frame;
@@ -37,6 +40,7 @@ function inFrameOf(photo: FramedPhoto, frame: PhotoProps): PhotoProps {
       imageAspect(photo.image.widthPx, photo.image.heightPx),
       widthMm / heightMm,
       centreOf(photo.props.crop),
+      imageOrientation(photo.props).rotationDeg,
     ),
   };
 }

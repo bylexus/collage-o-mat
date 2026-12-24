@@ -1,6 +1,7 @@
 // Frame resize and crop pan/zoom math. Pure functions: no Angular, no DOM, no Konva.
-import type { NormalizedRect, PhotoProps } from '../../../core/models/photo';
-import { coverCrop, imageAspect } from './crop';
+import { imageOrientation } from '../../../core/models/photo';
+import type { ImageOrientation, NormalizedRect, PhotoProps } from '../../../core/models/photo';
+import { cosSin, coverCrop, cropInsideImage, imageAspect } from './crop';
 import { frameSide } from './frame-size';
 import { clamp, finiteOr, isPositiveFinite } from './numbers';
 
@@ -25,14 +26,8 @@ interface NormalizedPoint {
   y: number;
 }
 
-/**
- * Smallest crop side in normalized image coordinates, applied to the larger normalized side of the crop
- * (0.05 = 5 % of the image side, i.e. at most 20× zoom).
- */
-export const MIN_CROP_SIZE = 0.05;
-
-/** Largest crop side in normalized image coordinates (the whole image side). */
-const MAX_CROP_SIZE = 1;
+/** Smallest crop as a part of the cover crop (0.05 = at most 20× zoom). */
+const MIN_CROP_SIZE = 0.05;
 
 /** Degrees in a full turn. */
 const FULL_TURN_DEG = 360;
@@ -72,6 +67,7 @@ export function applyFrameBox(
           imageAspect(image.widthPx, image.heightPx),
           widthMm / heightMm,
           cropCentre(props.crop),
+          imageOrientation(props).rotationDeg,
         );
   return {
     ...props,
@@ -86,7 +82,8 @@ export function applyFrameBox(
 
 /**
  * Crop mode, drag: moves the image inside the frame by a delta in frame-local mm (positive dx = image moves
- * right, so the crop moves left). The crop keeps its size and stays inside the image (0..1).
+ * right). The crop keeps its size and stays inside the image. `frameWidthMm` / `frameHeightMm` are the size of
+ * the crop in mm as it is drawn.
  *
  * A non-finite delta counts as 0. An invalid frame size or crop size returns `crop` unchanged (same object).
  */
@@ -96,51 +93,121 @@ export function panCrop(
   dyMm: number,
   frameWidthMm: number,
   frameHeightMm: number,
+  image: ImageSize,
+  orientation: ImageOrientation,
 ): NormalizedRect {
   if (!isPositiveFinite(frameWidthMm) || !isPositiveFinite(frameHeightMm) || !hasValidSize(crop)) {
     return crop;
   }
-  const dxCrop = (finiteOr(dxMm, 0) / frameWidthMm) * crop.width;
-  const dyCrop = (finiteOr(dyMm, 0) / frameHeightMm) * crop.height;
-  return {
-    x: cropStart(crop.x - dxCrop, crop.width, crop.x),
-    y: cropStart(crop.y - dyCrop, crop.height, crop.y),
-    width: crop.width,
-    height: crop.height,
-  };
+  const dx = -finiteOr(dxMm, 0) / frameWidthMm;
+  const dy = -finiteOr(dyMm, 0) / frameHeightMm;
+  return moveCrop(crop, dx, dy, crop, image, orientation);
 }
 
 /**
  * Crop mode, zoom: scales the crop by `1 / factor` (factor > 1 = zoom in) around `anchor` (normalized point
- * in the frame, 0..1; default the frame centre). The crop keeps its aspect, stays inside the image and is
- * never larger than the cover crop nor smaller than `MIN_CROP_SIZE` of the image.
+ * in the frame along the frame axes, 0..1; default the frame centre). The crop keeps its aspect, stays inside
+ * the image and is never larger than the cover crop at this rotation nor smaller than `MIN_CROP_SIZE` of it.
  *
  * - The image point under `anchor` stays under it, unless the size limits or the image edges clamp the crop.
- * - The aspect is kept in normalized coordinates (`width / height` constant); the largest crop with that
- *   aspect inside 0..1 has its larger side = 1, which is the cover crop size for the frame.
  * - A non-positive or non-finite factor, or an invalid crop size, returns `crop` unchanged (same object).
  *   A non-finite anchor coordinate uses the frame centre; the anchor is limited to 0..1.
  */
 export function zoomCrop(
   crop: NormalizedRect,
   factor: number,
-  anchor: { x: number; y: number } = { x: 0.5, y: 0.5 },
+  anchor: { x: number; y: number },
+  image: ImageSize,
+  orientation: ImageOrientation,
 ): NormalizedRect {
   if (!isPositiveFinite(factor) || !hasValidSize(crop)) {
     return crop;
   }
-  const largerSide = Math.max(crop.width, crop.height);
-  const scale = clamp(largerSide / factor, MIN_CROP_SIZE, MAX_CROP_SIZE) / largerSide;
-  const width = crop.width * scale;
-  const height = crop.height * scale;
-  const anchorX = clamp(anchor.x, 0, 1, FRAME_CENTER.x);
-  const anchorY = clamp(anchor.y, 0, 1, FRAME_CENTER.y);
-  return {
-    x: cropStart(crop.x + anchorX * (crop.width - width), width, crop.x),
-    y: cropStart(crop.y + anchorY * (crop.height - height), height, crop.y),
-    width,
-    height,
-  };
+  const zoom = clamp(cropZoom(crop, image, orientation) * factor, 1, 1 / MIN_CROP_SIZE);
+  const size = cropOfZoom(crop, zoom, image, orientation);
+  const anchorX = clamp(anchor.x, 0, 1, FRAME_CENTER.x) - FRAME_CENTER.x;
+  const anchorY = clamp(anchor.y, 0, 1, FRAME_CENTER.y) - FRAME_CENTER.y;
+  const shrink = 1 - size.width / crop.width;
+  return moveCrop(crop, anchorX * shrink, anchorY * shrink, size, image, orientation);
+}
+
+/** Zoom of a crop: width of the cover crop at this rotation / crop width (1 = largest crop). */
+export function cropZoom(
+  crop: NormalizedRect,
+  image: ImageSize,
+  orientation: ImageOrientation,
+): number {
+  return coverOf(crop, image, orientation).width / crop.width;
+}
+
+/**
+ * The crop after a change of the rotation or mirror from `from` to `to`: same image point at the frame
+ * centre (moved only as far as necessary to stay inside the image), same frame aspect and same zoom value.
+ * An invalid crop size returns `crop` unchanged (same object).
+ */
+export function reorientCrop(
+  crop: NormalizedRect,
+  image: ImageSize,
+  from: ImageOrientation,
+  to: ImageOrientation,
+): NormalizedRect {
+  if (!hasValidSize(crop)) {
+    return crop;
+  }
+  const size = cropOfZoom(crop, cropZoom(crop, image, from), image, to);
+  return moveCrop(crop, 0, 0, size, image, to);
+}
+
+/** Cover crop with the frame aspect of `crop` at the rotation. */
+function coverOf(
+  crop: NormalizedRect,
+  image: ImageSize,
+  orientation: ImageOrientation,
+): NormalizedRect {
+  const aspect = imageAspect(image.widthPx, image.heightPx);
+  const frameAspect = (crop.width / crop.height) * aspect;
+  return coverCrop(aspect, frameAspect, cropCentre(crop), orientation.rotationDeg);
+}
+
+/** Size of the crop with the frame aspect of `crop` and the given zoom at the rotation. */
+function cropOfZoom(
+  crop: NormalizedRect,
+  zoom: number,
+  image: ImageSize,
+  orientation: ImageOrientation,
+): { width: number; height: number } {
+  const cover = coverOf(crop, image, orientation);
+  return { width: cover.width / zoom, height: cover.height / zoom };
+}
+
+/**
+ * Moves the centre of `crop` by a part of its sides along the frame axes (1 = one crop width / height), gives
+ * it the size `size` and keeps it inside the image. The move is converted into the image axes: turned back by
+ * the rotation, then the mirror.
+ */
+function moveCrop(
+  crop: NormalizedRect,
+  dx: number,
+  dy: number,
+  size: { width: number; height: number },
+  image: ImageSize,
+  orientation: ImageOrientation,
+): NormalizedRect {
+  const aspect = imageAspect(image.widthPx, image.heightPx);
+  const { cos, sin } = cosSin(orientation.rotationDeg);
+  // Unit: image height = 1.
+  const frameX = dx * crop.width * aspect;
+  const frameY = dy * crop.height;
+  const imageX = (frameX * cos + frameY * sin) * (orientation.mirrored ? -1 : 1);
+  const imageY = frameY * cos - frameX * sin;
+  const centre = cropCentre(crop);
+  return cropInsideImage(
+    { x: centre.x + imageX / aspect, y: centre.y + imageY },
+    size.width,
+    size.height,
+    aspect,
+    orientation.rotationDeg,
+  );
 }
 
 /** Rotation in degrees normalized to (-180, 180]; a non-finite value gives 0. */
@@ -161,13 +228,4 @@ function cropCentre(crop: NormalizedRect): NormalizedPoint {
 /** True if both crop sides are finite and greater than 0. */
 function hasValidSize(crop: NormalizedRect): boolean {
   return isPositiveFinite(crop.width) && isPositiveFinite(crop.height);
-}
-
-/**
- * Start of a crop side of length `size`, limited so the side stays inside 0..1. A non-finite `start` uses
- * `fallback` (also limited).
- */
-function cropStart(start: number, size: number, fallback: number): number {
-  const maxStart = Math.max(0, 1 - size);
-  return clamp(finiteOr(start, fallback), 0, maxStart);
 }

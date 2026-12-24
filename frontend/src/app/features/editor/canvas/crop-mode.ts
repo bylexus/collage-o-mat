@@ -1,21 +1,23 @@
-// Crop mode of one photo: pan and zoom the image inside its frame. Plain class without Angular.
+// Crop mode of one photo: pan, zoom, rotate and mirror the image inside its frame. Plain class without Angular.
 import Konva from 'konva/lib/Core';
 import type { KonvaEventObject } from 'konva/lib/Node';
 import { Image as KonvaImage } from 'konva/lib/shapes/Image';
 import { Rect as KonvaRect } from 'konva/lib/shapes/Rect';
-import type { NormalizedRect, PhotoProps } from '../../../core/models/photo';
-import { coverPart } from '../border-geometry';
-import { coverCrop } from '../geometry/crop';
-import type { Rect } from '../geometry/rect';
+import { imageOrientation } from '../../../core/models/photo';
+import type { ImageOrientation, NormalizedRect, PhotoProps } from '../../../core/models/photo';
+import { joinRotation, splitRotation } from '../geometry/image-orientation';
+import type { SplitRotation } from '../geometry/image-orientation';
 import { clamp } from '../geometry/numbers';
-import { panCrop, zoomCrop } from '../geometry/transform';
+import { cropZoom, panCrop, reorientCrop, zoomCrop } from '../geometry/transform';
 import type { ImageSize } from '../geometry/transform';
 import { SELECTION_COLOR, SELECTION_STROKE_PX } from './canvas-theme';
+import { CropGrid } from './crop-grid';
 import { bottomCentreOf } from './element-anchor';
+import { imagePlacement } from './image-placement';
 import type { PhotoView } from './photo-view';
 import { pointInElement } from './pointer';
 import type { PressGestureTracker } from './press-gesture';
-import { sameCrop, sameGeometry, ScenePhoto } from './scene';
+import { sameCrop, sameGeometry, sameOrientation, ScenePhoto } from './scene';
 import { Point, wheelZoomFactor } from './viewport';
 
 /** Konva event namespace of the crop mode listeners on the photo group. */
@@ -26,6 +28,12 @@ const GHOST_OPACITY = 0.35;
 export const CROP_MIN_ZOOM = 1;
 /** Largest crop zoom (crop width = cover crop width / zoom). */
 export const CROP_MAX_ZOOM = 5;
+/** Largest fine rotation to both sides of the current quarter turn (degrees). */
+export const CROP_MAX_FINE_ROTATION_DEG = 45;
+/** Rotations are multiples of 1 / this value (0.1°), without float noise. */
+const ROTATION_STEPS_PER_DEG = 10;
+/** A relative zoom change below this is float noise (no change). */
+const ZOOM_TOLERANCE = 1e-9;
 /** A wheel zoom is committed this long after its last change (ms). */
 const ZOOM_COMMIT_DELAY_MS = 300;
 /** `MouseEvent.button` of the primary (left) button. */
@@ -33,23 +41,33 @@ const PRIMARY_BUTTON = 0;
 const ESCAPE_KEY = 'Escape';
 /** Normalized centre of the frame (zoom anchor of the slider). */
 const FRAME_CENTRE: Readonly<Point> = { x: 0.5, y: 0.5 };
+/** The photo as it was taken: not rotated, not mirrored. */
+const DEFAULT_ORIENTATION: Readonly<ImageOrientation> = { rotationDeg: 0, mirrored: false };
 
-/** What the crop mode controls (zoom slider) show. */
+/** Mirror direction as the user sees the photo: left-right or top-bottom along the frame axes. */
+export type MirrorAxis = 'horizontal' | 'vertical';
+
+/** What the crop mode controls (zoom, rotation) show. */
 export interface CropModeState {
   photoId: number;
   /** Current zoom, `CROP_MIN_ZOOM`..`CROP_MAX_ZOOM`. */
   zoom: number;
   minZoom: number;
   maxZoom: number;
+  /**
+   * Fine rotation relative to the current quarter turn, in 0.1° steps,
+   * -`CROP_MAX_FINE_ROTATION_DEG`..`CROP_MAX_FINE_ROTATION_DEG`.
+   */
+  rotationDeg: number;
   /** Container px: horizontal centre and bottom of the frame's bounding box (rotation included). */
   anchor: Point;
 }
 
 /** Events of the crop mode to its owner. */
 export interface CropModeCallbacks {
-  /** A committed crop change: the complete new props of the photo. */
+  /** A committed change of the crop, rotation or mirror: the complete new props of the photo. */
   onCommit: (photoId: number, props: PhotoProps) => void;
-  /** The zoom changed, or crop mode ended (`null`). */
+  /** The zoom or rotation changed, or crop mode ended (`null`). */
   onStateChange: (state: CropModeState | null) => void;
 }
 
@@ -57,10 +75,32 @@ export interface CropModeCallbacks {
 interface CropSession {
   view: PhotoView;
   image: ImageSize;
-  /** Props at the start or of the last commit; a scene with another frame or crop ends crop mode. */
+  /**
+   * Props at the start or of the last commit; a scene with another frame, crop, rotation or mirror
+   * ends crop mode.
+   */
   props: PhotoProps;
-  /** The crop shown now; ahead of `props.crop` until it is committed. */
+  /** Crop, rotation and mirror shown now; ahead of `props` until they are committed. */
+  shown: OrientedCrop;
+  /**
+   * The shown rotation as quarter turns and fine angle. Kept, not derived from the total angle:
+   * that is ambiguous at ±45°.
+   */
+  turn: SplitRotation;
+  /**
+   * State after the last pan or zoom (or the start). Each rotation and mirror is calculated from it,
+   * not from the shown crop: a crop that had to move away from the image edge at one angle is back
+   * at the initial place at the initial angle (rotation gesture, 4 quarter turns).
+   */
+  base: OrientedCrop;
+  /** True from the first `setRotation` until the next commit. */
+  rotating: boolean;
+}
+
+/** A crop with the rotation and mirror it belongs to. */
+interface OrientedCrop {
   crop: NormalizedRect;
+  orientation: ImageOrientation;
 }
 
 /** A drag inside the frame. */
@@ -73,7 +113,8 @@ interface PanGesture {
 
 /**
  * Crop mode of one photo. The full source image is shown semi-transparent around the frame (lined
- * up with the frame content, rotation included) with an outline of the image area on top.
+ * up with the frame content, rotation included) with a helper grid and an outline of the image area
+ * on top.
  *
  * The image area is where `PhotoView` draws the image (`PhotoView.imageLayout`): the frame, or the
  * inner area of a Polaroid border. With a Polaroid only the centred cover part of the stored crop is
@@ -84,10 +125,15 @@ interface PanGesture {
  * - Wheel over the frame (see `handleWheel`) zooms the crop; committed `ZOOM_COMMIT_DELAY_MS`
  *   after the last change.
  * - `setZoom` (slider) zooms the crop live; `commitZoom` commits it (slider released).
+ * - `setRotation` (slider) rotates the image live; `commitRotation` commits it.
+ * - `turn`, `mirror` and `resetOrientation` are committed at once.
+ * - Zoom, rotation and pan are separate commits (undo steps): the start of one commits a pending
+ *   other one.
  * - `Esc` ends crop mode (pending changes are committed); the owner ends it for other reasons.
  *
- * The owner must call `sync` after each scene update: a changed frame or crop of the photo (undo,
- * re-arrange) or its removal ends crop mode and drops an uncommitted zoom.
+ * The owner must call `sync` after each scene update: a changed frame, crop, rotation or
+ * mirror of the photo (undo, re-arrange) or its removal ends crop mode and drops an uncommitted
+ * change.
  */
 export class CropMode {
   private readonly ghost = new Konva.Group({ listening: false, visible: false });
@@ -96,6 +142,7 @@ export class CropMode {
     opacity: GHOST_OPACITY,
     perfectDrawEnabled: false,
   });
+  private readonly grid = new CropGrid();
   private readonly outline = new KonvaRect({
     stroke: SELECTION_COLOR,
     strokeWidth: SELECTION_STROKE_PX,
@@ -113,7 +160,7 @@ export class CropMode {
     private readonly callbacks: CropModeCallbacks,
   ) {
     this.ghost.add(this.ghostImage);
-    layer.add(this.ghost, this.outline);
+    layer.add(this.ghost, this.grid.group, this.outline);
   }
 
   /** Id of the photo in crop mode, or `null`. */
@@ -124,10 +171,22 @@ export class CropMode {
   /** Starts crop mode for a photo (ends a running one first, committing its changes). */
   start(view: PhotoView, photo: ScenePhoto): void {
     this.end(true);
-    this.session = { view, image: photo.image, props: photo.props, crop: photo.props.crop };
+    const { props } = photo;
+    const shown: OrientedCrop = { crop: props.crop, orientation: imageOrientation(props) };
+    const { quarterTurns, fineDeg } = splitRotation(shown.orientation.rotationDeg);
+    this.session = {
+      view,
+      image: photo.image,
+      props,
+      shown,
+      turn: { quarterTurns, fineDeg: roundRotation(fineDeg) },
+      base: shown,
+      rotating: false,
+    };
     view.group.on(`pointerdown${EVENT_NAMESPACE}`, (event) => this.onPointerDown(event));
     window.addEventListener('keydown', this.onKeyDown, true);
     this.ghost.visible(true);
+    this.grid.group.visible(true);
     this.outline.visible(true);
     this.drawOverlay();
     this.notify();
@@ -148,6 +207,7 @@ export class CropMode {
     session.view.group.off(EVENT_NAMESPACE);
     window.removeEventListener('keydown', this.onKeyDown, true);
     this.ghost.visible(false);
+    this.grid.group.visible(false);
     this.outline.visible(false);
     this.session = null;
     this.layer.batchDraw();
@@ -155,8 +215,8 @@ export class CropMode {
   }
 
   /**
-   * Follows a scene update. The photo keeps crop mode while its frame and crop are the committed
-   * ones (border or z changes are taken over); otherwise crop mode ends without committing.
+   * Follows a scene update. The photo keeps crop mode while its frame, crop, rotation and
+   * mirror are the committed ones (border or z changes are taken over); otherwise crop mode ends without committing.
    */
   sync(view: PhotoView | undefined, photo: ScenePhoto | undefined): void {
     const session = this.session;
@@ -169,7 +229,7 @@ export class CropMode {
     }
     session.props = photo.props;
     session.image = photo.image;
-    view.showCrop(session.crop);
+    view.showCrop(session.shown.crop, session.shown.orientation);
     this.drawOverlay();
   }
 
@@ -183,11 +243,12 @@ export class CropMode {
     return this.session?.view.contains(node) ?? false;
   }
 
-  /** Puts the overlay in front: source image, then the photo, then the frame outline. */
+  /** Puts the overlay in front: source image, then the photo, then grid and outline. */
   raise(): void {
     if (this.session) {
       this.ghost.moveToTop();
       this.session.view.group.moveToTop();
+      this.grid.group.moveToTop();
       this.outline.moveToTop();
     }
   }
@@ -206,12 +267,14 @@ export class CropMode {
     if (local.x < 0 || local.y < 0 || local.x > widthMm || local.y > heightMm) {
       return false;
     }
-    // Anchor: the source point under the pointer, normalized in the crop.
-    const { crop } = session;
-    const source = this.sourcePlacement(session, crop);
+    this.commitRotationBeforeZoom(session);
+    // Anchor: the pointer in the crop along the frame axes. The centre of the crop is at the centre
+    // of the image area, also if only its cover part is drawn (Polaroid).
+    const { image: area } = session.view.imageLayout();
+    const size = this.cropSizeMm(session, session.shown.crop);
     const anchor = {
-      x: ((local.x - source.x) / source.width - crop.x) / crop.width,
-      y: ((local.y - source.y) / source.height - crop.y) / crop.height,
+      x: FRAME_CENTRE.x + (local.x - area.x - area.width / 2) / size.width,
+      y: FRAME_CENTRE.y + (local.y - area.y - area.height / 2) / size.height,
     };
     if (this.zoomBy(wheelZoomFactor(deltaYPx), anchor)) {
       this.scheduleCommit();
@@ -223,6 +286,7 @@ export class CropMode {
   setZoom(zoom: number): void {
     const session = this.session;
     if (session) {
+      this.commitRotationBeforeZoom(session);
       this.cancelCommitTimer();
       this.zoomBy(zoom / this.zoomOf(session), FRAME_CENTRE);
     }
@@ -230,6 +294,65 @@ export class CropMode {
 
   /** Commits the zoom of the slider (slider released). */
   commitZoom(): void {
+    this.commitPending();
+  }
+
+  /** Rotates the image by 90° to the right (1) or left (-1); the fine angle stays. */
+  turn(quarterTurns: 1 | -1): void {
+    this.changeOrientation(({ turn, shown }) => ({
+      turn: { ...turn, quarterTurns: turn.quarterTurns + quarterTurns },
+      mirrored: shown.orientation.mirrored,
+    }));
+  }
+
+  /** Mirrors the image as the user sees it; the angle changes its sign (see the parts of the turn). */
+  mirror(axis: MirrorAxis): void {
+    this.changeOrientation(({ turn, shown }) => ({
+      turn: {
+        quarterTurns: (axis === 'vertical' ? 2 : 0) - turn.quarterTurns,
+        fineDeg: -turn.fineDeg,
+      },
+      mirrored: !shown.orientation.mirrored,
+    }));
+  }
+
+  /** Removes rotation and mirror; the zoom value stays. Nothing if there is nothing to remove. */
+  resetOrientation(): void {
+    const session = this.session;
+    if (session && !sameOrientation(session.shown.orientation, DEFAULT_ORIENTATION)) {
+      this.changeOrientation(() => ({ turn: { quarterTurns: 0, fineDeg: 0 }, mirrored: false }));
+    }
+  }
+
+  /**
+   * Sets the fine angle relative to the current quarter turn while the slider moves (not committed);
+   * limited to ±`CROP_MAX_FINE_ROTATION_DEG` and rounded to 0.1°. An invalid angle is ignored.
+   */
+  setRotation(fineDeg: number): void {
+    const session = this.session;
+    if (!session || !Number.isFinite(fineDeg)) {
+      return;
+    }
+    const limited = roundRotation(
+      clamp(fineDeg, -CROP_MAX_FINE_ROTATION_DEG, CROP_MAX_FINE_ROTATION_DEG),
+    );
+    if (limited === session.turn.fineDeg) {
+      return;
+    }
+    if (!session.rotating) {
+      this.stopPan();
+      this.commitPending();
+      session.rotating = true;
+    }
+    this.showOrientation(
+      session,
+      { ...session.turn, fineDeg: limited },
+      session.shown.orientation.mirrored,
+    );
+  }
+
+  /** Commits the angle of the slider (slider released). */
+  commitRotation(): void {
     this.commitPending();
   }
 
@@ -257,78 +380,101 @@ export class CropMode {
     }
     const zoom = this.zoomOf(session);
     const limitedFactor = clamp(zoom * factor, CROP_MIN_ZOOM, CROP_MAX_ZOOM) / zoom;
-    if (limitedFactor === 1) {
+    if (Math.abs(limitedFactor - 1) < ZOOM_TOLERANCE) {
       return false;
     }
-    this.showCrop(session, zoomCrop(session.crop, limitedFactor, anchor));
+    const { crop, orientation } = session.shown;
+    this.showCrop(session, zoomCrop(crop, limitedFactor, anchor, session.image, orientation));
     this.notify();
     return true;
   }
 
-  /** Zoom of the shown crop: cover crop width / crop width. */
-  private zoomOf(session: CropSession): number {
-    const { props, image, crop } = session;
-    const cover = coverCrop(image.widthPx / image.heightPx, props.widthMm / props.heightMm);
-    return cover.width / crop.width;
+  /** Zoom of the shown crop (1 = largest crop at the shown rotation). */
+  private zoomOf({ image, shown }: CropSession): number {
+    return cropZoom(shown.crop, image, shown.orientation);
   }
 
+  /** A rotation that is not committed yet is its own change (undo step), separate from a zoom. */
+  private commitRotationBeforeZoom(session: CropSession): void {
+    if (session.rotating) {
+      this.commitPending();
+    }
+  }
+
+  /** Changes rotation and mirror as one own commit (pending changes are committed before). */
+  private changeOrientation(
+    change: (session: CropSession) => { turn: SplitRotation; mirrored: boolean },
+  ): void {
+    const session = this.session;
+    if (!session) {
+      return;
+    }
+    this.stopPan();
+    this.commitPending();
+    const { turn, mirrored } = change(session);
+    this.showOrientation(session, turn, mirrored);
+    this.commitPending();
+  }
+
+  /** Shows the image with another rotation and mirror; the crop is calculated from `session.base`. */
+  private showOrientation(session: CropSession, turn: SplitRotation, mirrored: boolean): void {
+    const { base, image } = session;
+    session.turn = { quarterTurns: turn.quarterTurns, fineDeg: roundRotation(turn.fineDeg) };
+    const orientation = { rotationDeg: roundRotation(joinRotation(session.turn)), mirrored };
+    const crop = sameOrientation(orientation, base.orientation)
+      ? base.crop
+      : reorientCrop(base.crop, image, base.orientation, orientation);
+    this.show(session, { crop, orientation });
+    this.notify();
+  }
+
+  /** Shows a panned or zoomed crop; the next rotation starts from it. */
   private showCrop(session: CropSession, crop: NormalizedRect): void {
-    session.crop = crop;
-    session.view.showCrop(crop);
+    session.base = { crop, orientation: session.shown.orientation };
+    this.show(session, session.base);
+  }
+
+  private show(session: CropSession, shown: OrientedCrop): void {
+    session.shown = shown;
+    session.view.showCrop(shown.crop, shown.orientation);
     this.drawOverlay();
     this.layer.batchDraw();
   }
 
   /**
-   * Placement of the whole source image in frame-local mm for `crop`: the drawn part of the crop
-   * (the crop itself, or its cover part with a Polaroid) fills the view's image area. So the whole
-   * image is `area.width / part.width` wide and starts at `-part.x` of that width before the area
-   * (same for y). Without a border the area is the frame and the part is the crop.
+   * Size of the whole crop in frame-local mm as it is drawn. Without a border it is the frame; with
+   * a Polaroid it is larger than the image area (only the cover part of the crop is visible).
    */
-  private sourcePlacement(session: CropSession, crop: NormalizedRect): Rect {
-    const { image: area, cover } = session.view.imageLayout();
-    let part = crop;
-    if (cover) {
-      const { widthPx, heightPx } = session.image;
-      const px = coverPart(
-        {
-          x: crop.x * widthPx,
-          y: crop.y * heightPx,
-          width: crop.width * widthPx,
-          height: crop.height * heightPx,
-        },
-        area.width,
-        area.height,
-      );
-      part = {
-        x: px.x / widthPx,
-        y: px.y / heightPx,
-        width: px.width / widthPx,
-        height: px.height / heightPx,
-      };
-    }
-    const width = area.width / part.width;
-    const height = area.height / part.height;
-    return { x: area.x - part.x * width, y: area.y - part.y * height, width, height };
+  private cropSizeMm(
+    session: CropSession,
+    crop: NormalizedRect,
+  ): { width: number; height: number } {
+    const { view, image, shown } = session;
+    const { scaleY: mmPerPx } = imagePlacement(crop, shown.orientation, image, view.imageLayout());
+    return {
+      width: crop.width * image.widthPx * mmPerPx,
+      height: crop.height * image.heightPx * mmPerPx,
+    };
   }
 
-  /** Lines the ghost up with the drawn image and puts the outline on the image area. */
+  /** Lines the ghost up with the drawn image and puts grid and outline on the image area. */
   private drawOverlay(): void {
     const session = this.session;
     if (!session) {
       return;
     }
-    const { view, crop } = session;
+    const { view, image, shown } = session;
     const frame = view.frameTransform();
-    const placement = this.sourcePlacement(session, crop);
-    const area = view.imageLayout().image;
+    const layout = view.imageLayout();
+    const area = layout.image;
     const source = view.loadedImage();
     this.ghost.setAttrs(frame);
     this.ghostImage.setAttrs({
       image: source ?? undefined,
       visible: source !== null,
-      ...placement,
+      ...imagePlacement(shown.crop, shown.orientation, image, layout),
     });
+    this.grid.update(frame, area);
     this.outline.setAttrs({
       ...frame,
       offsetX: frame.offsetX - area.x,
@@ -346,6 +492,7 @@ export class CropMode {
         zoom: this.zoomOf(session),
         minZoom: CROP_MIN_ZOOM,
         maxZoom: CROP_MAX_ZOOM,
+        rotationDeg: session.turn.fineDeg,
         anchor: bottomCentreOf(session.view.group),
       });
     }
@@ -363,14 +510,22 @@ export class CropMode {
     }
   }
 
-  /** Commits the shown crop if it differs from the committed one. */
+  /** Commits the shown crop, rotation and mirror if they differ from the committed ones. */
   private commitPending(): void {
     this.cancelCommitTimer();
     const session = this.session;
-    if (!session || sameCrop(session.crop, session.props.crop)) {
+    if (!session) {
       return;
     }
-    session.props = { ...session.props, crop: session.crop };
+    session.rotating = false;
+    const { props, shown } = session;
+    if (
+      sameCrop(shown.crop, props.crop) &&
+      sameOrientation(shown.orientation, imageOrientation(props))
+    ) {
+      return;
+    }
+    session.props = withOrientedCrop(props, shown);
     this.callbacks.onCommit(session.view.id, session.props);
   }
 
@@ -380,12 +535,12 @@ export class CropMode {
     if (!session || evt.button !== PRIMARY_BUTTON || this.pan) {
       return;
     }
-    // A pending zoom is its own change (undo step), separate from the pan.
+    // A pending zoom or rotation is its own change (undo step), separate from the pan.
     this.commitPending();
     this.pan = {
       pointerId: evt.pointerId,
       start: session.view.toLocal(this.pointerOf(evt)),
-      startCrop: session.crop,
+      startCrop: session.shown.crop,
     };
     window.addEventListener('pointermove', this.onPanMove);
     window.addEventListener('pointerup', this.onPanEnd);
@@ -394,7 +549,7 @@ export class CropMode {
 
   /**
    * Pans from the start crop by the pointer movement in frame-local mm (clamping stays exact). The
-   * crop's size in mm is taken from the drawn placement, so the image moves 1:1 with the pointer.
+   * crop's size in mm is the one it is drawn with, so the image moves 1:1 with the pointer.
    */
   private readonly onPanMove = (event: PointerEvent): void => {
     const pan = this.pan;
@@ -403,13 +558,15 @@ export class CropMode {
       return;
     }
     const local = session.view.toLocal(this.pointerOf(event));
-    const source = this.sourcePlacement(session, pan.startCrop);
+    const size = this.cropSizeMm(session, pan.startCrop);
     const crop = panCrop(
       pan.startCrop,
       local.x - pan.start.x,
       local.y - pan.start.y,
-      source.width * pan.startCrop.width,
-      source.height * pan.startCrop.height,
+      size.width,
+      size.height,
+      session.image,
+      session.shown.orientation,
     );
     this.gestures.markGesture();
     this.showCrop(session, crop);
@@ -441,4 +598,25 @@ export class CropMode {
   private pointerOf(event: MouseEvent): Point {
     return pointInElement(this.layer.getStage().container(), event);
   }
+}
+
+/** Rotation in degrees rounded to 0.1° (`+ 0` turns a possible -0 into 0). */
+function roundRotation(rotationDeg: number): number {
+  return Math.round(rotationDeg * ROTATION_STEPS_PER_DEG) / ROTATION_STEPS_PER_DEG + 0;
+}
+
+/**
+ * The props with another crop, rotation and mirror. Default values are only written over existing
+ * ones, so photos that were never rotated or mirrored keep their props without these fields.
+ */
+function withOrientedCrop(props: PhotoProps, { crop, orientation }: OrientedCrop): PhotoProps {
+  const { rotationDeg, mirrored } = orientation;
+  return {
+    ...props,
+    crop,
+    ...(rotationDeg !== 0 || props.imageRotationDeg !== undefined
+      ? { imageRotationDeg: rotationDeg }
+      : {}),
+    ...(mirrored || props.mirrored !== undefined ? { mirrored } : {}),
+  };
 }

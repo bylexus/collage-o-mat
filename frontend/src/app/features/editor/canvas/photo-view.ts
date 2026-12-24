@@ -8,12 +8,18 @@ import type { GetClientRectConfig } from 'konva/lib/Node';
 import { Shape } from 'konva/lib/Shape';
 import type { IRect } from 'konva/lib/types';
 import { BorderSettings, defaultCollageSettings, PageSize } from '../../../core/models/collage';
-import type { NormalizedRect, PhotoAdjust, PhotoProps } from '../../../core/models/photo';
+import { imageOrientation } from '../../../core/models/photo';
+import type {
+  ImageOrientation,
+  NormalizedRect,
+  PhotoAdjust,
+  PhotoProps,
+} from '../../../core/models/photo';
 import type { Shadow } from '../../../core/models/shadow';
-import { BorderLayout, borderLayout, CornersLayout, coverPart } from '../border-geometry';
+import { BorderLayout, borderLayout, CornersLayout } from '../border-geometry';
 import { fullCrop } from '../geometry/crop';
 import { pageRect } from '../geometry/rect';
-import type { FrameBox } from '../geometry/transform';
+import type { FrameBox, ImageSize } from '../geometry/transform';
 import { glassFade } from '../fill';
 import { effectiveBorder } from '../photo-border';
 import { effectiveShadow } from '../photo-shadow';
@@ -22,12 +28,16 @@ import { BackdropBlur } from './backdrop-blur';
 import { DRAG_THRESHOLD_PX } from './canvas-theme';
 import { fillAttrs } from './fill-attrs';
 import { isLoaded } from './image-cache';
+import { drawnPart, imagePlacement } from './image-placement';
+import type { ImageLayout } from './image-placement';
 import { drawRectShadow } from './rect-shadow';
 import type { Point } from './viewport';
 
 /** Konva name of the photo groups. */
 const PHOTO_NAME = 'photo';
 const PLACEHOLDER_FILL = '#c8c8c8';
+/** Konva draws the whole image with a crop of zero size. */
+const NO_CROP = { x: 0, y: 0, width: 0, height: 0 } as const;
 /** Border used before the first `update` (no collage default known yet): type `none`. */
 const FALLBACK_BORDER = defaultCollageSettings().defaultBorder;
 /**
@@ -39,8 +49,9 @@ const CORNER_SHADOW = { color: '#000000', opacity: 0.35, blur: 0.08, offset: 0.0
 
 /**
  * Outer group of a `PhotoView`. Konva measures a group by its children and ignores clips; photo
- * corners stick out of the frame, so with corners the group reports `frameBounds` (frame-local
- * mm, without shadows) instead. The selection transformer (box, handles, resize snapping and
+ * corners stick out of the frame, and so does the node of a rotated or mirrored image (it is the
+ * whole source image). In these cases the group reports `frameBounds` (frame-local mm, without
+ * shadows) instead. The selection transformer (box, handles, resize snapping and
  * scaling) and `bottomCentreOf` then see the frame only, as for the other border types. Measuring
  * for drawing (`_forDrawing`, isolated groups) keeps Konva's own result.
  */
@@ -102,6 +113,10 @@ export interface FrameTransform {
  *    selects the photo) and each has a small fixed soft shadow (`CORNER_SHADOW`), which is not cut
  *    by the frame either.
  *
+ * An image that is rotated or mirrored inside the frame (`imageOrientation`) is drawn as the whole
+ * source image, placed by `imagePlacement` and cut by the clip of its group; without rotation and
+ * mirror only the crop is drawn (Konva `crop`), at the image rect of the layout.
+ *
  * The image is clipped to the inner area and not only drawn under a border stroke: with a stroke on
  * top, the anti-aliased pixels at the outer frame edge mix image and border, and a thin line of the
  * image shows around the border.
@@ -129,8 +144,8 @@ export interface FrameTransform {
  * cost) when the border has no blur.
  *
  * Frame-local coordinates are mm with the origin at the top-left frame corner (both groups).
- * The outer group is a `PhotoGroup`: with photo corners its bounds (selection handles,
- * `bottomCentreOf`) are the frame, without the parts of the corners outside it.
+ * The outer group is a `PhotoGroup`: with photo corners or a rotated / mirrored image its bounds
+ * (selection handles, `bottomCentreOf`) are the frame, without the parts outside it.
  */
 export class PhotoView {
   /** Outer group: position, rotation, drag (the node all other code uses). */
@@ -166,6 +181,8 @@ export class PhotoView {
   /** Border layout of the last `showProps`; decides where and how the crop is drawn. */
   private layout: BorderLayout | null = null;
   private crop: NormalizedRect = fullCrop();
+  /** Rotation and mirror of the image inside the frame. */
+  private orientation: ImageOrientation = { rotationDeg: 0, mirrored: false };
   private adjust: PhotoAdjust | null = null;
   /** Last adjusted copy of the source and the key it was made for; `null` without one. */
   private adjusted: { key: AdjustKey; canvas: HTMLCanvasElement } | null = null;
@@ -272,13 +289,14 @@ export class PhotoView {
     this.content.clip({ x: 0, y: 0, width: widthMm, height: heightMm });
     this.adjust = props.adjust ?? null;
     this.drawBorder(props);
-    this.showCrop(props.crop);
+    this.showCrop(props.crop, imageOrientation(props));
     this.drawShadow(props);
   }
 
-  /** Shows another part of the source image in the frame (crop mode preview). */
-  showCrop(crop: NormalizedRect): void {
+  /** Shows another part, rotation or mirror of the source image in the frame (crop mode preview). */
+  showCrop(crop: NormalizedRect, orientation: ImageOrientation): void {
     this.crop = crop;
+    this.orientation = orientation;
     this.applySource();
   }
 
@@ -295,7 +313,7 @@ export class PhotoView {
    * Where the image is drawn in frame-local mm and whether only the cover part of the crop is drawn
    * there (see `BorderLayout.image` / `cover`). Before the first `showProps`: the frame, no cover.
    */
-  imageLayout(): Pick<BorderLayout, 'image' | 'cover'> {
+  imageLayout(): ImageLayout {
     return (
       this.layout ?? {
         image: { x: 0, y: 0, width: this.frameWidthMm, height: this.frameHeightMm },
@@ -366,17 +384,15 @@ export class PhotoView {
 
   /**
    * Border of the effective border (own or collage default) inside the frame: a filled rect of
-   * frame size with the solid or gradient fill of the layout; the image is placed at the layout's
-   * image rect and clipped to the area inside the border. The crop is applied later by
-   * `applySource` (it uses the stored layout).
+   * frame size with the solid or gradient fill of the layout; the image is clipped to the area
+   * inside the border. The image itself is placed later by `applySource` (it uses the stored
+   * layout).
    */
   private drawBorder(props: PhotoProps): void {
     const border = effectiveBorder(props, this.defaultBorder ?? FALLBACK_BORDER);
     const layout = borderLayout(border, props.widthMm, props.heightMm);
     const { fill, inner } = layout;
     this.layout = layout;
-    this.image.position({ x: layout.image.x, y: layout.image.y });
-    this.image.size({ width: layout.image.width, height: layout.image.height });
     this.border.setAttrs({
       width: props.widthMm,
       height: props.heightMm,
@@ -402,15 +418,9 @@ export class PhotoView {
     this.drawCorners(layout.corners);
   }
 
-  /**
-   * The photo-corner triangles of the layout with their fixed shadow; hidden without corners. With
-   * visible corners the group reports the frame as its bounds (see `PhotoGroup`).
-   */
+  /** The photo-corner triangles of the layout with their fixed shadow; hidden without corners. */
   private drawCorners(corners: CornersLayout | null): void {
-    const visible = corners !== null && corners.legMm > 0;
-    this.group.frameBounds = visible
-      ? { x: 0, y: 0, width: this.frameWidthMm, height: this.frameHeightMm }
-      : null;
+    const visible = hasCorners(corners);
     this.corners.forEach((line, index) => {
       if (!visible) {
         line.visible(false);
@@ -472,28 +482,41 @@ export class PhotoView {
   }
 
   /**
-   * Shows the source (or its adjusted copy) with the current crop (in source pixels), or the
-   * placeholder until it is loaded. With a cover-fit layout (Polaroid) only the centred part of the
-   * crop with the aspect of the image rect is drawn.
+   * Shows the source (or its adjusted copy) with the current crop, rotation and mirror, or the
+   * placeholder (fills the image area) until it is loaded. Sets all placement attributes of the
+   * image node, so a change between the drawing ways leaves nothing behind.
    */
   private applySource(): void {
     const image = this.loadedImage();
     // Remove the placeholder colour instead of `fillEnabled(false)`: a disabled fill also removes the
     // shape from Konva's hit graph, and the photo could no longer be clicked.
     this.image.fill(image ? '' : PLACEHOLDER_FILL);
-    this.image.image(image ? this.adjustedSource(image) : undefined);
-    if (image) {
-      const crop = {
-        x: this.crop.x * image.naturalWidth,
-        y: this.crop.y * image.naturalHeight,
-        width: this.crop.width * image.naturalWidth,
-        height: this.crop.height * image.naturalHeight,
-      };
-      const layout = this.layout;
-      this.image.crop(
-        layout?.cover ? coverPart(crop, layout.image.width, layout.image.height) : crop,
-      );
+    const source = image ? this.adjustedSource(image) : undefined;
+    const { rotationDeg, mirrored } = this.orientation;
+    const oriented = image !== null && (rotationDeg !== 0 || mirrored);
+    if (oriented) {
+      this.image.setAttrs({
+        image: source,
+        ...imagePlacement(this.crop, this.orientation, naturalSize(image), this.imageLayout()),
+        crop: NO_CROP,
+      });
+    } else {
+      const layout = this.imageLayout();
+      this.image.setAttrs({
+        image: source,
+        ...layout.image,
+        offsetX: 0,
+        offsetY: 0,
+        scaleX: 1,
+        scaleY: 1,
+        rotation: 0,
+        crop: image ? drawnPart(this.crop, naturalSize(image), layout) : NO_CROP,
+      });
     }
+    this.group.frameBounds =
+      oriented || hasCorners(this.layout?.corners ?? null)
+        ? { x: 0, y: 0, width: this.frameWidthMm, height: this.frameHeightMm }
+        : null;
   }
 
   /**
@@ -512,6 +535,16 @@ export class PhotoView {
     }
     return this.adjusted.canvas;
   }
+}
+
+/** Pixel size of a loaded image element. */
+function naturalSize(image: HTMLImageElement): ImageSize {
+  return { widthPx: image.naturalWidth, heightPx: image.naturalHeight };
+}
+
+/** True if the layout has photo corners to draw. */
+function hasCorners(corners: CornersLayout | null): corners is CornersLayout {
+  return corners !== null && corners.legMm > 0;
 }
 
 /** What an adjusted copy is made from: the source element and the adjustment values. */
