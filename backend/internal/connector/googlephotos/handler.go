@@ -2,17 +2,14 @@ package googlephotos
 
 import (
 	"html/template"
-	"io"
 	"log/slog"
 	"net/http"
 
 	"collageomat/internal/apperr"
 	"collageomat/internal/auth"
+	"collageomat/internal/connector"
 	"collageomat/internal/httpapi"
 )
-
-// thumbnailCacheControl is the Cache-Control of proxied thumbnails.
-const thumbnailCacheControl = "private, max-age=86400"
 
 // Handler serves the Google Photos routes: the picks of a connector
 // (/api/connectors/{id}/googlephotos/...) and the OAuth callback
@@ -30,11 +27,12 @@ func NewHandler(svc *Service) *Handler {
 // OAuth callback too (the SameSite=Lax cookie is sent on the top-level
 // redirect from Google).
 func (h *Handler) RegisterRoutes(mux *http.ServeMux, requireAuth httpapi.Middleware) {
-	mux.Handle("POST /api/connectors/{id}/googlephotos/picks", requireAuth(http.HandlerFunc(h.createPick)))
-	mux.Handle("GET /api/connectors/{id}/googlephotos/picks/{pickId}", requireAuth(http.HandlerFunc(h.pick)))
-	mux.Handle("DELETE /api/connectors/{id}/googlephotos/picks/{pickId}", requireAuth(http.HandlerFunc(h.deletePick)))
-	mux.Handle("GET /api/connectors/{id}/googlephotos/picks/{pickId}/items/{itemId}/thumbnail", requireAuth(http.HandlerFunc(h.thumbnail)))
-	mux.Handle("GET "+CallbackPath, requireAuth(http.HandlerFunc(h.callback)))
+	handle := httpapi.Router(mux, requireAuth)
+	handle("POST /api/connectors/{id}/googlephotos/picks", h.createPick)
+	handle("GET /api/connectors/{id}/googlephotos/picks/{pickId}", h.pick)
+	handle("DELETE /api/connectors/{id}/googlephotos/picks/{pickId}", h.deletePick)
+	handle("GET /api/connectors/{id}/googlephotos/picks/{pickId}/items/{itemId}/thumbnail", h.thumbnail)
+	handle("GET "+CallbackPath, h.callback)
 }
 
 type createPickResponse struct {
@@ -69,9 +67,9 @@ type pickResponse struct {
 	SkippedVideos int            `json:"skippedVideos"`
 }
 
-func toPickResponse(p PickStatus) pickResponse {
+func toPickResponse(p pickView) pickResponse {
 	resp := pickResponse{
-		Status:         p.Status,
+		Status:         string(p.Status),
 		PollIntervalMs: p.PollInterval.Milliseconds(),
 		Error:          p.Error.Message,
 		ErrorKey:       p.Error.Key,
@@ -80,79 +78,68 @@ func toPickResponse(p PickStatus) pickResponse {
 		SkippedVideos:  p.SkippedVideos,
 	}
 	for i, it := range p.Items {
-		resp.Items[i] = itemResponse(it)
+		// it.BaseURL stays on the server.
+		resp.Items[i] = itemResponse{ID: it.ID, FileName: it.FileName, Width: it.Width, Height: it.Height, MimeType: it.MimeType}
 	}
 	return resp
 }
 
-func (h *Handler) createPick(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) createPick(w http.ResponseWriter, r *http.Request) error {
 	connectorID, err := httpapi.PathID(r, "id")
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	pickID, openURL, err := h.svc.CreatePick(r.Context(), auth.UserID(r), connectorID)
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	httpapi.WriteJSON(w, http.StatusCreated, createPickResponse{PickID: pickID, OpenURL: openURL})
+	return nil
 }
 
-func (h *Handler) pick(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) pick(w http.ResponseWriter, r *http.Request) error {
 	connectorID, err := httpapi.PathID(r, "id")
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	p, err := h.svc.Pick(r.Context(), auth.UserID(r), connectorID, r.PathValue("pickId"))
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	httpapi.WriteJSON(w, http.StatusOK, toPickResponse(p))
+	return nil
 }
 
-func (h *Handler) deletePick(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) deletePick(w http.ResponseWriter, r *http.Request) error {
 	connectorID, err := httpapi.PathID(r, "id")
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	if err := h.svc.DeletePick(r.Context(), auth.UserID(r), connectorID, r.PathValue("pickId")); err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	w.WriteHeader(http.StatusNoContent)
+	return nil
 }
 
-func (h *Handler) thumbnail(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) thumbnail(w http.ResponseWriter, r *http.Request) error {
 	connectorID, err := httpapi.PathID(r, "id")
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	body, contentType, err := h.svc.Thumbnail(r.Context(), auth.UserID(r), connectorID,
 		r.PathValue("pickId"), r.PathValue("itemId"))
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
-	defer body.Close()
-	w.Header().Set("Content-Type", contentType)
-	w.Header().Set("Cache-Control", thumbnailCacheControl)
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.WriteHeader(http.StatusOK)
-	if _, err := io.Copy(w, body); err != nil {
-		// The status is already sent; the client sees a broken image.
-		slog.Warn("proxy googlephotos thumbnail", "connector", connectorID, "err", err)
-	}
+	connector.WriteThumbnail(w, Type, connectorID, body, contentType)
+	return nil
 }
 
 // callback is the OAuth redirect target (in the popup window). Success
 // redirects to the picker page; a failure shows a small HTML page (the
 // dialog sees the pick status "error").
-func (h *Handler) callback(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) callback(w http.ResponseWriter, r *http.Request) error {
 	q := r.URL.Query()
 	pickerURL, err := h.svc.Callback(r.Context(), auth.UserID(r), q.Get("state"), q.Get("code"), q.Get("error"))
 	if err != nil {
@@ -161,10 +148,11 @@ func (h *Handler) callback(w http.ResponseWriter, r *http.Request) {
 			slog.Error("googlephotos: sign-in callback", "err", err)
 		}
 		writeSigninFailure(w, reason)
-		return
+		return nil
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	http.Redirect(w, r, pickerURL, http.StatusFound)
+	return nil
 }
 
 // signinFailurePage is the page of a failed sign-in. html/template escapes

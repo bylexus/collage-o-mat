@@ -8,15 +8,12 @@ import (
 	"log/slog"
 	"net/http"
 
-	"gorm.io/gorm"
-
 	"collageomat/internal/apperr"
 	"collageomat/internal/httpapi"
 )
 
 // Mode is the auth mode of the app. Its value is the appMode field of the
-// user DTO. The app package maps its app.Mode to it (auth does not import
-// app).
+// user DTO.
 type Mode string
 
 const (
@@ -35,29 +32,21 @@ const LocalUsername = "local"
 // exists and is active, and returns its ID. A missing user is created with
 // a random unusable password hash, password_login_disabled = true and no
 // admin role. An existing user is set active again.
-func EnsureLocalUser(ctx context.Context, db *gorm.DB) (uint, error) {
-	db = db.WithContext(ctx)
-	var user User
-	err := db.Where("username = ?", LocalUsername).First(&user).Error
+func EnsureLocalUser(ctx context.Context, users *GormStore) (uint, error) {
+	user, err := users.FindUserByName(ctx, LocalUsername)
 	if err == nil {
-		if err := db.Model(&user).Update("is_active", true).Error; err != nil {
+		if err := users.updateUser(ctx, user.ID, map[string]any{"is_active": true}); err != nil {
 			return 0, fmt.Errorf("activate local user: %w", err)
 		}
 		return user.ID, nil
 	}
-	if !errors.Is(err, gorm.ErrRecordNotFound) {
+	if !errors.Is(err, apperr.ErrNotFound) {
 		return 0, fmt.Errorf("load local user: %w", err)
 	}
 
 	// Nobody knows this password; the password login is also disabled.
-	hash, err := HashPassword(rand.Text())
-	if err != nil {
-		return 0, err
-	}
-	// PasswordLoginDisabled true is not a zero value, so GORM writes it on
-	// Create (only a false value is skipped because of the DB default).
-	user = User{Username: LocalUsername, PasswordHash: hash, IsActive: true, PasswordLoginDisabled: true}
-	if err := db.Create(&user).Error; err != nil {
+	user = &User{Username: LocalUsername, PasswordLoginDisabled: true}
+	if err := CreateUser(ctx, users, user, rand.Text()); err != nil {
 		return 0, fmt.Errorf("create local user: %w", err)
 	}
 	return user.ID, nil
@@ -74,11 +63,10 @@ func EnsureLocalUser(ctx context.Context, db *gorm.DB) (uint, error) {
 //
 // It trusts every request: use it only for a handler that is not reachable
 // over the network (desktop app, in-process asset server).
-func RequireLocalUser(db *gorm.DB, userID uint) httpapi.Middleware {
+func RequireLocalUser(users *GormStore, userID uint) httpapi.Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			var user User
-			err := db.WithContext(r.Context()).First(&user, userID).Error
+			user, err := users.FindUser(r.Context(), userID)
 			if err == nil && !user.IsActive {
 				err = errors.New("local user is inactive")
 			}
@@ -87,7 +75,7 @@ func RequireLocalUser(db *gorm.DB, userID uint) httpapi.Middleware {
 				httpapi.WriteError(w, http.StatusInternalServerError, apperr.KeyInternal, "internal server error")
 				return
 			}
-			next.ServeHTTP(w, r.WithContext(withUser(r.Context(), &user)))
+			next.ServeHTTP(w, r.WithContext(withUser(r.Context(), user)))
 		})
 	}
 }

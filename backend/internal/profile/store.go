@@ -54,6 +54,20 @@ func (s *GormStore) AvatarUpdatedAt(ctx context.Context, userID uint) (time.Time
 	return a.UpdatedAt, nil
 }
 
+// AvatarVersions returns the avatar version (unix milliseconds of
+// UpdatedAt) per user id with one query that does not load the image data.
+func (s *GormStore) AvatarVersions(ctx context.Context) (map[uint]int64, error) {
+	var avatars []Avatar
+	if err := db.Conn(ctx, s.db).Select("user_id", "updated_at").Find(&avatars).Error; err != nil {
+		return nil, fmt.Errorf("load avatar versions: %w", err)
+	}
+	versions := make(map[uint]int64, len(avatars))
+	for _, a := range avatars {
+		versions[a.UserID] = a.UpdatedAt.UnixMilli()
+	}
+	return versions, nil
+}
+
 // UpsertAvatar inserts a or replaces the data, MIME type and UpdatedAt of
 // the existing avatar of a.UserID (CreatedAt stays).
 func (s *GormStore) UpsertAvatar(ctx context.Context, a *Avatar) error {

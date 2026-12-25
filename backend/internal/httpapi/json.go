@@ -51,31 +51,25 @@ func writeDetail(w http.ResponseWriter, status int, d apperr.Detail) {
 	WriteErrorParams(w, status, d.Key, d.Message, d.Params)
 }
 
-// DecodeJSON decodes the request body into v. The body is limited to
-// MaxJSONBody; unknown fields and trailing data are rejected. On failure it
-// writes an error response (400, or 413 if the body is too large) and
-// returns false.
-func DecodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+// ReadJSON decodes the request body into v. The body is limited to
+// MaxJSONBody (error *http.MaxBytesError, 413); unknown fields and trailing
+// data are rejected with an apperr validation error (400).
+func ReadJSON(w http.ResponseWriter, r *http.Request, v any) error {
 	r.Body = http.MaxBytesReader(w, r.Body, MaxJSONBody)
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
 	err := dec.Decode(v)
 	if err == nil {
 		// Exactly one JSON value is allowed.
-		if dec.Decode(&struct{}{}) != io.EOF {
-			err = errors.New("trailing data after JSON value")
+		if dec.Decode(&struct{}{}) == io.EOF {
+			return nil
 		}
+		err = errors.New("trailing data after JSON value")
 	}
-	if err != nil {
-		var maxErr *http.MaxBytesError
-		if errors.As(err, &maxErr) {
-			WriteError(w, http.StatusRequestEntityTooLarge, apperr.KeyTooLarge, "request body too large")
-			return false
-		}
-		WriteError(w, http.StatusBadRequest, apperr.KeyInvalidJSON, "invalid JSON body")
-		return false
+	if maxErr, ok := errors.AsType[*http.MaxBytesError](err); ok {
+		return maxErr
 	}
-	return true
+	return apperr.Validation(apperr.KeyInvalidJSON, nil, "invalid JSON body")
 }
 
 // Nullable is a JSON request field that tells a missing field (Set false)

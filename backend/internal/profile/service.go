@@ -1,14 +1,13 @@
 // Package profile contains the profile of the logged-in user: password
 // change, avatar, UI language and storage usage. The password rules and the brute-force
-// limiter live in the auth package; profile reaches them only through the
-// Passwords interface. The storage usage comes from the quota package
-// through the Storage interface.
+// limiter live in the auth package; the profile handler reaches them only
+// through the Passwords interface. The storage usage comes from the quota
+// package through the Storage interface.
 package profile
 
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"time"
 
@@ -27,9 +26,9 @@ const MaxAvatarEdge = 500
 // avatarJPEGQuality is the JPEG quality of a stored avatar.
 const avatarJPEGQuality = 90
 
-// Passwords is the part of the auth domain that the profile service needs.
-// The auth package implements it (auth.PasswordChanger), main.go wires it;
-// the service does not depend on the auth implementation (dependency
+// Passwords is the part of the auth domain that the profile handler needs.
+// The auth package implements it (auth.PasswordChanger), package app wires
+// it; profile does not depend on the auth implementation (dependency
 // inversion).
 type Passwords interface {
 	// ChangePassword checks currentPassword of the user, sets newPassword
@@ -42,7 +41,7 @@ type Passwords interface {
 }
 
 // Storage gives the photo storage usage of a user. The quota package
-// implements it (*quota.Service), main.go wires it.
+// implements it (*quota.Service), package app wires it.
 type Storage interface {
 	// Usage returns the used photo bytes and the effective storage limit of
 	// the user (0 = unlimited).
@@ -56,6 +55,10 @@ type Store interface {
 	// AvatarUpdatedAt returns the UpdatedAt of the avatar without its data,
 	// or apperr.ErrNotFound if the user has no avatar.
 	AvatarUpdatedAt(ctx context.Context, userID uint) (time.Time, error)
+	// AvatarVersions returns the avatar version (see
+	// Service.AvatarVersion) per user id of all users with an avatar,
+	// without the image data.
+	AvatarVersions(ctx context.Context) (map[uint]int64, error)
 	// UpsertAvatar inserts the avatar or replaces data, MIME type and
 	// UpdatedAt of the existing one.
 	UpsertAvatar(ctx context.Context, a *Avatar) error
@@ -66,11 +69,9 @@ type Store interface {
 	SetLanguage(ctx context.Context, userID uint, language *string) (*auth.User, error)
 }
 
-// Service holds the profile use cases.
+// Service holds the avatar and language use cases.
 type Service struct {
-	store     Store
-	passwords Passwords
-	storage   Storage
+	store Store
 	// decoder is the server-wide limiter for image decodes (shared with
 	// the photo service).
 	decoder *imaging.DecodeLimiter
@@ -78,22 +79,8 @@ type Service struct {
 
 // NewService returns the profile service. decoder must be the same limiter
 // instance that the other image-decoding services use.
-func NewService(store Store, passwords Passwords, storage Storage, decoder *imaging.DecodeLimiter) *Service {
-	return &Service{store: store, passwords: passwords, storage: storage, decoder: decoder}
-}
-
-// ChangePassword changes the password of the user and keeps only the
-// session sessionID (see Passwords.ChangePassword).
-func (s *Service) ChangePassword(
-	ctx context.Context, userID, sessionID uint, clientIP, currentPassword, newPassword string,
-) error {
-	return s.passwords.ChangePassword(ctx, userID, sessionID, clientIP, currentPassword, newPassword)
-}
-
-// StorageUsage returns the used photo bytes and the effective storage
-// limit of the user (0 = unlimited).
-func (s *Service) StorageUsage(ctx context.Context, userID uint) (used, limit int64, err error) {
-	return s.storage.Usage(ctx, userID)
+func NewService(store Store, decoder *imaging.DecodeLimiter) *Service {
+	return &Service{store: store, decoder: decoder}
 }
 
 // SetLanguage sets the UI language of the user (one of
@@ -119,19 +106,14 @@ func (s *Service) SetAvatar(ctx context.Context, userID uint, contentType string
 	if err != nil {
 		return err
 	}
-	data, err := readAvatar(body)
+	data, err := imaging.ReadUpload(body, MaxAvatarBytes)
 	if err != nil {
 		return err
 	}
-	var img imaging.Result
-	err = s.decoder.Do(ctx, func() error {
-		var err error
-		img, err = imaging.Process(data, format, imaging.Options{
-			MaxEdge: MaxAvatarEdge,
-			Square:  true,
-			Quality: avatarJPEGQuality,
-		})
-		return err
+	img, err := s.decoder.Process(ctx, data, format, imaging.Options{
+		MaxEdge: MaxAvatarEdge,
+		Square:  true,
+		Quality: avatarJPEGQuality,
 	})
 	if err != nil {
 		return err
@@ -164,17 +146,8 @@ func (s *Service) AvatarVersion(ctx context.Context, userID uint) (*int64, error
 	return &v, nil
 }
 
-// readAvatar reads an uploaded avatar file of at most MaxAvatarBytes.
-func readAvatar(body io.Reader) ([]byte, error) {
-	data, err := io.ReadAll(io.LimitReader(body, MaxAvatarBytes+1))
-	if err != nil {
-		return nil, fmt.Errorf("read avatar upload: %w", err)
-	}
-	if len(data) > MaxAvatarBytes {
-		return nil, fmt.Errorf("avatar is larger than %d MiB: %w", MaxAvatarBytes>>20, apperr.ErrTooLarge)
-	}
-	if len(data) == 0 {
-		return nil, apperr.Validation("upload.empty", nil, "the uploaded file is empty")
-	}
-	return data, nil
+// AvatarVersions returns the avatar version (see AvatarVersion) per user id
+// of all users that have an avatar.
+func (s *Service) AvatarVersions(ctx context.Context) (map[uint]int64, error) {
+	return s.store.AvatarVersions(ctx)
 }

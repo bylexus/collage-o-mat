@@ -15,6 +15,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"collageomat/internal/app"
+	"collageomat/internal/auth"
 	"collageomat/internal/config"
 )
 
@@ -49,7 +50,7 @@ func run() error {
 	}
 	// The Wails app does not exist yet: native gets it later (attach).
 	native := &wailsNative{}
-	a, err := app.New(app.Config{Mode: app.ModeDesktop, Config: cfg, Native: native})
+	a, err := app.New(app.Config{Mode: auth.ModeDesktop, Config: cfg, Native: native})
 	if err != nil {
 		return err
 	}

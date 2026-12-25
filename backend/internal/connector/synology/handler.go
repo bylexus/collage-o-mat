@@ -2,18 +2,14 @@ package synology
 
 import (
 	"context"
-	"io"
-	"log/slog"
 	"net/http"
 	"strconv"
 
 	"collageomat/internal/apperr"
 	"collageomat/internal/auth"
+	"collageomat/internal/connector"
 	"collageomat/internal/httpapi"
 )
-
-// thumbnailCacheControl is the Cache-Control of proxied thumbnails.
-const thumbnailCacheControl = "private, max-age=86400"
 
 // rootFolderParam is the folderId path value for the root folder.
 const rootFolderParam = "root"
@@ -31,16 +27,17 @@ func NewHandler(svc *Service) *Handler {
 
 // RegisterRoutes implements httpapi.Module. All routes need a session.
 func (h *Handler) RegisterRoutes(mux *http.ServeMux, requireAuth httpapi.Middleware) {
-	mux.Handle("GET /api/connectors/{id}/synology/albums", requireAuth(http.HandlerFunc(h.albums)))
-	mux.Handle("GET /api/connectors/{id}/synology/albums/{albumId}/assets", requireAuth(http.HandlerFunc(h.albumAssets)))
-	mux.Handle("GET /api/connectors/{id}/synology/shared-albums", requireAuth(http.HandlerFunc(h.sharedAlbums)))
-	mux.Handle("GET /api/connectors/{id}/synology/shared-albums/{albumId}/assets", requireAuth(http.HandlerFunc(h.sharedAlbumAssets)))
-	mux.Handle("GET /api/connectors/{id}/synology/folders/{folderId}", requireAuth(http.HandlerFunc(h.folder)))
-	mux.Handle("GET /api/connectors/{id}/synology/folders/{folderId}/assets", requireAuth(http.HandlerFunc(h.folderAssets)))
-	mux.Handle("GET /api/connectors/{id}/synology/shared-space", requireAuth(http.HandlerFunc(h.sharedSpace)))
-	mux.Handle("GET /api/connectors/{id}/synology/shared-space/folders/{folderId}", requireAuth(http.HandlerFunc(h.sharedSpaceFolder)))
-	mux.Handle("GET /api/connectors/{id}/synology/shared-space/folders/{folderId}/assets", requireAuth(http.HandlerFunc(h.sharedSpaceFolderAssets)))
-	mux.Handle("GET /api/connectors/{id}/synology/assets/{assetId}/thumbnail", requireAuth(http.HandlerFunc(h.thumbnail)))
+	handle := httpapi.Router(mux, requireAuth)
+	handle("GET /api/connectors/{id}/synology/albums", h.albums)
+	handle("GET /api/connectors/{id}/synology/albums/{albumId}/assets", h.albumAssets)
+	handle("GET /api/connectors/{id}/synology/shared-albums", h.sharedAlbums)
+	handle("GET /api/connectors/{id}/synology/shared-albums/{albumId}/assets", h.sharedAlbumAssets)
+	handle("GET /api/connectors/{id}/synology/folders/{folderId}", h.folder)
+	handle("GET /api/connectors/{id}/synology/folders/{folderId}/assets", h.folderAssets)
+	handle("GET /api/connectors/{id}/synology/shared-space", h.sharedSpace)
+	handle("GET /api/connectors/{id}/synology/shared-space/folders/{folderId}", h.sharedSpaceFolder)
+	handle("GET /api/connectors/{id}/synology/shared-space/folders/{folderId}/assets", h.sharedSpaceFolderAssets)
+	handle("GET /api/connectors/{id}/synology/assets/{assetId}/thumbnail", h.thumbnail)
 }
 
 // All ids are decimal strings (the same JSON type as the Immich ids). The
@@ -141,58 +138,52 @@ func toAssetPageResponse(p ItemPage, origin assetRef) assetPageResponse {
 	return resp
 }
 
-func (h *Handler) albums(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) albums(w http.ResponseWriter, r *http.Request) error {
 	connectorID, err := httpapi.PathID(r, "id")
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	albums, err := h.svc.Albums(r.Context(), auth.UserID(r), connectorID)
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	resp := make([]albumResponse, len(albums))
 	for i, a := range albums {
 		resp[i] = albumResponse{ID: formatID(a.ID), Name: a.Name, AssetCount: a.ItemCount}
 	}
 	httpapi.WriteJSON(w, http.StatusOK, resp)
+	return nil
 }
 
-func (h *Handler) albumAssets(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) albumAssets(w http.ResponseWriter, r *http.Request) error {
 	connectorID, err := httpapi.PathID(r, "id")
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	albumID, err := pathInt64(r, "albumId")
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
-	page, err := pageParam(r)
+	page, err := connector.PageParam(r)
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	res, err := h.svc.AlbumItems(r.Context(), auth.UserID(r), connectorID, albumID, page)
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	httpapi.WriteJSON(w, http.StatusOK, toAssetPageResponse(res, assetRef{}))
+	return nil
 }
 
-func (h *Handler) sharedAlbums(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) sharedAlbums(w http.ResponseWriter, r *http.Request) error {
 	connectorID, err := httpapi.PathID(r, "id")
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	albums, err := h.svc.SharedAlbums(r.Context(), auth.UserID(r), connectorID)
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	// The passphrase of the albums is not part of the response.
 	resp := make([]albumResponse, len(albums))
@@ -200,134 +191,117 @@ func (h *Handler) sharedAlbums(w http.ResponseWriter, r *http.Request) {
 		resp[i] = albumResponse{ID: formatID(a.ID), Name: a.Name, AssetCount: a.ItemCount}
 	}
 	httpapi.WriteJSON(w, http.StatusOK, resp)
+	return nil
 }
 
-func (h *Handler) sharedAlbumAssets(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) sharedAlbumAssets(w http.ResponseWriter, r *http.Request) error {
 	connectorID, err := httpapi.PathID(r, "id")
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	albumID, err := pathInt64(r, "albumId")
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
-	page, err := pageParam(r)
+	page, err := connector.PageParam(r)
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	res, err := h.svc.SharedAlbumItems(r.Context(), auth.UserID(r), connectorID, albumID, page)
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	httpapi.WriteJSON(w, http.StatusOK, toAssetPageResponse(res, assetRef{AlbumID: albumID}))
+	return nil
 }
 
-func (h *Handler) folder(w http.ResponseWriter, r *http.Request) {
-	h.writeFolder(w, r, h.svc.Folder)
+func (h *Handler) folder(w http.ResponseWriter, r *http.Request) error {
+	return h.writeFolder(w, r, h.svc.Folder)
 }
 
-func (h *Handler) folderAssets(w http.ResponseWriter, r *http.Request) {
-	h.writeFolderAssets(w, r, h.svc.FolderItems, assetRef{})
+func (h *Handler) folderAssets(w http.ResponseWriter, r *http.Request) error {
+	return h.writeFolderAssets(w, r, h.svc.FolderItems, assetRef{})
 }
 
-func (h *Handler) sharedSpace(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) sharedSpace(w http.ResponseWriter, r *http.Request) error {
 	connectorID, err := httpapi.PathID(r, "id")
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	available, err := h.svc.SharedSpaceAvailable(r.Context(), auth.UserID(r), connectorID)
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	httpapi.WriteJSON(w, http.StatusOK, sharedSpaceResponse{Available: available})
+	return nil
 }
 
-func (h *Handler) sharedSpaceFolder(w http.ResponseWriter, r *http.Request) {
-	h.writeFolder(w, r, h.svc.SharedSpaceFolder)
+func (h *Handler) sharedSpaceFolder(w http.ResponseWriter, r *http.Request) error {
+	return h.writeFolder(w, r, h.svc.SharedSpaceFolder)
 }
 
-func (h *Handler) sharedSpaceFolderAssets(w http.ResponseWriter, r *http.Request) {
-	h.writeFolderAssets(w, r, h.svc.SharedSpaceFolderItems, assetRef{SharedSpace: true})
+func (h *Handler) sharedSpaceFolderAssets(w http.ResponseWriter, r *http.Request) error {
+	return h.writeFolderAssets(w, r, h.svc.SharedSpaceFolderItems, assetRef{SharedSpace: true})
 }
 
 // writeFolder answers a folder route with the folder that load returns
 // (Service.Folder or Service.SharedSpaceFolder).
 func (h *Handler) writeFolder(w http.ResponseWriter, r *http.Request,
-	load func(ctx context.Context, userID, connectorID uint, folderID int64) (FolderContent, error)) {
+	load func(ctx context.Context, userID, connectorID uint, folderID int64) (FolderContent, error)) error {
 	connectorID, err := httpapi.PathID(r, "id")
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	folderID, err := folderParam(r)
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	res, err := load(r.Context(), auth.UserID(r), connectorID, folderID)
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	httpapi.WriteJSON(w, http.StatusOK, toFolderResponse(res))
+	return nil
 }
 
 // writeFolderAssets answers a folder assets route with the page that load
 // returns (Service.FolderItems or Service.SharedSpaceFolderItems); origin
 // gives the form of the asset ids (see toAssetPageResponse).
 func (h *Handler) writeFolderAssets(w http.ResponseWriter, r *http.Request,
-	load func(ctx context.Context, userID, connectorID uint, folderID int64, page int) (ItemPage, error), origin assetRef) {
+	load func(ctx context.Context, userID, connectorID uint, folderID int64, page int) (ItemPage, error), origin assetRef) error {
 	connectorID, err := httpapi.PathID(r, "id")
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	folderID, err := folderParam(r)
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
-	page, err := pageParam(r)
+	page, err := connector.PageParam(r)
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	res, err := load(r.Context(), auth.UserID(r), connectorID, folderID, page)
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	httpapi.WriteJSON(w, http.StatusOK, toAssetPageResponse(res, origin))
+	return nil
 }
 
-func (h *Handler) thumbnail(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) thumbnail(w http.ResponseWriter, r *http.Request) error {
 	connectorID, err := httpapi.PathID(r, "id")
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	// assetId is "<itemId>", "s:<albumId>:<itemId>" or "t:<itemId>"; the
 	// service parses it.
 	body, contentType, err := h.svc.Thumbnail(r.Context(), auth.UserID(r), connectorID, r.PathValue("assetId"), r.URL.Query().Get("key"))
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
-	defer body.Close()
-	w.Header().Set("Content-Type", contentType)
-	w.Header().Set("Cache-Control", thumbnailCacheControl)
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.WriteHeader(http.StatusOK)
-	if _, err := io.Copy(w, body); err != nil {
-		// The status is already sent; the client sees a broken image.
-		slog.Warn("proxy synology thumbnail", "connector", connectorID, "err", err)
-	}
+	connector.WriteThumbnail(w, Type, connectorID, body, contentType)
+	return nil
 }
 
 // pathInt64 parses a positive decimal Synology id from the path value name.
@@ -346,18 +320,4 @@ func folderParam(r *http.Request) (int64, error) {
 		return RootFolderID, nil
 	}
 	return pathInt64(r, "folderId")
-}
-
-// pageParam parses the query parameter page (default 1). The service checks
-// the range.
-func pageParam(r *http.Request) (int, error) {
-	s := r.URL.Query().Get("page")
-	if s == "" {
-		return 1, nil
-	}
-	page, err := strconv.Atoi(s)
-	if err != nil {
-		return 0, apperr.Validation(apperr.KeyInvalidRequest, nil, "page must be a number")
-	}
-	return page, nil
 }

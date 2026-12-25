@@ -3,10 +3,8 @@ package immich
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
-	"mime"
 	"net/http"
 	"slices"
 	"strings"
@@ -16,27 +14,20 @@ import (
 	"collageomat/internal/photo"
 )
 
-// Connectors loads connectors of a user (implemented by
-// *connector.Service).
-type Connectors interface {
-	// LoadConfig returns apperr.ErrNotFound if the connector does not exist
-	// or belongs to another user.
-	LoadConfig(ctx context.Context, userID, id uint) (connector.Connector, json.RawMessage, error)
-}
-
 // Service contains the Immich-specific use cases of a connector: browse
 // albums and assets, proxy thumbnails, and download previews for the photo
 // import (it implements photo.Sources). All Immich failures are returned as
-// apperr upstream errors (HTTP 502).
+// apperr upstream errors (HTTP 502); the messages of the client are safe to
+// show (they never contain the API key).
 type Service struct {
-	connectors Connectors
+	connectors connector.Loader
 	kind       *Kind
 }
 
 var _ photo.Sources = (*Service)(nil)
 
 // NewService returns the Immich service. kind creates the clients.
-func NewService(connectors Connectors, kind *Kind) *Service {
+func NewService(connectors connector.Loader, kind *Kind) *Service {
 	return &Service{connectors: connectors, kind: kind}
 }
 
@@ -49,7 +40,7 @@ func (s *Service) Albums(ctx context.Context, userID, connectorID uint) ([]Album
 	}
 	albums, err := client.ListAlbums(ctx)
 	if err != nil {
-		return nil, upstream(err)
+		return nil, apperr.UpstreamFrom(err)
 	}
 	slices.SortFunc(albums, func(a, b Album) int {
 		return cmp.Or(
@@ -71,7 +62,7 @@ func (s *Service) AlbumAssets(ctx context.Context, userID, connectorID uint, alb
 	}
 	res, err := client.AlbumAssets(ctx, albumID, page)
 	if err != nil {
-		return AssetPage{}, upstream(err)
+		return AssetPage{}, apperr.UpstreamFrom(err)
 	}
 	return res, nil
 }
@@ -87,9 +78,9 @@ func (s *Service) Thumbnail(ctx context.Context, userID, connectorID uint, asset
 	}
 	body, contentType, _, err := client.Thumbnail(ctx, assetID, ThumbnailSizeThumbnail)
 	if err != nil {
-		return nil, "", upstream(err)
+		return nil, "", apperr.UpstreamFrom(err)
 	}
-	if mediaType, _, _ := mime.ParseMediaType(contentType); !strings.HasPrefix(mediaType, "image/") {
+	if !connector.IsImage(contentType) {
 		body.Close()
 		return nil, "", apperr.Upstream("immich.noImage", apperr.Params{"assetId": assetID, "contentType": contentType},
 			"Immich returned no image for asset %q (Content-Type %q)", assetID, contentType)
@@ -110,12 +101,9 @@ func (s *Service) Source(ctx context.Context, userID, connectorID uint) (photo.S
 // client returns an Immich client for a connector of the user. A connector
 // of another type gives a validation error.
 func (s *Service) client(ctx context.Context, userID, connectorID uint) (*Client, error) {
-	c, config, err := s.connectors.LoadConfig(ctx, userID, connectorID)
+	config, err := connector.LoadTyped(ctx, s.connectors, userID, connectorID, Type, "an Immich")
 	if err != nil {
 		return nil, err
-	}
-	if c.Type != Type {
-		return nil, apperr.Validation(apperr.KeyInvalidRequest, nil, "connector %d is not an Immich connector", connectorID)
 	}
 	return s.kind.Client(config)
 }
@@ -140,15 +128,7 @@ func (p imageSource) Image(ctx context.Context, assetID string, size photo.Image
 			return photo.SourceImage{}, apperr.Upstream("immich.originalPermission", nil,
 				"Original size needs the permission asset.download on the Immich API key")
 		}
-		return photo.SourceImage{}, upstream(err)
+		return photo.SourceImage{}, apperr.UpstreamFrom(err)
 	}
 	return photo.SourceImage{Body: body, ContentType: contentType, Fallback: fallback}, nil
-}
-
-// upstream marks an error of the Immich client as an upstream error. The
-// client's messages are safe to show (they never contain the API key). The
-// key comes from the client error (see apperr.WithKey in client.go), else
-// apperr.KeyUpstream.
-func upstream(err error) error {
-	return apperr.UpstreamFrom(err)
 }

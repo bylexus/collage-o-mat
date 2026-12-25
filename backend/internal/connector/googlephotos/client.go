@@ -67,42 +67,31 @@ type APIError struct {
 }
 
 // Error implements the error interface.
-func (e *APIError) Error() string {
-	switch {
-	case e.StatusCode == http.StatusUnauthorized:
-		return "Google rejected the sign-in (HTTP 401). Start again."
-	case e.Op == opCreateSession && e.Status == "FAILED_PRECONDITION":
-		return "This Google account has no Google Photos."
-	case e.Status == "RESOURCE_EXHAUSTED":
-		return "Google Photos: too many requests or open picker sessions. Wait a moment and try again."
-	case e.StatusCode == http.StatusForbidden:
-		return "Google refused the request (HTTP 403). Check that the Google Photos Picker API is enabled in the Google Cloud project."
-	case e.Status != "":
-		return fmt.Sprintf("Google Photos: %s failed with HTTP %d (%s)", e.Op, e.StatusCode, e.Status)
-	default:
-		return fmt.Sprintf("Google Photos: %s failed with HTTP %d", e.Op, e.StatusCode)
-	}
-}
+func (e *APIError) Error() string { return e.detail().Message }
 
-// errorKey returns the error key and params of the error (same cases as
-// Error): "googlePhotos.signinRejected", "googlePhotos.noGooglePhotos",
-// "googlePhotos.rateLimited", "googlePhotos.forbidden" (no params),
-// "googlePhotos.requestFailedStatus" (params "op", "status",
-// "googleStatus") or "googlePhotos.requestFailed" ("op", "status").
-func (e *APIError) errorKey() (string, apperr.Params) {
+// detail returns the error key, message and params.
+func (e *APIError) detail() apperr.Detail {
 	switch {
 	case e.StatusCode == http.StatusUnauthorized:
-		return "googlePhotos.signinRejected", nil
+		return apperr.Detail{Key: "googlePhotos.signinRejected",
+			Message: "Google rejected the sign-in (HTTP 401). Start again."}
 	case e.Op == opCreateSession && e.Status == "FAILED_PRECONDITION":
-		return "googlePhotos.noGooglePhotos", nil
+		return apperr.Detail{Key: "googlePhotos.noGooglePhotos",
+			Message: "This Google account has no Google Photos."}
 	case e.Status == "RESOURCE_EXHAUSTED":
-		return "googlePhotos.rateLimited", nil
+		return apperr.Detail{Key: "googlePhotos.rateLimited",
+			Message: "Google Photos: too many requests or open picker sessions. Wait a moment and try again."}
 	case e.StatusCode == http.StatusForbidden:
-		return "googlePhotos.forbidden", nil
+		return apperr.Detail{Key: "googlePhotos.forbidden",
+			Message: "Google refused the request (HTTP 403). Check that the Google Photos Picker API is enabled in the Google Cloud project."}
 	case e.Status != "":
-		return "googlePhotos.requestFailedStatus", apperr.Params{"op": e.Op, "status": e.StatusCode, "googleStatus": e.Status}
+		return apperr.Detail{Key: "googlePhotos.requestFailedStatus",
+			Message: fmt.Sprintf("Google Photos: %s failed with HTTP %d (%s)", e.Op, e.StatusCode, e.Status),
+			Params:  apperr.Params{"op": e.Op, "status": e.StatusCode, "googleStatus": e.Status}}
 	default:
-		return "googlePhotos.requestFailed", apperr.Params{"op": e.Op, "status": e.StatusCode}
+		return apperr.Detail{Key: "googlePhotos.requestFailed",
+			Message: fmt.Sprintf("Google Photos: %s failed with HTTP %d", e.Op, e.StatusCode),
+			Params:  apperr.Params{"op": e.Op, "status": e.StatusCode}}
 	}
 }
 
@@ -270,7 +259,8 @@ func (c *Client) do(ctx context.Context, token, op, method, rawURL string, body 
 		}
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxErrorBody))
 		resp.Body.Close()
-		return nil, ae
+		d := ae.detail()
+		return nil, apperr.WithKey(d.Key, d.Params, ae)
 	}
 	return resp, nil
 }

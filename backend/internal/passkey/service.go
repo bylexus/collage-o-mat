@@ -91,7 +91,7 @@ type Transactor interface {
 }
 
 // Passwords is the part of the auth domain that the passkey-only mode
-// needs. auth.PasswordChanger implements it, main.go wires it.
+// needs. auth.PasswordChanger implements it, package app wires it.
 type Passwords interface {
 	// VerifyPassword checks the current password of the user (counts in
 	// the login limiter; clientIP is part of the limiter key). It returns
@@ -163,16 +163,9 @@ func (s *Service) BeginRegistration(
 	for _, c := range waUser.credentials {
 		exclusions = append(exclusions, c.Descriptor())
 	}
-	requireResidentKey := true
-	creation, session, err := s.webAuthn.BeginRegistration(waUser,
-		webauthn.WithAuthenticatorSelection(protocol.AuthenticatorSelection{
-			RequireResidentKey: &requireResidentKey,
-			ResidentKey:        protocol.ResidentKeyRequirementRequired,
-			UserVerification:   protocol.VerificationRequired,
-		}),
-		webauthn.WithConveyancePreference(protocol.PreferNoAttestation),
-		webauthn.WithExclusions(exclusions),
-	)
+	// Authenticator selection and attestation come from the config
+	// (NewWebAuthn).
+	creation, session, err := s.webAuthn.BeginRegistration(waUser, webauthn.WithExclusions(exclusions))
 	if err != nil {
 		return "", options, fmt.Errorf("begin passkey registration of user %d: %w", user.ID, err)
 	}
@@ -299,9 +292,8 @@ func (s *Service) DisablePasskeyOnly(ctx context.Context, userID, sessionID uint
 // user verification required. If too many ceremonies are open, it returns
 // an error that matches apperr.ErrTooManyRequests.
 func (s *Service) BeginLogin() (ceremonyID string, options protocol.PublicKeyCredentialRequestOptions, err error) {
-	assertion, session, err := s.webAuthn.BeginDiscoverableLogin(
-		webauthn.WithUserVerification(protocol.VerificationRequired),
-	)
+	// User verification is required by the config (NewWebAuthn).
+	assertion, session, err := s.webAuthn.BeginDiscoverableLogin()
 	if err != nil {
 		return "", options, fmt.Errorf("begin passkey login: %w", err)
 	}

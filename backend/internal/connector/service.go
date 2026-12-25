@@ -148,8 +148,7 @@ func (s *Service) Test(ctx context.Context, userID, id uint) (TestResult, error)
 // LoadConfig returns a connector of the user together with its decrypted
 // config (the full config including secrets, as built by the Kind's
 // BuildConfig). It is meant for type-specific code that talks to the source,
-// e.g. the Immich routes: they check Connector.Type and parse the config
-// with their own Kind. The config must never be sent to the client.
+// e.g. the Immich routes (see LoadTyped and DecodeStored). The config must never be sent to the client.
 func (s *Service) LoadConfig(ctx context.Context, userID, id uint) (Connector, json.RawMessage, error) {
 	c, _, stored, err := s.load(ctx, userID, id)
 	if err != nil {

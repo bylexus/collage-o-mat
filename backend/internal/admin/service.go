@@ -1,8 +1,9 @@
 // Package admin contains the user management of the admin section: list,
 // create, edit (admin role, active flag, new password, storage limit, UI
-// language) and delete users. The users and sessions tables belong to the auth package;
-// the collages, photos, storage usage and avatars of a user are reached
-// only through the interfaces Collages, Usage, Quotas and Avatars.
+// language) and delete users. The users and sessions tables belong to the
+// auth package (auth.GormStore); the collages, photos, storage usage and
+// avatars of a user are reached only through the interfaces Collages, Quotas
+// and Avatars.
 package admin
 
 import (
@@ -38,44 +39,21 @@ func errLastAdmin() error {
 	return apperr.Conflict("admin.lastAdmin", nil, "at least one active admin must remain")
 }
 
-// Store is the persistence the service needs (implemented by GormStore).
-type Store interface {
-	ListUsers(ctx context.Context) ([]auth.User, error)
-	// FindUser returns apperr.ErrNotFound if the user does not exist.
-	FindUser(ctx context.Context, id uint) (*auth.User, error)
-	UsernameExists(ctx context.Context, username string) (bool, error)
-	CreateUser(ctx context.Context, u *auth.User) error
-	// UpdateUser returns apperr.ErrNotFound if the user does not exist. An
-	// empty passwordHash keeps the password; a nil maxStorageBytes sets the
-	// server default (NULL); a nil language sets the browser language
-	// preference (NULL).
-	UpdateUser(ctx context.Context, id uint, upd UserUpdate) error
-	DeleteSessions(ctx context.Context, userID uint) error
-	// DeleteUser returns apperr.ErrNotFound if the user does not exist.
-	DeleteUser(ctx context.Context, id uint) error
-	CountActiveAdmins(ctx context.Context) (int64, error)
-}
-
-// Collages is the part of the collage domain that the user delete needs.
-// The collage package implements it (*collage.Service), main.go wires it.
+// Collages is the part of the collage domain that the user management needs.
+// The collage package implements it (*collage.Service), package app wires it.
 type Collages interface {
-	// List returns the collages of the user.
+	// List returns the collages of the user with photo count and size.
 	List(ctx context.Context, userID uint) ([]collage.Summary, error)
 	// Delete deletes the collage with its photo rows and photo files.
 	Delete(ctx context.Context, userID, id uint) error
-}
-
-// Usage gives the collage and photo counts of the user list. The collage
-// package implements it (collage.UserUsage), main.go wires it.
-type Usage interface {
 	// CountsByUser returns the number of collages and of photos per user
 	// id. Users without collages may be missing (count 0).
 	CountsByUser(ctx context.Context) (collages, photos map[uint]int, err error)
 }
 
 // Quotas gives the storage usage of the user list and the server default
-// limit. The quota package implements it (*quota.Service), main.go wires
-// it.
+// limit. The quota package implements it (*quota.Service), package
+// app wires it.
 type Quotas interface {
 	// UsedBytesAllUsers returns the used photo bytes per user id. Users
 	// without photos may be missing (0 bytes).
@@ -86,18 +64,15 @@ type Quotas interface {
 }
 
 // Avatars gives the avatar of any user. The profile package implements it
-// (*profile.Service), main.go wires it.
+// (*profile.Service), package app wires it.
 type Avatars interface {
 	// Avatar returns apperr.ErrNotFound if the user has no avatar.
 	Avatar(ctx context.Context, userID uint) (*profile.Avatar, error)
 	// AvatarVersion returns nil if the user has no avatar.
 	AvatarVersion(ctx context.Context, userID uint) (*int64, error)
-}
-
-// Transactor runs fn in one database transaction: all store calls with the
-// context passed to fn are part of it (implemented by db.Transactor).
-type Transactor interface {
-	InTx(ctx context.Context, fn func(ctx context.Context) error) error
+	// AvatarVersions returns the avatar version per user id; users without
+	// avatar are missing.
+	AvatarVersions(ctx context.Context) (map[uint]int64, error)
 }
 
 // UserSummary is a user with its avatar version, usage counts and storage
@@ -116,157 +91,99 @@ type UserSummary struct {
 	EffectiveMaxStorageBytes int64
 }
 
-// Update is the new state of a user (edit dialog).
-type Update struct {
-	IsAdmin  bool
-	IsActive bool
-	// MaxStorageBytes is the own storage limit in bytes (0 = unlimited);
-	// nil sets the server default.
-	MaxStorageBytes *int64
-	// Language is the UI language (one of auth.SupportedLanguages); nil
-	// sets the browser language preference.
-	Language *string
-	// NewPassword is the new password; empty keeps the password.
-	NewPassword string
-}
-
-// UserUpdate is the new column state of a user for Store.UpdateUser.
-type UserUpdate struct {
-	IsAdmin  bool
-	IsActive bool
-	// MaxStorageBytes nil = NULL (server default).
-	MaxStorageBytes *int64
-	// Language nil = NULL (browser language preference).
-	Language *string
-	// PasswordHash empty keeps the password.
-	PasswordHash string
-}
-
 // Service holds the user management rules. Every changing method takes the
 // id of the logged-in admin (actorID) for the self-protection rules: an
 // admin cannot demote, deactivate or delete their own account or set their
 // own password here. After every change at least one active admin must
 // remain.
 type Service struct {
-	store    Store
+	users    *auth.GormStore
 	collages Collages
-	usage    Usage
 	quotas   Quotas
 	avatars  Avatars
-	tx       Transactor
 }
 
 // NewService returns the admin service.
-func NewService(
-	store Store, collages Collages, usage Usage, quotas Quotas, avatars Avatars, tx Transactor,
-) *Service {
-	return &Service{store: store, collages: collages, usage: usage, quotas: quotas, avatars: avatars, tx: tx}
+func NewService(users *auth.GormStore, collages Collages, quotas Quotas, avatars Avatars) *Service {
+	return &Service{users: users, collages: collages, quotas: quotas, avatars: avatars}
 }
 
 // ListUsers returns all users with avatar versions, counts and storage
 // usage, ordered by username.
 func (s *Service) ListUsers(ctx context.Context) ([]UserSummary, error) {
-	users, err := s.store.ListUsers(ctx)
+	users, err := s.users.ListUsers(ctx)
 	if err != nil {
 		return nil, err
 	}
-	collages, photos, err := s.usage.CountsByUser(ctx)
+	collages, photos, err := s.collages.CountsByUser(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("count usage of users: %w", err)
 	}
-	used, def, err := s.storage(ctx)
+	used, err := s.quotas.UsedBytesAllUsers(ctx)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("storage usage of users: %w", err)
 	}
-	out := make([]UserSummary, len(users))
-	for i, u := range users {
-		version, err := s.avatars.AvatarVersion(ctx, u.ID)
-		if err != nil {
-			return nil, fmt.Errorf("avatar version of user %d: %w", u.ID, err)
-		}
-		out[i] = UserSummary{
-			User: u, AvatarVersion: version, CollageCount: collages[u.ID], PhotoCount: photos[u.ID],
-			UsedStorageBytes: used[u.ID], EffectiveMaxStorageBytes: quota.Effective(u.MaxStorageBytes, def),
-		}
-	}
-	return out, nil
-}
-
-// CreateUser creates a new active user. maxStorageBytes is the own storage
-// limit (0 = unlimited) or nil for the server default. language is the UI
-// language or nil for the browser language preference. An invalid
-// username, password, limit or language gives an apperr validation error,
-// an existing username apperr.Conflict.
-func (s *Service) CreateUser(
-	ctx context.Context, username, password string, isAdmin bool, maxStorageBytes *int64, language *string,
-) (*UserSummary, error) {
-	name, err := auth.NormalizeUsername(username)
+	versions, err := s.avatars.AvatarVersions(ctx)
 	if err != nil {
-		return nil, err
-	}
-	if err := validateMaxStorage(maxStorageBytes); err != nil {
-		return nil, err
-	}
-	if err := auth.ValidateLanguage(language); err != nil {
-		return nil, err
-	}
-	hash, err := hashValidPassword(password)
-	if err != nil {
-		return nil, err
-	}
-	u := auth.User{
-		Username: name, PasswordHash: hash, IsAdmin: isAdmin, IsActive: true, MaxStorageBytes: maxStorageBytes,
-		Language: language,
-	}
-	err = s.tx.InTx(ctx, func(ctx context.Context) error {
-		exists, err := s.store.UsernameExists(ctx, name)
-		if err != nil {
-			return err
-		}
-		if exists {
-			return apperr.Conflict("admin.usernameTaken", apperr.Params{"username": name},
-				"username %q is already taken", name)
-		}
-		return s.store.CreateUser(ctx, &u)
-	})
-	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("avatar versions of users: %w", err)
 	}
 	def, err := s.quotas.DefaultLimit(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("default storage limit: %w", err)
 	}
-	return &UserSummary{User: u, EffectiveMaxStorageBytes: quota.Effective(u.MaxStorageBytes, def)}, nil
+	out := make([]UserSummary, len(users))
+	for i, u := range users {
+		var version *int64
+		if v, ok := versions[u.ID]; ok {
+			version = &v
+		}
+		out[i] = newSummary(u, version, collages[u.ID], photos[u.ID], used[u.ID], def)
+	}
+	return out, nil
+}
+
+// CreateUser creates u as a new active user (see auth.CreateUser for the
+// rules and errors). u.MaxStorageBytes is the own storage limit (0 =
+// unlimited) or nil for the server default, u.Language the UI language or
+// nil for the browser language preference.
+func (s *Service) CreateUser(ctx context.Context, u auth.User, password string) (*UserSummary, error) {
+	if err := auth.CreateUser(ctx, s.users, &u, password); err != nil {
+		return nil, err
+	}
+	return s.summary(ctx, u)
 }
 
 // UpdateUser sets the admin and active flags, the own storage limit, the UI
-// language and, if given, a new password of the user id in one transaction. An admin may
-// change their own storage limit and language. Deactivating the user or setting a new
-// password deletes all sessions of the user; a new password also ends the
-// passkey-only mode (recovery). Errors: apperr.ErrNotFound
-// for an unknown user, apperr.Conflict for a self-protection rule or if no
-// active admin would remain, an apperr validation error for an invalid
-// password, limit or language.
-func (s *Service) UpdateUser(ctx context.Context, actorID, id uint, upd Update) (*UserSummary, error) {
+// language and, if newPassword is not empty, a new password of the user id in
+// one transaction. An admin may change their own storage limit and
+// language. Deactivating the user or setting a new password deletes all
+// sessions of the user; a new password also ends the passkey-only mode
+// (recovery). Errors: apperr.ErrNotFound for an unknown user,
+// apperr.Conflict for a self-protection rule or if no active admin would
+// remain, an apperr validation error for an invalid password, limit or
+// language.
+func (s *Service) UpdateUser(
+	ctx context.Context, actorID, id uint, upd auth.UserUpdate, newPassword string,
+) (*UserSummary, error) {
 	self := actorID == id
-	if err := validateMaxStorage(upd.MaxStorageBytes); err != nil {
+	if err := auth.ValidateMaxStorage(upd.MaxStorageBytes); err != nil {
 		return nil, err
 	}
 	if err := auth.ValidateLanguage(upd.Language); err != nil {
 		return nil, err
 	}
 	var hash string
-	if upd.NewPassword != "" {
+	if newPassword != "" {
 		if self {
 			return nil, errSelfPassword()
 		}
 		var err error
-		if hash, err = hashValidPassword(upd.NewPassword); err != nil {
+		if hash, err = auth.HashPassword(newPassword); err != nil {
 			return nil, err
 		}
 	}
-	err := s.tx.InTx(ctx, func(ctx context.Context) error {
-		u, err := s.store.FindUser(ctx, id)
+	err := s.users.InTx(ctx, func(ctx context.Context) error {
+		u, err := s.users.FindUser(ctx, id)
 		if err != nil {
 			return err
 		}
@@ -276,24 +193,27 @@ func (s *Service) UpdateUser(ctx context.Context, actorID, id uint, upd Update) 
 		if self && upd.IsActive != u.IsActive {
 			return errSelfActive()
 		}
-		err = s.store.UpdateUser(ctx, id, UserUpdate{
-			IsAdmin: upd.IsAdmin, IsActive: upd.IsActive, MaxStorageBytes: upd.MaxStorageBytes,
-			Language: upd.Language, PasswordHash: hash,
-		})
-		if err != nil {
+		if err := s.users.UpdateUser(ctx, id, upd); err != nil {
 			return err
 		}
-		if !upd.IsActive || hash != "" {
-			if err := s.store.DeleteSessions(ctx, id); err != nil {
-				return err
-			}
+		if hash != "" {
+			err = s.users.SetPassword(ctx, id, 0, hash)
+		} else if !upd.IsActive {
+			err = s.users.DeleteSessions(ctx, id, 0)
+		}
+		if err != nil {
+			return err
 		}
 		return s.ensureActiveAdmin(ctx)
 	})
 	if err != nil {
 		return nil, err
 	}
-	return s.summary(ctx, id)
+	u, err := s.users.FindUser(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return s.summary(ctx, *u)
 }
 
 // DeleteUser deletes the user id with all data: first each collage through
@@ -308,13 +228,13 @@ func (s *Service) DeleteUser(ctx context.Context, actorID, id uint) error {
 	}
 	// Check the rules before any data is removed, and log the user out so
 	// that no new collages appear while they are deleted.
-	err := s.tx.InTx(ctx, func(ctx context.Context) error {
-		u, err := s.store.FindUser(ctx, id)
+	err := s.users.InTx(ctx, func(ctx context.Context) error {
+		u, err := s.users.FindUser(ctx, id)
 		if err != nil {
 			return err
 		}
 		if u.IsAdmin && u.IsActive {
-			n, err := s.store.CountActiveAdmins(ctx)
+			n, err := s.users.CountActiveAdmins(ctx)
 			if err != nil {
 				return err
 			}
@@ -322,7 +242,7 @@ func (s *Service) DeleteUser(ctx context.Context, actorID, id uint) error {
 				return errLastAdmin()
 			}
 		}
-		return s.store.DeleteSessions(ctx, id)
+		return s.users.DeleteSessions(ctx, id, 0)
 	})
 	if err != nil {
 		return err
@@ -339,8 +259,8 @@ func (s *Service) DeleteUser(ctx context.Context, actorID, id uint) error {
 		}
 	}
 
-	return s.tx.InTx(ctx, func(ctx context.Context) error {
-		if err := s.store.DeleteUser(ctx, id); err != nil {
+	return s.users.InTx(ctx, func(ctx context.Context) error {
+		if err := s.users.DeleteUser(ctx, id); err != nil {
 			return err
 		}
 		return s.ensureActiveAdmin(ctx)
@@ -352,48 +272,42 @@ func (s *Service) Avatar(ctx context.Context, id uint) (*profile.Avatar, error) 
 	return s.avatars.Avatar(ctx, id)
 }
 
-// summary returns the list entry of the user id.
-func (s *Service) summary(ctx context.Context, id uint) (*UserSummary, error) {
-	u, err := s.store.FindUser(ctx, id)
+// summary returns the list entry of one user.
+func (s *Service) summary(ctx context.Context, u auth.User) (*UserSummary, error) {
+	collages, err := s.collages.List(ctx, u.ID)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list collages of user %d: %w", u.ID, err)
 	}
-	collages, photos, err := s.usage.CountsByUser(ctx)
+	photos, used := 0, int64(0)
+	for _, c := range collages {
+		photos += c.PhotoCount
+		used += c.SizeBytes
+	}
+	version, err := s.avatars.AvatarVersion(ctx, u.ID)
 	if err != nil {
-		return nil, fmt.Errorf("count usage of users: %w", err)
+		return nil, fmt.Errorf("avatar version of user %d: %w", u.ID, err)
 	}
-	used, def, err := s.storage(ctx)
+	def, err := s.quotas.DefaultLimit(ctx)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("default storage limit: %w", err)
 	}
-	version, err := s.avatars.AvatarVersion(ctx, id)
-	if err != nil {
-		return nil, fmt.Errorf("avatar version of user %d: %w", id, err)
-	}
-	return &UserSummary{
-		User: *u, AvatarVersion: version, CollageCount: collages[id], PhotoCount: photos[id],
-		UsedStorageBytes: used[id], EffectiveMaxStorageBytes: quota.Effective(u.MaxStorageBytes, def),
-	}, nil
+	sum := newSummary(u, version, len(collages), photos, used, def)
+	return &sum, nil
 }
 
-// storage returns the used photo bytes per user id and the server default
-// storage limit (read once per call).
-func (s *Service) storage(ctx context.Context) (used map[uint]int64, def int64, err error) {
-	used, err = s.quotas.UsedBytesAllUsers(ctx)
-	if err != nil {
-		return nil, 0, fmt.Errorf("storage usage of users: %w", err)
+// newSummary returns the list entry of u; defaultLimit is the server default
+// storage limit.
+func newSummary(u auth.User, avatarVersion *int64, collages, photos int, used, defaultLimit int64) UserSummary {
+	return UserSummary{
+		User: u, AvatarVersion: avatarVersion, CollageCount: collages, PhotoCount: photos,
+		UsedStorageBytes: used, EffectiveMaxStorageBytes: quota.Effective(u.MaxStorageBytes, defaultLimit),
 	}
-	def, err = s.quotas.DefaultLimit(ctx)
-	if err != nil {
-		return nil, 0, fmt.Errorf("default storage limit: %w", err)
-	}
-	return used, def, nil
 }
 
 // ensureActiveAdmin returns apperr.Conflict if no active admin is left. Call
 // it in the transaction of the change, after the change.
 func (s *Service) ensureActiveAdmin(ctx context.Context) error {
-	n, err := s.store.CountActiveAdmins(ctx)
+	n, err := s.users.CountActiveAdmins(ctx)
 	if err != nil {
 		return err
 	}
@@ -401,22 +315,4 @@ func (s *Service) ensureActiveAdmin(ctx context.Context) error {
 		return errLastAdmin()
 	}
 	return nil
-}
-
-// validateMaxStorage returns an apperr validation error for a negative own
-// storage limit; nil (server default) is valid.
-func validateMaxStorage(maxStorageBytes *int64) error {
-	if maxStorageBytes != nil && *maxStorageBytes < 0 {
-		return apperr.Validation("admin.maxStorageNegative", nil, "maxStorageBytes must be 0 (unlimited) or more")
-	}
-	return nil
-}
-
-// hashValidPassword checks the password rules (apperr validation error)
-// and returns the bcrypt hash.
-func hashValidPassword(password string) (string, error) {
-	if err := auth.ValidatePassword(password); err != nil {
-		return "", err
-	}
-	return auth.HashPassword(password)
 }

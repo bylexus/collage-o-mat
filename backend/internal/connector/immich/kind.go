@@ -1,7 +1,6 @@
 package immich
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -36,13 +35,9 @@ type Kind struct {
 	http *http.Client
 }
 
-// NewKind returns the Immich kind. All its clients share httpClient; nil
-// means NewHTTPClient().
-func NewKind(httpClient *http.Client) *Kind {
-	if httpClient == nil {
-		httpClient = NewHTTPClient()
-	}
-	return &Kind{http: httpClient}
+// NewKind returns the Immich kind. All its clients share one HTTP client.
+func NewKind() *Kind {
+	return &Kind{http: NewHTTPClient()}
 }
 
 var _ connector.Kind = (*Kind)(nil)
@@ -55,7 +50,8 @@ func (k *Kind) Type() string { return Type }
 // slash. The API key is required on create; on update an empty key keeps the
 // stored one.
 func (k *Kind) BuildConfig(input, stored json.RawMessage) (json.RawMessage, error) {
-	in, err := decodeInput(input)
+	in, err := connector.DecodeInput[Config](input,
+		"invalid Immich config: expected {\"url\": \"...\", \"apiKey\": \"...\"}")
 	if err != nil {
 		return nil, err
 	}
@@ -64,7 +60,7 @@ func (k *Kind) BuildConfig(input, stored json.RawMessage) (json.RawMessage, erro
 		return nil, err
 	}
 	if cfg.APIKey == "" && stored != nil {
-		old, err := ParseConfig(stored)
+		old, err := connector.DecodeStored[Config](Type, stored)
 		if err != nil {
 			return nil, err
 		}
@@ -82,7 +78,7 @@ func (k *Kind) BuildConfig(input, stored json.RawMessage) (json.RawMessage, erro
 
 // PublicConfig implements connector.Kind: {"url": "...", "apiKeySet": true}.
 func (k *Kind) PublicConfig(stored json.RawMessage) (json.RawMessage, error) {
-	cfg, err := ParseConfig(stored)
+	cfg, err := connector.DecodeStored[Config](Type, stored)
 	if err != nil {
 		return nil, err
 	}
@@ -115,36 +111,11 @@ func (k *Kind) Test(ctx context.Context, stored json.RawMessage) (connector.Test
 // Client returns an Immich client for a stored (decrypted) config, e.g. from
 // connector.Service.LoadConfig.
 func (k *Kind) Client(stored json.RawMessage) (*Client, error) {
-	cfg, err := ParseConfig(stored)
+	cfg, err := connector.DecodeStored[Config](Type, stored)
 	if err != nil {
 		return nil, err
 	}
 	return NewClient(cfg.URL, cfg.APIKey, k.http), nil
-}
-
-// ParseConfig decodes a stored (decrypted) Immich config.
-func ParseConfig(stored json.RawMessage) (Config, error) {
-	var cfg Config
-	if err := json.Unmarshal(stored, &cfg); err != nil {
-		return Config{}, fmt.Errorf("decode immich config: %w", err)
-	}
-	return cfg, nil
-}
-
-// decodeInput decodes the config sent by the client. Unknown fields are
-// rejected, like in the rest of the API.
-func decodeInput(input json.RawMessage) (Config, error) {
-	trimmed := bytes.TrimSpace(input)
-	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
-		return Config{}, apperr.Validation(apperr.KeyInvalidRequest, nil, "config is required")
-	}
-	dec := json.NewDecoder(bytes.NewReader(trimmed))
-	dec.DisallowUnknownFields()
-	var in Config
-	if err := dec.Decode(&in); err != nil {
-		return Config{}, apperr.Validation(apperr.KeyInvalidRequest, nil, "invalid Immich config: expected {\"url\": \"...\", \"apiKey\": \"...\"}")
-	}
-	return in, nil
 }
 
 // normalizeURL checks that s is an absolute http(s) URL without user info,

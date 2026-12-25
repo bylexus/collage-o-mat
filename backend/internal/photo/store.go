@@ -10,6 +10,7 @@ import (
 
 	"collageomat/internal/apperr"
 	"collageomat/internal/auth"
+	"collageomat/internal/collage"
 	"collageomat/internal/db"
 	"collageomat/internal/jsoncol"
 	"collageomat/internal/quota"
@@ -27,34 +28,18 @@ func NewGormStore(db *gorm.DB) *GormStore {
 	return &GormStore{db: db}
 }
 
-// CreateWithFile inserts p and then calls writeFile with p.ID set;
-// writeFile sets p.FileName and writes the file (and may set p.SizeBytes).
-// Then FileName and SizeBytes are saved.
-// All database changes are one transaction: if writeFile or a database step
-// fails, no row is left. writeFile is not undone by the store.
-//
-// If q.Limit > 0, the sum of the sizes of all photos of q.UserID (with p) is
-// checked after the last update, still in the transaction. If it is more
-// than q.Limit, the transaction is rolled back and a quota.PhotoError
-// (apperr conflict) is returned. The check comes after the insert on
-// purpose: the insert takes the SQLite write lock, so parallel uploads and
-// import workers are serialized and cannot both pass the check. Reading the
-// sum first would need a read→write lock upgrade, which in WAL mode fails
-// with SQLITE_BUSY_SNAPSHOT that busy_timeout does not retry. It is after
-// writeFile (and not right after the insert) because a copied photo knows
-// its size only after the copy; one code path serves all callers.
-func (s *GormStore) CreateWithFile(ctx context.Context, p *Photo, q Quota, writeFile func(p *Photo) error) error {
+// Create inserts p. If q.Limit > 0, the sum of the sizes of all photos of
+// q.UserID (with p) is checked after the insert, in the same transaction. If
+// it is more than q.Limit, the transaction is rolled back and a
+// quota.PhotoError (apperr conflict) is returned. The check comes after the
+// insert on purpose: the insert takes the SQLite write lock, so parallel
+// uploads and import workers are serialized and cannot both pass the check.
+// Reading the sum first would need a read→write lock upgrade, which in WAL
+// mode fails with SQLITE_BUSY_SNAPSHOT that busy_timeout does not retry.
+func (s *GormStore) Create(ctx context.Context, p *Photo, q Quota) error {
 	return db.Conn(ctx, s.db).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Omit(clause.Associations).Create(p).Error; err != nil {
 			return fmt.Errorf("create photo: %w", err)
-		}
-		if err := writeFile(p); err != nil {
-			return err
-		}
-		// A map writes both values, also a SizeBytes of 0.
-		err := tx.Model(p).Updates(map[string]any{"file_name": p.FileName, "size_bytes": p.SizeBytes}).Error
-		if err != nil {
-			return fmt.Errorf("set file name and size of photo %d: %w", p.ID, err)
 		}
 		if q.Limit <= 0 {
 			return nil
@@ -221,18 +206,11 @@ func (s *GormStore) UploadExists(ctx context.Context, collageID uint, sourceAsse
 	return count > 0, nil
 }
 
-// CollageStats is the number of photos of a collage and the sum of their
-// size_bytes.
-type CollageStats struct {
-	Count     int
-	SizeBytes int64
-}
-
 // StatsByCollages returns the number and the size sum of the photos per
 // collage id (one grouped query); collages without photos are missing in
 // the map.
-func (s *GormStore) StatsByCollages(ctx context.Context, collageIDs []uint) (map[uint]CollageStats, error) {
-	stats := make(map[uint]CollageStats, len(collageIDs))
+func (s *GormStore) StatsByCollages(ctx context.Context, collageIDs []uint) (map[uint]collage.PhotoStats, error) {
+	stats := make(map[uint]collage.PhotoStats, len(collageIDs))
 	if len(collageIDs) == 0 {
 		return stats, nil
 	}
@@ -250,7 +228,7 @@ func (s *GormStore) StatsByCollages(ctx context.Context, collageIDs []uint) (map
 		return nil, fmt.Errorf("count photos of collages: %w", err)
 	}
 	for _, r := range rows {
-		stats[r.CollageID] = CollageStats{Count: r.Count, SizeBytes: r.SizeBytes}
+		stats[r.CollageID] = collage.PhotoStats{Count: r.Count, SizeBytes: r.SizeBytes}
 	}
 	return stats, nil
 }

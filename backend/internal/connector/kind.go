@@ -13,7 +13,7 @@ import (
 // Kind implements the type-specific behaviour of one connector type (for
 // example "immich"). The Service handles everything that is the same for
 // all types (ownership, name, encryption, storage) and delegates the config
-// to the Kind. A new connector type is a new Kind registered in main.go; the
+// to the Kind. A new connector type is a new Kind registered in package app; the
 // Service does not change.
 //
 // All config values are plain (decrypted) JSON documents.

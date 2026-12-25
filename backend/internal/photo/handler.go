@@ -8,10 +8,6 @@ import (
 	"collageomat/internal/httpapi"
 )
 
-// fileCacheControl is the Cache-Control of photo files. A photo file never
-// changes (a new import is a new photo id), so it can be cached forever.
-const fileCacheControl = "private, max-age=31536000, immutable"
-
 // Handler serves the photo API under /api/collages/{id}/... It implements
 // httpapi.Module.
 type Handler struct {
@@ -25,10 +21,11 @@ func NewHandler(svc *Service) *Handler {
 
 // RegisterRoutes implements httpapi.Module. All routes need a session.
 func (h *Handler) RegisterRoutes(mux *http.ServeMux, requireAuth httpapi.Middleware) {
-	mux.Handle("POST /api/collages/{id}/import", requireAuth(http.HandlerFunc(h.importAssets)))
-	mux.Handle("POST /api/collages/{id}/uploads", requireAuth(http.HandlerFunc(h.upload)))
-	mux.Handle("DELETE /api/collages/{id}/photos/{photoId}", requireAuth(http.HandlerFunc(h.delete)))
-	mux.Handle("GET /api/collages/{id}/photos/{photoId}/file", requireAuth(http.HandlerFunc(h.file)))
+	handle := httpapi.Router(mux, requireAuth)
+	handle("POST /api/collages/{id}/import", h.importAssets)
+	handle("POST /api/collages/{id}/uploads", h.upload)
+	handle("DELETE /api/collages/{id}/photos/{photoId}", h.delete)
+	handle("GET /api/collages/{id}/photos/{photoId}/file", h.file)
 }
 
 type importRequest struct {
@@ -47,82 +44,74 @@ type importResponse struct {
 	PreviewFallbacks int `json:"previewFallbacks"`
 }
 
-func (h *Handler) importAssets(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) importAssets(w http.ResponseWriter, r *http.Request) error {
 	collageID, err := httpapi.PathID(r, "id")
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	var req importRequest
-	if !httpapi.DecodeJSON(w, r, &req) {
-		return
+	if err := httpapi.ReadJSON(w, r, &req); err != nil {
+		return err
 	}
 	size, err := ParseImageSize(req.Size)
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	res, err := h.svc.Import(r.Context(), auth.UserID(r), collageID, req.ConnectorID, req.AssetIDs, size)
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	httpapi.WriteJSON(w, http.StatusOK, importResponse{
 		Photos:           views(res.Photos),
 		Skipped:          res.Skipped,
 		PreviewFallbacks: res.PreviewFallbacks,
 	})
+	return nil
 }
 
 // upload stores one image file sent as the raw request body (Content-Type
 // image/jpeg, image/png or image/webp). The body is limited to
 // MaxUploadBytes (413 if larger).
-func (h *Handler) upload(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) upload(w http.ResponseWriter, r *http.Request) error {
 	collageID, err := httpapi.PathID(r, "id")
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	body := http.MaxBytesReader(w, r.Body, MaxUploadBytes)
 	res, err := h.svc.Upload(r.Context(), auth.UserID(r), collageID, r.Header.Get("Content-Type"), body)
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	httpapi.WriteJSON(w, http.StatusOK, importResponse{Photos: views(res.Photos), Skipped: res.Skipped})
+	return nil
 }
 
-func (h *Handler) delete(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) delete(w http.ResponseWriter, r *http.Request) error {
 	collageID, photoID, err := pathIDs(r)
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	if err := h.svc.Delete(r.Context(), auth.UserID(r), collageID, photoID); err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	w.WriteHeader(http.StatusNoContent)
+	return nil
 }
 
-// file serves the image bytes. http.ServeContent handles HEAD, Range and
-// If-Modified-Since requests.
-func (h *Handler) file(w http.ResponseWriter, r *http.Request) {
+// file serves the image bytes. A photo file never changes (a new import is a
+// new photo id), so it can be cached forever.
+func (h *Handler) file(w http.ResponseWriter, r *http.Request) error {
 	collageID, photoID, err := pathIDs(r)
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	p, f, err := h.svc.OpenFile(r.Context(), auth.UserID(r), collageID, photoID)
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	defer f.Close()
-	w.Header().Set("Content-Type", p.MimeType)
-	w.Header().Set("Cache-Control", fileCacheControl)
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	http.ServeContent(w, r, "", p.CreatedAt, f)
+	httpapi.ServeImmutable(w, r, p.MimeType, p.CreatedAt, f)
+	return nil
 }
 
 // pathIDs parses the path parameters id (collage) and photoId.

@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -10,7 +11,7 @@ import (
 	"net/http"
 	"time"
 
-	"gorm.io/gorm"
+	"collageomat/internal/apperr"
 )
 
 // CookieOptions configures the session cookie.
@@ -49,14 +50,14 @@ func hashToken(raw string) string {
 }
 
 // createSession stores a new session for userID and sets the cookie.
-func (h *Handler) createSession(w http.ResponseWriter, userID uint) error {
+func (h *Handler) createSession(ctx context.Context, w http.ResponseWriter, userID uint) error {
 	raw, hash, err := newToken()
 	if err != nil {
 		return err
 	}
 	sess := Session{TokenHash: hash, UserID: userID, ExpiresAt: time.Now().UTC().Add(sessionLifetime)}
-	if err := h.db.Create(&sess).Error; err != nil {
-		return fmt.Errorf("create session: %w", err)
+	if err := h.users.insertSession(ctx, &sess); err != nil {
+		return err
 	}
 	h.setCookie(w, raw, sess.ExpiresAt)
 	return nil
@@ -66,63 +67,54 @@ func (h *Handler) createSession(w http.ResponseWriter, userID uint) error {
 // of the request cookie. It returns a nil session if there is no cookie, the
 // session is unknown or expired, or its user is inactive. Expired sessions
 // are deleted.
-func (h *Handler) lookupSession(r *http.Request) (string, *Session, error) {
+func (h *Handler) lookupSession(ctx context.Context, r *http.Request) (string, *Session, error) {
 	c, err := r.Cookie(h.cookie.Name)
 	if err != nil || c.Value == "" {
 		return "", nil, nil
 	}
 	raw := c.Value
 
-	var sess Session
-	err = h.db.Preload("User").Where("token_hash = ?", hashToken(raw)).First(&sess).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+	sess, err := h.users.findSession(ctx, hashToken(raw))
+	if errors.Is(err, apperr.ErrNotFound) {
 		return raw, nil, nil
 	}
 	if err != nil {
-		return raw, nil, fmt.Errorf("load session: %w", err)
+		return raw, nil, err
 	}
 
 	if !time.Now().Before(sess.ExpiresAt) {
-		if err := h.db.Delete(&sess).Error; err != nil {
-			return raw, nil, fmt.Errorf("delete expired session: %w", err)
+		if err := h.users.deleteSession(ctx, sess.TokenHash); err != nil {
+			return raw, nil, err
 		}
 		return raw, nil, nil
 	}
 	if !sess.User.IsActive {
 		return raw, nil, nil
 	}
-	return raw, &sess, nil
+	return raw, sess, nil
 }
 
 // extendSession moves the expiry to now + 30 days if less than 15 days are
 // left, and sets the cookie again.
-func (h *Handler) extendSession(w http.ResponseWriter, raw string, sess *Session) error {
+func (h *Handler) extendSession(ctx context.Context, w http.ResponseWriter, raw string, sess *Session) error {
 	if time.Until(sess.ExpiresAt) >= extendBelow {
 		return nil
 	}
 	expires := time.Now().UTC().Add(sessionLifetime)
-	if err := h.db.Model(sess).Update("expires_at", expires).Error; err != nil {
-		return fmt.Errorf("extend session: %w", err)
+	if err := h.users.extendSession(ctx, sess.ID, expires); err != nil {
+		return err
 	}
 	h.setCookie(w, raw, expires)
 	return nil
 }
 
-// touchActivity sets users.last_active_at of userID to now. It uses
-// UpdateColumn, so that users.updated_at does not change.
-func (h *Handler) touchActivity(userID uint, now time.Time) error {
-	if err := h.db.Model(&User{}).Where("id = ?", userID).UpdateColumn("last_active_at", now).Error; err != nil {
-		return fmt.Errorf("update last activity of user %d: %w", userID, err)
-	}
-	return nil
-}
-
-// deleteSessionByToken deletes the session of a raw token (if any).
-func (h *Handler) deleteSessionByToken(raw string) error {
-	if raw == "" {
+// deleteCookieSession deletes the session of the request cookie (if any).
+func (h *Handler) deleteCookieSession(ctx context.Context, r *http.Request) error {
+	c, err := r.Cookie(h.cookie.Name)
+	if err != nil || c.Value == "" {
 		return nil
 	}
-	return h.db.Where("token_hash = ?", hashToken(raw)).Delete(&Session{}).Error
+	return h.users.deleteSession(ctx, hashToken(c.Value))
 }
 
 func (h *Handler) setCookie(w http.ResponseWriter, raw string, expires time.Time) {

@@ -10,21 +10,14 @@ import (
 	"strings"
 	"time"
 
-	"gorm.io/gorm"
-
 	"collageomat/internal/apperr"
 	"collageomat/internal/httpapi"
-)
-
-const (
-	keyInvalidLogin = "auth.invalidLogin"
-	msgInvalidLogin = "invalid username or password"
 )
 
 // Handler serves the auth API and provides the RequireAuth and RequireAdmin
 // middleware.
 type Handler struct {
-	db *gorm.DB
+	users *GormStore
 	// mode selects the routes (no login and logout in ModeDesktop) and is
 	// the appMode of the user DTO.
 	mode   Mode
@@ -40,7 +33,7 @@ type Handler struct {
 }
 
 // AvatarVersions is the part of the profile domain that the user DTO needs.
-// The profile package implements it (profile.Service), main.go wires it;
+// The profile package implements it (profile.Service), package app wires it;
 // auth does not import profile (dependency inversion).
 type AvatarVersions interface {
 	// AvatarVersion returns the version of the avatar of the user (unix
@@ -54,25 +47,26 @@ type AvatarVersions interface {
 // DTO. mode is the auth mode; in ModeDesktop the cookie options and the
 // limiter are not used.
 func NewHandler(
-	db *gorm.DB, mode Mode, cookie CookieOptions, limiter *LoginLimiter, avatars AvatarVersions,
+	users *GormStore, mode Mode, cookie CookieOptions, limiter *LoginLimiter, avatars AvatarVersions,
 ) (*Handler, error) {
 	dummy, err := HashPassword(rand.Text())
 	if err != nil {
 		return nil, err
 	}
-	return &Handler{db: db, mode: mode, cookie: cookie, dummyHash: dummy, limiter: limiter, avatars: avatars}, nil
+	return &Handler{users: users, mode: mode, cookie: cookie, dummyHash: dummy, limiter: limiter, avatars: avatars}, nil
 }
 
 // RegisterRoutes implements httpapi.Module. In ModeDesktop only
 // GET /api/auth/me is registered (no login, no logout).
 func (h *Handler) RegisterRoutes(mux *http.ServeMux, requireAuth httpapi.Middleware) {
 	if h.mode != ModeDesktop {
-		mux.HandleFunc("POST /api/auth/login", h.login)
+		public := httpapi.Router(mux)
+		public("POST /api/auth/login", h.login)
 		// Logout is public: it always clears the cookie and answers 204,
 		// also with a missing, unknown or expired session.
-		mux.HandleFunc("POST /api/auth/logout", h.logout)
+		public("POST /api/auth/logout", h.logout)
 	}
-	mux.Handle("GET /api/auth/me", requireAuth(http.HandlerFunc(h.me)))
+	httpapi.Router(mux, requireAuth)("GET /api/auth/me", h.me)
 }
 
 // RequireAuth loads the user and the session ID of the session cookie into
@@ -80,7 +74,9 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux, requireAuth httpapi.Middlew
 // session, or if the user is inactive, it answers 401.
 func (h *Handler) RequireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		raw, sess, err := h.lookupSession(r)
+		// A closed connection does not stop the session queries.
+		dbCtx := context.WithoutCancel(r.Context())
+		raw, sess, err := h.lookupSession(dbCtx, r)
 		if err != nil {
 			slog.Error("session lookup", "err", err)
 			httpapi.WriteError(w, http.StatusInternalServerError, apperr.KeyInternal, "internal server error")
@@ -93,13 +89,13 @@ func (h *Handler) RequireAuth(next http.Handler) http.Handler {
 			httpapi.WriteError(w, http.StatusUnauthorized, apperr.KeyUnauthorized, "unauthorized")
 			return
 		}
-		if err := h.extendSession(w, raw, sess); err != nil {
+		if err := h.extendSession(dbCtx, w, raw, sess); err != nil {
 			// The session is still valid; log and continue.
 			slog.Error("session extend", "err", err)
 		}
 		if last := sess.User.LastActiveAt; last == nil || time.Since(*last) >= activityInterval {
 			now := time.Now().UTC()
-			if err := h.touchActivity(sess.User.ID, now); err != nil {
+			if err := h.users.touchActivity(dbCtx, sess.User.ID, now); err != nil {
 				// Only the activity date is not up to date; log and continue.
 				slog.Warn("session activity", "err", err)
 			} else {
@@ -173,49 +169,48 @@ func NewUserResponse(ctx context.Context, u *User, avatars AvatarVersions, mode 
 	}, nil
 }
 
-func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
+// invalidLogin writes the 401 answer of a failed password login.
+func invalidLogin(w http.ResponseWriter) error {
+	httpapi.WriteError(w, http.StatusUnauthorized, "auth.invalidLogin", "invalid username or password")
+	return nil
+}
+
+func (h *Handler) login(w http.ResponseWriter, r *http.Request) error {
 	var req loginRequest
-	if !httpapi.DecodeJSON(w, r, &req) {
-		return
+	if err := httpapi.ReadJSON(w, r, &req); err != nil {
+		return err
 	}
 
 	// Reject oversized input before the limiter, the DB and bcrypt; no
 	// limiter entry is stored for it.
 	if loginInputTooLong(req.Username, req.Password) {
-		httpapi.WriteError(w, http.StatusUnauthorized, keyInvalidLogin, msgInvalidLogin)
-		return
+		return invalidLogin(w)
 	}
 	username := strings.TrimSpace(req.Username)
 
 	key := LoginKey(username, ClientIP(r))
 	if remaining, blocked := h.limiter.Blocked(key); blocked {
-		httpapi.WriteServiceError(w, BlockedLoginError(remaining))
-		return
+		return BlockedLoginError(remaining)
 	}
 
-	var user User
-	err := h.db.Where("username = ?", username).First(&user).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+	user, err := h.users.FindUserByName(context.WithoutCancel(r.Context()), username)
+	if errors.Is(err, apperr.ErrNotFound) {
 		checkPassword(h.dummyHash, req.Password)
 		h.limiter.Fail(key)
-		httpapi.WriteError(w, http.StatusUnauthorized, keyInvalidLogin, msgInvalidLogin)
-		return
+		return invalidLogin(w)
 	}
 	if err != nil {
-		slog.Error("login: load user", "err", err)
-		httpapi.WriteError(w, http.StatusInternalServerError, apperr.KeyInternal, "internal server error")
-		return
+		return fmt.Errorf("login: %w", err)
 	}
 	// An inactive or passkey-only user gets the same answer as a wrong
 	// password (no account enumeration); the password is checked first, so
 	// the timing is the same.
 	if !checkPassword(user.PasswordHash, req.Password) || !user.IsActive || user.PasswordLoginDisabled {
 		h.limiter.Fail(key)
-		httpapi.WriteError(w, http.StatusUnauthorized, keyInvalidLogin, msgInvalidLogin)
-		return
+		return invalidLogin(w)
 	}
 
-	h.StartSession(w, r, &user, key)
+	return h.StartSession(w, r, user, key)
 }
 
 // StartSession logs the user in after a successful authentication (password
@@ -223,27 +218,25 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 // cookie and all expired sessions, creates a new session and sets the
 // cookie, updates the last activity, resets the limiter key limiterKey and
 // answers 200 with the user DTO. The caller has checked that the user is
-// active.
-func (h *Handler) StartSession(w http.ResponseWriter, r *http.Request, user *User, limiterKey string) {
+// active. It returns an error only before it writes the response.
+func (h *Handler) StartSession(w http.ResponseWriter, r *http.Request, user *User, limiterKey string) error {
+	// A closed connection does not stop the login half-way.
+	ctx := context.WithoutCancel(r.Context())
 	// Housekeeping: drop the session of an old cookie and all expired
 	// sessions (of all users). Errors here do not block the login.
-	if c, err := r.Cookie(h.cookie.Name); err == nil {
-		if err := h.deleteSessionByToken(c.Value); err != nil {
-			slog.Warn("login: delete old session", "err", err)
-		}
+	if err := h.deleteCookieSession(ctx, r); err != nil {
+		slog.Warn("login: old session", "err", err)
 	}
-	if err := h.db.Where("expires_at <= ?", time.Now().UTC()).Delete(&Session{}).Error; err != nil {
-		slog.Warn("login: delete expired sessions", "err", err)
+	if err := h.users.deleteExpiredSessions(ctx); err != nil {
+		slog.Warn("login: expired sessions", "err", err)
 	}
 
-	if err := h.createSession(w, user.ID); err != nil {
-		slog.Error("login: create session", "err", err)
-		httpapi.WriteError(w, http.StatusInternalServerError, apperr.KeyInternal, "internal server error")
-		return
+	if err := h.createSession(ctx, w, user.ID); err != nil {
+		return fmt.Errorf("login: %w", err)
 	}
 	// A login is activity. An error here does not block the login.
 	now := time.Now().UTC()
-	if err := h.touchActivity(user.ID, now); err != nil {
+	if err := h.users.touchActivity(ctx, user.ID, now); err != nil {
 		slog.Warn("login: update last activity", "err", err)
 	}
 	user.LastActiveAt = &now
@@ -251,10 +244,10 @@ func (h *Handler) StartSession(w http.ResponseWriter, r *http.Request, user *Use
 	resp, err := NewUserResponse(r.Context(), user, h.avatars, h.mode)
 	if err != nil {
 		// The session cookie is set; the client can load the user with /me.
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	httpapi.WriteJSON(w, http.StatusOK, resp)
+	return nil
 }
 
 // BlockedLoginError is the 429 error of a blocked login key (key
@@ -266,23 +259,20 @@ func BlockedLoginError(remaining time.Duration) error {
 		"Too many failed logins. Try again in %d minutes.", minutes)
 }
 
-func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
-	if c, err := r.Cookie(h.cookie.Name); err == nil {
-		if err := h.deleteSessionByToken(c.Value); err != nil {
-			slog.Error("logout: delete session", "err", err)
-			httpapi.WriteError(w, http.StatusInternalServerError, apperr.KeyInternal, "internal server error")
-			return
-		}
+func (h *Handler) logout(w http.ResponseWriter, r *http.Request) error {
+	if err := h.deleteCookieSession(context.WithoutCancel(r.Context()), r); err != nil {
+		return fmt.Errorf("logout: %w", err)
 	}
 	h.clearCookie(w)
 	w.WriteHeader(http.StatusNoContent)
+	return nil
 }
 
-func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) me(w http.ResponseWriter, r *http.Request) error {
 	resp, err := NewUserResponse(r.Context(), UserFromContext(r.Context()), h.avatars, h.mode)
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	httpapi.WriteJSON(w, http.StatusOK, resp)
+	return nil
 }

@@ -19,12 +19,13 @@ const (
 )
 
 // SessionStarter starts the session after a successful login and writes the
-// response (cookie + user DTO). auth.Handler implements it, main.go wires
-// it.
+// response (cookie + user DTO). auth.Handler implements it, package app
+// wires it.
 type SessionStarter interface {
 	// StartSession logs the active user in and resets the limiter key (see
-	// auth.Handler.StartSession).
-	StartSession(w http.ResponseWriter, r *http.Request, user *auth.User, limiterKey string)
+	// auth.Handler.StartSession). It returns an error only if it has not
+	// written the response.
+	StartSession(w http.ResponseWriter, r *http.Request, user *auth.User, limiterKey string) error
 }
 
 // Handler serves the passkey management of the logged-in user under
@@ -52,13 +53,16 @@ func NewHandler(
 // RegisterRoutes implements httpapi.Module. The login routes are public;
 // all other routes need a session.
 func (h *Handler) RegisterRoutes(mux *http.ServeMux, requireAuth httpapi.Middleware) {
-	mux.HandleFunc("POST /api/auth/passkey/begin", h.beginLogin)
-	mux.HandleFunc("POST /api/auth/passkey/finish", h.finishLogin)
-	mux.Handle("GET /api/profile/passkeys", requireAuth(http.HandlerFunc(h.list)))
-	mux.Handle("POST /api/profile/passkeys/begin", requireAuth(http.HandlerFunc(h.beginRegistration)))
-	mux.Handle("POST /api/profile/passkeys/finish", requireAuth(http.HandlerFunc(h.finishRegistration)))
-	mux.Handle("DELETE /api/profile/passkeys/{id}", requireAuth(http.HandlerFunc(h.delete)))
-	mux.Handle("PUT /api/profile/passkey-only", requireAuth(http.HandlerFunc(h.setPasskeyOnly)))
+	public := httpapi.Router(mux)
+	public("POST /api/auth/passkey/begin", h.beginLogin)
+	public("POST /api/auth/passkey/finish", h.finishLogin)
+
+	handle := httpapi.Router(mux, requireAuth)
+	handle("GET /api/profile/passkeys", h.list)
+	handle("POST /api/profile/passkeys/begin", h.beginRegistration)
+	handle("POST /api/profile/passkeys/finish", h.finishRegistration)
+	handle("DELETE /api/profile/passkeys/{id}", h.delete)
+	handle("PUT /api/profile/passkey-only", h.setPasskeyOnly)
 }
 
 // passkeyResponse is the DTO of a passkey (no credential data).
@@ -75,17 +79,17 @@ func newPasskeyResponse(p Passkey) passkeyResponse {
 }
 
 // list answers with the passkeys of the logged-in user, oldest first.
-func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) list(w http.ResponseWriter, r *http.Request) error {
 	passkeys, err := h.service.List(r.Context(), auth.UserID(r))
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	resp := make([]passkeyResponse, 0, len(passkeys))
 	for _, p := range passkeys {
 		resp = append(resp, newPasskeyResponse(p))
 	}
 	httpapi.WriteJSON(w, http.StatusOK, resp)
+	return nil
 }
 
 type beginRegistrationRequest struct {
@@ -101,19 +105,19 @@ type beginRegistrationResponse struct {
 }
 
 // beginRegistration starts the registration of a new passkey.
-func (h *Handler) beginRegistration(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) beginRegistration(w http.ResponseWriter, r *http.Request) error {
 	var req beginRegistrationRequest
-	if !httpapi.DecodeJSON(w, r, &req) {
-		return
+	if err := httpapi.ReadJSON(w, r, &req); err != nil {
+		return err
 	}
 	ceremonyID, options, err := h.service.BeginRegistration(
 		r.Context(), auth.UserFromContext(r.Context()), req.Name,
 	)
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	httpapi.WriteJSON(w, http.StatusOK, beginRegistrationResponse{CeremonyID: ceremonyID, Options: options})
+	return nil
 }
 
 // finishRegistrationRequest has the ceremony ID of the begin response and
@@ -125,38 +129,36 @@ type finishRegistrationRequest struct {
 
 // finishRegistration verifies and stores the new passkey; it answers 201
 // with the passkey DTO.
-func (h *Handler) finishRegistration(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) finishRegistration(w http.ResponseWriter, r *http.Request) error {
 	var req finishRegistrationRequest
-	if !httpapi.DecodeJSON(w, r, &req) {
-		return
+	if err := httpapi.ReadJSON(w, r, &req); err != nil {
+		return err
 	}
 	if req.CeremonyID == "" || len(req.Credential) == 0 {
-		httpapi.WriteError(w, http.StatusBadRequest, apperr.KeyInvalidRequest, "ceremonyId and credential are required")
-		return
+		return apperr.Validation(apperr.KeyInvalidRequest, nil, "ceremonyId and credential are required")
 	}
 	p, err := h.service.FinishRegistration(
 		r.Context(), auth.UserFromContext(r.Context()), req.CeremonyID, req.Credential,
 	)
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	httpapi.WriteJSON(w, http.StatusCreated, newPasskeyResponse(*p))
+	return nil
 }
 
 // delete deletes a passkey of the logged-in user (404 for an unknown passkey
 // or a passkey of another user).
-func (h *Handler) delete(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) delete(w http.ResponseWriter, r *http.Request) error {
 	id, err := httpapi.PathID(r, "id")
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	if err := h.service.Delete(r.Context(), auth.UserID(r), id); err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	w.WriteHeader(http.StatusNoContent)
+	return nil
 }
 
 // beginLoginResponse has the ceremony ID for the finish request and the
@@ -169,13 +171,13 @@ type beginLoginResponse struct {
 
 // beginLogin starts a discoverable passkey login (public; the request body
 // is ignored). Too many open ceremonies give 429.
-func (h *Handler) beginLogin(w http.ResponseWriter, _ *http.Request) {
+func (h *Handler) beginLogin(w http.ResponseWriter, _ *http.Request) error {
 	ceremonyID, options, err := h.service.BeginLogin()
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	httpapi.WriteJSON(w, http.StatusOK, beginLoginResponse{CeremonyID: ceremonyID, Options: options})
+	return nil
 }
 
 // finishLoginRequest has the ceremony ID of the begin response, the typed
@@ -191,35 +193,33 @@ type finishLoginRequest struct {
 // user DTO, like the password login). Every failure gives 401
 // auth.passkeyFailed and counts in the login limiter (key: typed username or
 // empty + client IP); a blocked key gives 429 auth.loginBlocked.
-func (h *Handler) finishLogin(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) finishLogin(w http.ResponseWriter, r *http.Request) error {
 	var req finishLoginRequest
-	if !httpapi.DecodeJSON(w, r, &req) {
-		return
+	if err := httpapi.ReadJSON(w, r, &req); err != nil {
+		return err
 	}
 	// Reject an oversized username before the limiter and the DB; no
 	// limiter entry is stored for it.
 	if auth.LoginUsernameTooLong(req.Username) {
 		httpapi.WriteError(w, http.StatusUnauthorized, keyLoginFailed, msgLoginFailed)
-		return
+		return nil
 	}
 
 	key := auth.LoginKey(req.Username, auth.ClientIP(r))
 	if remaining, blocked := h.limiter.Blocked(key); blocked {
-		httpapi.WriteServiceError(w, auth.BlockedLoginError(remaining))
-		return
+		return auth.BlockedLoginError(remaining)
 	}
 
 	user, err := h.service.FinishLogin(r.Context(), req.CeremonyID, req.Username, req.Credential)
 	if errors.Is(err, ErrLoginFailed) {
 		h.limiter.Fail(key)
 		httpapi.WriteError(w, http.StatusUnauthorized, keyLoginFailed, msgLoginFailed)
-		return
+		return nil
 	}
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
-	h.sessions.StartSession(w, r, user, key)
+	return h.sessions.StartSession(w, r, user, key)
 }
 
 // passkeyOnlyRequest switches the passkey-only mode. enabled is required.
@@ -233,14 +233,13 @@ type passkeyOnlyRequest struct {
 
 // setPasskeyOnly enables or disables the passkey-only mode of the logged-in
 // user and answers with the user DTO.
-func (h *Handler) setPasskeyOnly(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) setPasskeyOnly(w http.ResponseWriter, r *http.Request) error {
 	var req passkeyOnlyRequest
-	if !httpapi.DecodeJSON(w, r, &req) {
-		return
+	if err := httpapi.ReadJSON(w, r, &req); err != nil {
+		return err
 	}
 	if req.Enabled == nil {
-		httpapi.WriteError(w, http.StatusBadRequest, apperr.KeyInvalidRequest, "enabled is required")
-		return
+		return apperr.Validation(apperr.KeyInvalidRequest, nil, "enabled is required")
 	}
 	ctx := r.Context()
 	var err error
@@ -250,8 +249,7 @@ func (h *Handler) setPasskeyOnly(w http.ResponseWriter, r *http.Request) {
 		err = h.service.DisablePasskeyOnly(ctx, auth.UserID(r), auth.SessionID(r), req.NewPassword)
 	}
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	user := *auth.UserFromContext(ctx)
 	user.PasswordLoginDisabled = *req.Enabled
@@ -259,8 +257,8 @@ func (h *Handler) setPasskeyOnly(w http.ResponseWriter, r *http.Request) {
 	// desktop mode).
 	resp, err := auth.NewUserResponse(ctx, &user, h.avatars, auth.ModeServer)
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	httpapi.WriteJSON(w, http.StatusOK, resp)
+	return nil
 }

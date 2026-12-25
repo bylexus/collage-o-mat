@@ -140,8 +140,6 @@ type Album struct {
 	ID        int64  `json:"id"`
 	Name      string `json:"name"`
 	ItemCount int    `json:"item_count"`
-	// Type is "normal" or "condition" (conditional album).
-	Type string `json:"type"`
 }
 
 // SharedAlbum is an album of another NAS user that is shared with the
@@ -157,11 +155,10 @@ type SharedAlbum struct {
 	Passphrase string `json:"passphrase"`
 }
 
-// Item types of SYNO.Foto.Browse.Item.
+// Item types of SYNO.Foto.Browse.Item that are shown (other type: "video").
 const (
 	ItemTypePhoto = "photo"
 	ItemTypeLive  = "live"
-	ItemTypeVideo = "video"
 )
 
 // Item is a photo or video of Synology Photos (subset of a
@@ -182,12 +179,10 @@ type itemAdditional struct {
 		Width  int `json:"width"`
 		Height int `json:"height"`
 	} `json:"resolution"`
-	Orientation int `json:"orientation"`
-	Thumbnail   struct {
+	Thumbnail struct {
 		// CacheKey is "<id>_<timestamp>"; it changes when the photo
 		// changes on the NAS.
 		CacheKey string `json:"cache_key"`
-		UnitID   int64  `json:"unit_id"`
 	} `json:"thumbnail"`
 }
 

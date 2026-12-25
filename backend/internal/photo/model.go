@@ -32,7 +32,7 @@ type Photo struct {
 	// for an upload "sha256:<hex of the SHA-256 of the uploaded bytes>".
 	SourceAssetID string `gorm:"size:200;not null;uniqueIndex:idx_photos_source,priority:3"`
 	// FileName is the path of the file relative to the photo directory,
-	// e.g. "12/345.jpg".
+	// "<collageId>/<random><ext>" (older rows: "<collageId>/<photoId><ext>").
 	FileName string `gorm:"size:255;not null"`
 	// SizeBytes is the size of the stored file in bytes. Rows from before
 	// this column have 0 until "collageomat photos recalc-size" sets it.

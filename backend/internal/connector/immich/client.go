@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -17,6 +16,7 @@ import (
 	"time"
 
 	"collageomat/internal/apperr"
+	"collageomat/internal/connector"
 )
 
 const (
@@ -39,21 +39,23 @@ type StatusError struct {
 
 // Error implements the error interface. The message is safe to show to the
 // user (it contains no API key).
-func (e *StatusError) Error() string {
-	if e.StatusCode == http.StatusUnauthorized || e.StatusCode == http.StatusForbidden {
-		return fmt.Sprintf("Immich rejected the request: invalid API key or missing permission (HTTP %d)", e.StatusCode)
-	}
-	return fmt.Sprintf("Immich request %s %s failed with HTTP %d", e.Method, e.Path, e.StatusCode)
-}
+func (e *StatusError) Error() string { return e.detail().Message }
 
-// errorKey returns the error key, params and the error itself for
-// apperr.WithKey: "immich.rejected" (param "status") for 401/403, else
-// "immich.requestFailed" (params "method", "path", "status").
-func (e *StatusError) errorKey() (string, apperr.Params, error) {
+// detail returns the error key, message and params: "immich.rejected" for
+// 401/403, else "immich.requestFailed".
+func (e *StatusError) detail() apperr.Detail {
 	if e.StatusCode == http.StatusUnauthorized || e.StatusCode == http.StatusForbidden {
-		return "immich.rejected", apperr.Params{"status": e.StatusCode}, e
+		return apperr.Detail{
+			Key:     "immich.rejected",
+			Message: fmt.Sprintf("Immich rejected the request: invalid API key or missing permission (HTTP %d)", e.StatusCode),
+			Params:  apperr.Params{"status": e.StatusCode},
+		}
 	}
-	return "immich.requestFailed", apperr.Params{"method": e.Method, "path": e.Path, "status": e.StatusCode}, e
+	return apperr.Detail{
+		Key:     "immich.requestFailed",
+		Message: fmt.Sprintf("Immich request %s %s failed with HTTP %d", e.Method, e.Path, e.StatusCode),
+		Params:  apperr.Params{"method": e.Method, "path": e.Path, "status": e.StatusCode},
+	}
 }
 
 // Client calls the Immich API of one server with one API key. It is safe for
@@ -67,11 +69,8 @@ type Client struct {
 
 // NewClient returns a client for the Immich server at serverURL (e.g.
 // "https://immich.example.com"; a trailing slash is removed and "/api" is
-// appended). httpClient may be nil; then NewHTTPClient is used.
+// appended). httpClient should come from NewHTTPClient.
 func NewClient(serverURL, apiKey string, httpClient *http.Client) *Client {
-	if httpClient == nil {
-		httpClient = NewHTTPClient()
-	}
 	return &Client{
 		apiURL: strings.TrimRight(serverURL, "/") + "/api",
 		apiKey: apiKey,
@@ -85,18 +84,8 @@ func NewClient(serverURL, apiKey string, httpClient *http.Client) *Client {
 func NewHTTPClient() *http.Client {
 	return &http.Client{
 		Timeout:       requestTimeout,
-		CheckRedirect: sameHostRedirectsOnly,
+		CheckRedirect: connector.SameHostRedirects,
 	}
-}
-
-func sameHostRedirectsOnly(req *http.Request, via []*http.Request) error {
-	if len(via) >= 10 {
-		return errors.New("stopped after 10 redirects")
-	}
-	if req.URL.Host != via[0].URL.Host {
-		return fmt.Errorf("redirect to another host (%s) is not allowed", req.URL.Host)
-	}
-	return nil
 }
 
 // ServerVersion returns the version of the server. This call needs no API
@@ -237,7 +226,8 @@ func (c *Client) do(ctx context.Context, method, path string, body io.Reader) (*
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 		resp.Body.Close()
 		se := &StatusError{Method: resp.Request.Method, Path: resp.Request.URL.Path, StatusCode: resp.StatusCode}
-		return nil, apperr.WithKey(se.errorKey())
+		d := se.detail()
+		return nil, apperr.WithKey(d.Key, d.Params, se)
 	}
 	return resp, nil
 }

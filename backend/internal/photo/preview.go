@@ -14,7 +14,7 @@ import (
 )
 
 // maxPreviewBytes limits the size of one downloaded image (preview or
-// original, see readOriginal). Immich previews (about 1440 px) are a few
+// original, see readDownload). Immich previews (about 1440 px) are a few
 // hundred KB.
 const maxPreviewBytes = 50 << 20 // 50 MiB
 
@@ -30,14 +30,9 @@ var previewFormats = map[string]imageFormat{
 	"image/webp": {ext: ".webp", decode: "webp"},
 }
 
-// preview is a downloaded and checked preview image.
-type preview struct {
-	data     []byte
-	mimeType string
-	ext      string
-	width    int
-	height   int
-}
+// preview is a checked image that is ready to be stored: a downloaded
+// preview, or a processed upload or original.
+type preview imaging.Result
 
 // readPreview reads a preview image from r and checks it: the Content-Type
 // must be JPEG or WebP and the data must be an image of that type. It
@@ -49,12 +44,9 @@ func readPreview(r io.Reader, contentType string) (preview, error) {
 		return preview{}, apperr.Upstream("photo.previewTypeUnsupported", apperr.Params{"contentType": contentType},
 			"unsupported image type %q (expected image/jpeg or image/webp)", contentType)
 	}
-	data, err := io.ReadAll(io.LimitReader(r, maxPreviewBytes+1))
+	data, err := readDownload(r)
 	if err != nil {
-		return preview{}, errDownloadFailed(err)
-	}
-	if len(data) > maxPreviewBytes {
-		return preview{}, errImageTooLarge()
+		return preview{}, err
 	}
 	cfg, decoded, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
@@ -66,5 +58,5 @@ func readPreview(r io.Reader, contentType string) (preview, error) {
 	if cfg.Width <= 0 || cfg.Height <= 0 {
 		return preview{}, imaging.ErrNoPixelSize(true)
 	}
-	return preview{data: data, mimeType: mimeType, ext: format.ext, width: cfg.Width, height: cfg.Height}, nil
+	return preview{Data: data, MimeType: mimeType, Ext: format.ext, Width: cfg.Width, Height: cfg.Height}, nil
 }

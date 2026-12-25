@@ -4,8 +4,6 @@ import (
 	"context"
 	"fmt"
 
-	"gorm.io/gorm"
-
 	"collageomat/internal/apperr"
 )
 
@@ -19,14 +17,14 @@ func errWrongCurrentPassword() error {
 // profile.Passwords). Wrong current passwords count in the same
 // LoginLimiter as failed logins.
 type PasswordChanger struct {
-	db      *gorm.DB
+	users   *GormStore
 	limiter *LoginLimiter
 }
 
 // NewPasswordChanger returns a PasswordChanger. limiter must be the same
 // instance that the auth Handler uses.
-func NewPasswordChanger(db *gorm.DB, limiter *LoginLimiter) *PasswordChanger {
-	return &PasswordChanger{db: db, limiter: limiter}
+func NewPasswordChanger(users *GormStore, limiter *LoginLimiter) *PasswordChanger {
+	return &PasswordChanger{users: users, limiter: limiter}
 }
 
 // errPasswordLoginDisabled returns the conflict error of a password change
@@ -62,9 +60,6 @@ func (c *PasswordChanger) ChangePassword(
 	if err != nil {
 		return err
 	}
-	if err := ValidatePassword(newPassword); err != nil {
-		return err
-	}
 	return c.setPassword(ctx, user.ID, sessionID, newPassword)
 }
 
@@ -89,8 +84,8 @@ func (c *PasswordChanger) EnablePasswordLogin(ctx context.Context, userID, sessi
 	if err := ValidatePassword(newPassword); err != nil {
 		return err
 	}
-	var user User
-	if err := c.db.WithContext(ctx).First(&user, userID).Error; err != nil {
+	user, err := c.users.FindUser(ctx, userID)
+	if err != nil {
 		return fmt.Errorf("enable password login: load user: %w", err)
 	}
 	if !user.PasswordLoginDisabled {
@@ -111,8 +106,8 @@ func (c *PasswordChanger) verify(
 		return nil, errWrongCurrentPassword()
 	}
 
-	var user User
-	if err := c.db.WithContext(ctx).First(&user, userID).Error; err != nil {
+	user, err := c.users.FindUser(ctx, userID)
+	if err != nil {
 		return nil, fmt.Errorf("verify password: load user: %w", err)
 	}
 	if rejectPasskeyOnly && user.PasswordLoginDisabled {
@@ -128,24 +123,15 @@ func (c *PasswordChanger) verify(
 		return nil, errWrongCurrentPassword()
 	}
 	c.limiter.Reset(key)
-	return &user, nil
+	return user, nil
 }
 
-// setPassword hashes newPassword (rules already checked), stores it with the
-// password login enabled (PasswordColumns) and deletes all sessions of the
-// user except sessionID, in one transaction.
+// setPassword stores newPassword (rules of ValidatePassword) and deletes all
+// sessions of the user except sessionID (see GormStore.SetPassword).
 func (c *PasswordChanger) setPassword(ctx context.Context, userID, sessionID uint, newPassword string) error {
 	hash, err := HashPassword(newPassword)
 	if err != nil {
 		return err
 	}
-	return c.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Model(&User{}).Where("id = ?", userID).Updates(PasswordColumns(hash)).Error; err != nil {
-			return fmt.Errorf("set password: update hash: %w", err)
-		}
-		if err := tx.Where("user_id = ? AND id <> ?", userID, sessionID).Delete(&Session{}).Error; err != nil {
-			return fmt.Errorf("set password: delete other sessions: %w", err)
-		}
-		return nil
-	})
+	return c.users.SetPassword(ctx, userID, sessionID, hash)
 }

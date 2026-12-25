@@ -25,6 +25,7 @@ import (
 	"collageomat/internal/connector/synology"
 	"collageomat/internal/db"
 	"collageomat/internal/desktop"
+	"collageomat/internal/filestore"
 	"collageomat/internal/httpapi"
 	"collageomat/internal/imaging"
 	"collageomat/internal/passkey"
@@ -40,44 +41,21 @@ import (
 // are decoded and processed at the same time.
 const maxConcurrentDecodes = 2
 
-// Mode is the variant the app runs in. It selects the auth mode (see
-// auth.Mode) and the modules.
-type Mode int
-
-const (
-	// ModeServer is the web app (`collageomat serve`, Docker image):
-	// password and passkey login with cookie sessions, admin area, system
-	// settings, storage limits.
-	ModeServer Mode = iota
-	// ModeDesktop is the desktop app (native window with the OS webview):
-	// one local user without login (auth.EnsureLocalUser,
-	// auth.RequireLocalUser), no passkeys, no admin area, no system
-	// settings, no storage limit. The handler must be reachable only
-	// in-process (no TCP listener), because every request is the local user.
-	ModeDesktop
-)
-
-// authMode returns the auth mode of m.
-func (m Mode) authMode() (auth.Mode, error) {
-	switch m {
-	case ModeServer:
-		return auth.ModeServer, nil
-	case ModeDesktop:
-		return auth.ModeDesktop, nil
-	default:
-		return "", fmt.Errorf("unknown app mode %d", m)
-	}
-}
-
-// Config is the configuration of the app. Mode selects the auth mode and
-// the modules. Config.Listen is not used by the app (the entry point owns
-// the HTTP server).
+// Config is the configuration of the app. Config.Listen is not used by the
+// app (the entry point owns the HTTP server).
 type Config struct {
-	Mode Mode
+	// Mode selects the login and the modules. auth.ModeServer is the web app
+	// (`collageomat serve`, Docker image): password and passkey login with
+	// cookie sessions, admin area, system settings, storage limits.
+	// auth.ModeDesktop is the desktop app (native window with the OS
+	// webview): one local user without login, no passkeys, no admin area, no
+	// system settings, no storage limit. Its handler must be reachable only
+	// in-process (no TCP listener), because every request is the local user.
+	Mode auth.Mode
 	config.Config
 	// Native gives the native OS features (save dialog, system browser) to
-	// the desktop routes (package desktop). Required in ModeDesktop; ignored
-	// in ModeServer.
+	// the desktop routes (package desktop). Required in auth.ModeDesktop;
+	// ignored in auth.ModeServer.
 	Native desktop.Native
 }
 
@@ -85,8 +63,8 @@ type Config struct {
 type App struct {
 	handler        http.Handler
 	gdb            *gorm.DB
-	photoFiles     *photo.DiskStorage
-	thumbnailFiles *collage.DiskThumbnails
+	photoFiles     *filestore.Store
+	thumbnailFiles *filestore.Store
 }
 
 // New opens the database (with migration) and the disk storages and wires
@@ -96,12 +74,14 @@ func New(cfg Config) (_ *App, err error) {
 	if err := cfg.RequireSecret(); err != nil {
 		return nil, err
 	}
-	authMode, err := cfg.Mode.authMode()
-	if err != nil {
-		return nil, err
-	}
-	if authMode == auth.ModeDesktop && cfg.Native == nil {
-		return nil, errors.New("desktop mode needs Config.Native")
+	switch cfg.Mode {
+	case auth.ModeServer:
+	case auth.ModeDesktop:
+		if cfg.Native == nil {
+			return nil, errors.New("desktop mode needs Config.Native")
+		}
+	default:
+		return nil, fmt.Errorf("unknown app mode %q", cfg.Mode)
 	}
 
 	a := &App{}
@@ -124,11 +104,11 @@ func New(cfg Config) (_ *App, err error) {
 	// collage thumbnails).
 	decoder := imaging.NewDecodeLimiter(maxConcurrentDecodes)
 	// The settings and quota services are created here because the profile
-	// service needs the storage usage (profile.Storage). The desktop mode
+	// handler needs the storage usage (profile.Storage). The desktop mode
 	// has no storage limit and no system settings.
 	var settingsSvc *settings.Service
 	var quotaSvc *quota.Service
-	if authMode == auth.ModeDesktop {
+	if cfg.Mode == auth.ModeDesktop {
 		quotaSvc = quota.NewUnlimitedService(photo.NewGormStore(gdb))
 	} else {
 		settingsSvc = settings.NewService(settings.NewGormStore(gdb))
@@ -136,22 +116,23 @@ func New(cfg Config) (_ *App, err error) {
 	}
 	// The profile service is created before the auth handler: it gives the
 	// avatar version of the user DTO (auth.AvatarVersions).
-	passwordChanger := auth.NewPasswordChanger(gdb, loginLimiter)
-	profileSvc := profile.NewService(profile.NewGormStore(gdb), passwordChanger, quotaSvc, decoder)
+	users := auth.NewGormStore(gdb)
+	passwordChanger := auth.NewPasswordChanger(users, loginLimiter)
+	profileSvc := profile.NewService(profile.NewGormStore(gdb), decoder)
 	authHandler, err := auth.NewHandler(
-		gdb, authMode, auth.CookieOptions{Name: cfg.CookieName, Secure: cfg.CookieSecure}, loginLimiter, profileSvc,
+		users, cfg.Mode, auth.CookieOptions{Name: cfg.CookieName, Secure: cfg.CookieSecure}, loginLimiter, profileSvc,
 	)
 	if err != nil {
 		return nil, err
 	}
-	modules := []httpapi.Module{authHandler}
+	modules := []httpapi.Module{authHandler, profile.NewHandler(profileSvc, passwordChanger, quotaSvc, cfg.Mode)}
 	requireAuth := httpapi.Middleware(authHandler.RequireAuth)
-	if authMode == auth.ModeDesktop {
-		localUserID, err := auth.EnsureLocalUser(context.Background(), gdb)
+	if cfg.Mode == auth.ModeDesktop {
+		localUserID, err := auth.EnsureLocalUser(context.Background(), users)
 		if err != nil {
 			return nil, err
 		}
-		requireAuth = auth.RequireLocalUser(gdb, localUserID)
+		requireAuth = auth.RequireLocalUser(users, localUserID)
 		modules = append(modules, desktop.NewHandler(cfg.Native))
 	} else {
 		passkeyHandler, err := newPasskeyHandler(cfg.Config, gdb, passwordChanger, loginLimiter, authHandler, profileSvc)
@@ -161,18 +142,18 @@ func New(cfg Config) (_ *App, err error) {
 		modules = append(modules, passkeyHandler)
 	}
 
-	a.photoFiles, err = photo.NewDiskStorage(cfg.PhotosDir())
+	a.photoFiles, err = filestore.New(cfg.PhotosDir())
 	if err != nil {
 		return nil, err
 	}
 
-	a.thumbnailFiles, err = collage.NewDiskThumbnails(cfg.ThumbnailsDir())
+	a.thumbnailFiles, err = filestore.New(cfg.ThumbnailsDir())
 	if err != nil {
 		return nil, err
 	}
 
 	domainModules, err := newDomainModules(
-		authMode, cfg.Secret, gdb, a.photoFiles, a.thumbnailFiles, decoder, settingsSvc, quotaSvc, profileSvc,
+		cfg.Mode, cfg.Secret, gdb, users, a.photoFiles, a.thumbnailFiles, decoder, settingsSvc, quotaSvc, profileSvc,
 		authHandler.RequireAdmin,
 	)
 	if err != nil {
@@ -239,22 +220,21 @@ func models() []any {
 }
 
 // newDomainModules wires the services and handlers of the domain packages
-// (collages, connectors, Immich, Synology, Google Photos, photos, profile,
-// admin, settings). authMode is the auth mode: auth.ModeDesktop has no
-// admin and settings modules (settingsSvc is nil), no password change and no
-// Google Photos (no connector kind, no routes, no import source).
-// Connector configs are encrypted with a key derived from secret; photo
-// files are stored in photoFiles and collage thumbnails in thumbnailFiles; decoder is the app-wide image decode
-// limiter; settingsSvc, quotaSvc and profileSvc are created earlier because
-// the auth handler needs profileSvc too and profileSvc needs quotaSvc;
+// (collages, connectors, Immich, Synology, Google Photos, photos, admin,
+// settings). authMode is the auth mode: auth.ModeDesktop has no admin and
+// settings modules (settingsSvc is nil) and no Google Photos (no connector
+// kind, no routes, no import source). Connector configs are encrypted with a
+// key derived from secret; photo files are stored in photoFiles and collage
+// thumbnails in thumbnailFiles; decoder is the app-wide image decode limiter.
 // requireAdmin protects the admin routes (behind requireAuth).
 func newDomainModules(
-	authMode auth.Mode, secret string, gdb *gorm.DB, photoFiles *photo.DiskStorage, thumbnailFiles collage.ThumbnailFiles,
+	authMode auth.Mode, secret string, gdb *gorm.DB, users *auth.GormStore,
+	photoFiles *filestore.Store, thumbnailFiles collage.ThumbnailFiles,
 	decoder *imaging.DecodeLimiter,
 	settingsSvc *settings.Service, quotaSvc *quota.Service, profileSvc *profile.Service,
 	requireAdmin httpapi.Middleware,
 ) ([]httpapi.Module, error) {
-	immichKind := immich.NewKind(nil)
+	immichKind := immich.NewKind()
 	synologyKind := synology.NewKind()
 	kinds := []connector.Kind{immichKind, synologyKind}
 	// Google Photos is not available in desktop mode: Google blocks its
@@ -296,7 +276,6 @@ func newDomainModules(
 		connector.NewHandler(connectorSvc),
 		immich.NewHandler(immichSvc),
 		synology.NewHandler(synologySvc),
-		profile.NewHandler(profileSvc, authMode),
 	}
 	if googlePhotosSvc != nil {
 		modules = append(modules, googlephotos.NewHandler(googlePhotosSvc))
@@ -304,10 +283,7 @@ func newDomainModules(
 	if authMode == auth.ModeDesktop {
 		return modules, nil
 	}
-	adminSvc := admin.NewService(
-		admin.NewGormStore(gdb), collageSvc, collage.NewUserUsage(collageStore, collagePhotos), quotaSvc,
-		profileSvc, tx,
-	)
+	adminSvc := admin.NewService(users, collageSvc, quotaSvc, profileSvc)
 	return append(modules,
 		admin.NewHandler(adminSvc, requireAdmin),
 		settings.NewHandler(settingsSvc, requireAdmin),

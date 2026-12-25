@@ -3,11 +3,9 @@ package synology
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"mime"
 	"path"
 	"slices"
 	"strconv"
@@ -60,21 +58,15 @@ const sharedSpaceAssetPrefix = "t:"
 // and of the Shared Space (0 is no valid Synology folder id).
 const RootFolderID int64 = 0
 
-// Connectors loads connectors of a user (implemented by
-// *connector.Service).
-type Connectors interface {
-	// LoadConfig returns apperr.ErrNotFound if the connector does not exist
-	// or belongs to another user.
-	LoadConfig(ctx context.Context, userID, id uint) (connector.Connector, json.RawMessage, error)
-}
-
 // Service contains the Synology-specific use cases of a connector: browse
 // the albums and folders of the Personal Space, the albums shared with the
 // account and the folders of the Shared Space, proxy thumbnails, and
 // download images for the photo import (it implements photo.Sources). All
-// NAS failures are returned as apperr upstream errors (HTTP 502).
+// NAS failures are returned as apperr upstream errors (HTTP 502); the
+// messages of the client are safe to show (they never contain the password
+// or the session id).
 type Service struct {
-	connectors Connectors
+	connectors connector.Loader
 	kind       *Kind
 }
 
@@ -82,7 +74,7 @@ var _ photo.Sources = (*Service)(nil)
 
 // NewService returns the Synology service. kind creates the clients and
 // keeps their sessions.
-func NewService(connectors Connectors, kind *Kind) *Service {
+func NewService(connectors connector.Loader, kind *Kind) *Service {
 	return &Service{connectors: connectors, kind: kind}
 }
 
@@ -95,7 +87,7 @@ func (s *Service) Albums(ctx context.Context, userID, connectorID uint) ([]Album
 	}
 	albums, err := listAll(ctx, client.listAlbums)
 	if err != nil {
-		return nil, upstream(err)
+		return nil, apperr.UpstreamFrom(err)
 	}
 	slices.SortFunc(albums, func(a, b Album) int {
 		return cmp.Or(
@@ -188,7 +180,7 @@ func (s *Service) SharedSpaceAvailable(ctx context.Context, userID, connectorID 
 	case errors.As(err, &ae) && !ae.Login && ae.Code == codeNoSharedSpace:
 		return false, nil
 	}
-	return false, upstream(err)
+	return false, apperr.UpstreamFrom(err)
 }
 
 // SharedSpaceFolder returns the folder folderID of the Shared Space
@@ -214,7 +206,7 @@ func (s *Service) folder(ctx context.Context, sp space, userID, connectorID uint
 	}
 	folder, err := client.getFolder(ctx, sp, folderID)
 	if err != nil {
-		return FolderContent{}, upstream(err)
+		return FolderContent{}, apperr.UpstreamFrom(err)
 	}
 	// The children of the root are listed without id (verified on the
 	// NAS for the Personal Space); other folders with their id.
@@ -226,7 +218,7 @@ func (s *Service) folder(ctx context.Context, sp space, userID, connectorID uint
 		return client.listFolders(ctx, sp, listID, offset, limit)
 	})
 	if err != nil {
-		return FolderContent{}, upstream(err)
+		return FolderContent{}, apperr.UpstreamFrom(err)
 	}
 	slices.SortFunc(subfolders, func(a, b Folder) int {
 		return cmp.Or(
@@ -250,7 +242,7 @@ func (s *Service) folderItems(ctx context.Context, sp space, userID, connectorID
 	if folderID == RootFolderID {
 		root, err := client.getFolder(ctx, sp, RootFolderID)
 		if err != nil {
-			return ItemPage{}, upstream(err)
+			return ItemPage{}, apperr.UpstreamFrom(err)
 		}
 		folderID = root.ID
 	}
@@ -281,9 +273,9 @@ func (s *Service) Thumbnail(ctx context.Context, userID, connectorID uint, asset
 	}
 	body, contentType, err := client.thumbnail(ctx, ref.space(), ref.ItemID, cacheKey, gridThumbnailSize, passphrase)
 	if err != nil {
-		return nil, "", upstream(err)
+		return nil, "", apperr.UpstreamFrom(err)
 	}
-	if mediaType, _, _ := mime.ParseMediaType(contentType); !strings.HasPrefix(mediaType, "image/") {
+	if !connector.IsImage(contentType) {
 		body.Close()
 		return nil, "", apperr.Upstream("synology.noImage", apperr.Params{"itemId": ref.ItemID, "contentType": contentType},
 			"the NAS returned no image for item %d (Content-Type %q)", ref.ItemID, contentType)
@@ -304,12 +296,9 @@ func (s *Service) Source(ctx context.Context, userID, connectorID uint) (photo.S
 // client returns a Synology client for a connector of the user. A connector
 // of another type gives a validation error.
 func (s *Service) client(ctx context.Context, userID, connectorID uint) (*Client, error) {
-	c, config, err := s.connectors.LoadConfig(ctx, userID, connectorID)
+	config, err := connector.LoadTyped(ctx, s.connectors, userID, connectorID, Type, "a Synology")
 	if err != nil {
 		return nil, err
-	}
-	if c.Type != Type {
-		return nil, apperr.Validation(apperr.KeyInvalidRequest, nil, "connector %d is not a Synology connector", connectorID)
 	}
 	return s.kind.Client(connectorID, config)
 }
@@ -320,15 +309,6 @@ func (s *Service) client(ctx context.Context, userID, connectorID uint) (*Client
 // shared albums that the NAS refuses).
 type imageSource struct {
 	client *Client
-}
-
-// originalTypes are the Content-Types of originals that the photo import
-// can decode (see imaging). Other originals (HEIC, RAW, a ZIP of a Live
-// Photo, ...) are replaced by the preview.
-var originalTypes = map[string]bool{
-	"image/jpeg": true,
-	"image/png":  true,
-	"image/webp": true,
 }
 
 // Image implements photo.Source. assetID is an asset id of the import (see
@@ -348,9 +328,9 @@ func (p imageSource) Image(ctx context.Context, assetID string, size photo.Image
 		body, contentType, err := p.client.original(ctx, ref.space(), ref.ItemID, passphrase)
 		switch {
 		case err != nil && (!ref.shared() || !isRefusal(err)):
-			return photo.SourceImage{}, upstream(err)
+			return photo.SourceImage{}, apperr.UpstreamFrom(err)
 		case err == nil:
-			if mediaType, _, _ := mime.ParseMediaType(contentType); originalTypes[mediaType] {
+			if connector.IsImportable(contentType) {
 				return photo.SourceImage{Body: body, ContentType: contentType}, nil
 			}
 			body.Close()
@@ -370,7 +350,7 @@ func (p imageSource) Image(ctx context.Context, assetID string, size photo.Image
 func (p imageSource) preview(ctx context.Context, ref assetRef, passphrase string) (photo.SourceImage, error) {
 	body, contentType, err := p.client.thumbnail(ctx, ref.space(), ref.ItemID, formatID(ref.ItemID)+"_0", previewThumbnailSize, passphrase)
 	if err != nil {
-		return photo.SourceImage{}, upstream(err)
+		return photo.SourceImage{}, apperr.UpstreamFrom(err)
 	}
 	return photo.SourceImage{Body: body, ContentType: contentType}, nil
 }
@@ -478,7 +458,7 @@ func parseCanonicalID(s string) (int64, bool) {
 func loadSharedAlbums(ctx context.Context, client *Client) ([]SharedAlbum, error) {
 	albums, err := listAll(ctx, client.listSharedAlbums)
 	if err != nil {
-		return nil, upstream(err)
+		return nil, apperr.UpstreamFrom(err)
 	}
 	client.passphrases.replace(albums)
 	return albums, nil
@@ -510,7 +490,7 @@ func sharedPassphrase(ctx context.Context, client *Client, albumID int64) (strin
 func itemPage(ctx context.Context, client *Client, sp space, filterParam, filterValue string, page int) (ItemPage, error) {
 	items, err := client.listItems(ctx, sp, filterParam, filterValue, (page-1)*itemPageSize, itemPageSize+1)
 	if err != nil {
-		return ItemPage{}, upstream(err)
+		return ItemPage{}, apperr.UpstreamFrom(err)
 	}
 	res := ItemPage{Items: make([]Item, 0, min(len(items), itemPageSize))}
 	if len(items) > itemPageSize {
@@ -595,23 +575,4 @@ var mimeTypes = map[string]string{
 // name, "" if it is unknown (e.g. RAW formats).
 func MimeType(filename string) string {
 	return mimeTypes[strings.ToLower(path.Ext(filename))]
-}
-
-// upstream marks an error of the Synology client as an upstream error. The
-// client's messages are safe to show (they never contain the password or
-// the session id). The key comes from an *APIError or *StatusError in
-// err's chain, else from the client error (apperr.WithKey), else
-// apperr.KeyUpstream.
-func upstream(err error) error {
-	var ae *APIError
-	if errors.As(err, &ae) {
-		key, params := ae.errorKey()
-		return apperr.Upstream(key, params, "%w", err)
-	}
-	var se *StatusError
-	if errors.As(err, &se) {
-		key, params := se.errorKey()
-		return apperr.Upstream(key, params, "%w", err)
-	}
-	return apperr.UpstreamFrom(err)
 }

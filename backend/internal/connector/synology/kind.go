@@ -1,7 +1,6 @@
 package synology
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -62,7 +61,8 @@ func (k *Kind) Type() string { return Type }
 // such as "/photo/" is removed). The account is required. The password is
 // required on create; on update an empty password keeps the stored one.
 func (k *Kind) BuildConfig(input, stored json.RawMessage) (json.RawMessage, error) {
-	in, err := decodeInput(input)
+	in, err := connector.DecodeInput[Config](input,
+		"invalid Synology config: expected {\"url\": \"...\", \"account\": \"...\", \"password\": \"...\", \"skipTlsVerify\": false}")
 	if err != nil {
 		return nil, err
 	}
@@ -78,7 +78,7 @@ func (k *Kind) BuildConfig(input, stored json.RawMessage) (json.RawMessage, erro
 		return nil, apperr.Validation("synology.accountRequired", nil, "account is required")
 	}
 	if cfg.Password == "" && stored != nil {
-		old, err := ParseConfig(stored)
+		old, err := connector.DecodeStored[Config](Type, stored)
 		if err != nil {
 			return nil, err
 		}
@@ -97,7 +97,7 @@ func (k *Kind) BuildConfig(input, stored json.RawMessage) (json.RawMessage, erro
 // PublicConfig implements connector.Kind: {"url": "...", "account": "...",
 // "passwordSet": true, "skipTlsVerify": false}.
 func (k *Kind) PublicConfig(stored json.RawMessage) (json.RawMessage, error) {
-	cfg, err := ParseConfig(stored)
+	cfg, err := connector.DecodeStored[Config](Type, stored)
 	if err != nil {
 		return nil, err
 	}
@@ -119,14 +119,14 @@ func (k *Kind) PublicConfig(stored json.RawMessage) (json.RawMessage, error) {
 // connector id), so every test checks the stored password. The NAS has no
 // version in the answer; ServerVersion stays empty.
 func (k *Kind) Test(ctx context.Context, stored json.RawMessage) (connector.TestResult, error) {
-	cfg, err := ParseConfig(stored)
+	cfg, err := connector.DecodeStored[Config](Type, stored)
 	if err != nil {
 		return connector.TestResult{}, err
 	}
 	client := newClient(cfg, k.httpClient(cfg), &session{}, &passphraseCache{})
 	defer client.Logout(context.WithoutCancel(ctx))
 	if err := client.probeAlbums(ctx); err != nil {
-		return connector.FailedTest(upstream(err)), nil
+		return connector.FailedTest(err), nil
 	}
 	return connector.TestResult{OK: true}, nil
 }
@@ -136,7 +136,7 @@ func (k *Kind) Test(ctx context.Context, stored json.RawMessage) (connector.Test
 // connector share one session and one passphrase cache as long as its
 // config does not change.
 func (k *Kind) Client(connectorID uint, stored json.RawMessage) (*Client, error) {
-	cfg, err := ParseConfig(stored)
+	cfg, err := connector.DecodeStored[Config](Type, stored)
 	if err != nil {
 		return nil, err
 	}
@@ -150,32 +150,6 @@ func (k *Kind) httpClient(cfg Config) *http.Client {
 		return k.insecure
 	}
 	return k.http
-}
-
-// ParseConfig decodes a stored (decrypted) Synology config.
-func ParseConfig(stored json.RawMessage) (Config, error) {
-	var cfg Config
-	if err := json.Unmarshal(stored, &cfg); err != nil {
-		return Config{}, fmt.Errorf("decode synology config: %w", err)
-	}
-	return cfg, nil
-}
-
-// decodeInput decodes the config sent by the client. Unknown fields are
-// rejected, like in the rest of the API.
-func decodeInput(input json.RawMessage) (Config, error) {
-	trimmed := bytes.TrimSpace(input)
-	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
-		return Config{}, apperr.Validation(apperr.KeyInvalidRequest, nil, "config is required")
-	}
-	dec := json.NewDecoder(bytes.NewReader(trimmed))
-	dec.DisallowUnknownFields()
-	var in Config
-	if err := dec.Decode(&in); err != nil {
-		return Config{}, apperr.Validation(apperr.KeyInvalidRequest, nil,
-			"invalid Synology config: expected {\"url\": \"...\", \"account\": \"...\", \"password\": \"...\", \"skipTlsVerify\": false}")
-	}
-	return in, nil
 }
 
 // normalizeURL checks that s is an absolute http(s) URL without user info,

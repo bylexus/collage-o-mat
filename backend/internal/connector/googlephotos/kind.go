@@ -1,7 +1,6 @@
 package googlephotos
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -79,7 +78,8 @@ func (k *Kind) Type() string { return Type }
 // CallbackPath, scheme https (http only for localhost / 127.0.0.1) and no
 // user info, query or fragment.
 func (k *Kind) BuildConfig(input, stored json.RawMessage) (json.RawMessage, error) {
-	in, err := decodeInput(input)
+	in, err := connector.DecodeInput[Config](input,
+		"invalid Google Photos config: expected {\"clientId\": \"...\", \"clientSecret\": \"...\", \"redirectUri\": \"...\"}")
 	if err != nil {
 		return nil, err
 	}
@@ -94,7 +94,7 @@ func (k *Kind) BuildConfig(input, stored json.RawMessage) (json.RawMessage, erro
 		return nil, err
 	}
 	if cfg.ClientSecret == "" && stored != nil {
-		old, err := ParseConfig(stored)
+		old, err := connector.DecodeStored[Config](Type, stored)
 		if err != nil {
 			return nil, err
 		}
@@ -113,7 +113,7 @@ func (k *Kind) BuildConfig(input, stored json.RawMessage) (json.RawMessage, erro
 // PublicConfig implements connector.Kind: {"clientId": "...",
 // "clientSecretSet": true, "redirectUri": "..."}.
 func (k *Kind) PublicConfig(stored json.RawMessage) (json.RawMessage, error) {
-	cfg, err := ParseConfig(stored)
+	cfg, err := connector.DecodeStored[Config](Type, stored)
 	if err != nil {
 		return nil, err
 	}
@@ -135,7 +135,7 @@ func (k *Kind) PublicConfig(stored json.RawMessage) (json.RawMessage, error) {
 // error for the client or the redirect URI. The messages never contain the
 // client secret.
 func (k *Kind) Test(ctx context.Context, stored json.RawMessage) (connector.TestResult, error) {
-	cfg, err := ParseConfig(stored)
+	cfg, err := connector.DecodeStored[Config](Type, stored)
 	if err != nil {
 		return connector.TestResult{}, err
 	}
@@ -174,34 +174,19 @@ func (k *Kind) Test(ctx context.Context, stored json.RawMessage) (connector.Test
 	}
 }
 
-// unreachableMessage returns a user-safe message for a token request that
-// got no OAuth answer (network error, timeout). The request body (with the
+// unreachableError returns the upstream error for a token request that got
+// no OAuth answer (network error, timeout). The request body (with the
 // client secret) is never part of err; only the URL error is used.
-func unreachableMessage(err error) string {
-	if errors.Is(err, context.DeadlineExceeded) {
-		return "Google cannot be reached: timeout"
-	}
-	var ue *url.Error
-	if errors.As(err, &ue) && ue.Err != nil {
-		return "Google cannot be reached: " + ue.Err.Error()
-	}
-	return "Google cannot be reached"
-}
-
-// unreachableError returns the upstream error with the message of
-// unreachableMessage: key "googlePhotos.oauthTimeout",
-// "googlePhotos.oauthUnreachable" (param "detail") or
-// "googlePhotos.oauthUnreachableUnknown".
 func unreachableError(err error) error {
-	msg := unreachableMessage(err)
 	if errors.Is(err, context.DeadlineExceeded) {
-		return apperr.Upstream("googlePhotos.oauthTimeout", nil, "%s", msg)
+		return apperr.Upstream("googlePhotos.oauthTimeout", nil, "Google cannot be reached: timeout")
 	}
 	var ue *url.Error
 	if errors.As(err, &ue) && ue.Err != nil {
-		return apperr.Upstream("googlePhotos.oauthUnreachable", apperr.Params{"detail": ue.Err.Error()}, "%s", msg)
+		return apperr.Upstream("googlePhotos.oauthUnreachable", apperr.Params{"detail": ue.Err.Error()},
+			"Google cannot be reached: %v", ue.Err)
 	}
-	return apperr.Upstream("googlePhotos.oauthUnreachableUnknown", nil, "%s", msg)
+	return apperr.Upstream("googlePhotos.oauthUnreachableUnknown", nil, "Google cannot be reached")
 }
 
 // OAuthConfig returns the OAuth 2.0 config (Google endpoints, Picker scope)
@@ -218,32 +203,6 @@ func OAuthConfig(cfg Config) *oauth2.Config {
 		RedirectURL:  cfg.RedirectURI,
 		Scopes:       []string{Scope},
 	}
-}
-
-// ParseConfig decodes a stored (decrypted) Google Photos config.
-func ParseConfig(stored json.RawMessage) (Config, error) {
-	var cfg Config
-	if err := json.Unmarshal(stored, &cfg); err != nil {
-		return Config{}, fmt.Errorf("decode googlephotos config: %w", err)
-	}
-	return cfg, nil
-}
-
-// decodeInput decodes the config sent by the client. Unknown fields are
-// rejected, like in the rest of the API.
-func decodeInput(input json.RawMessage) (Config, error) {
-	trimmed := bytes.TrimSpace(input)
-	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
-		return Config{}, apperr.Validation(apperr.KeyInvalidRequest, nil, "config is required")
-	}
-	dec := json.NewDecoder(bytes.NewReader(trimmed))
-	dec.DisallowUnknownFields()
-	var in Config
-	if err := dec.Decode(&in); err != nil {
-		return Config{}, apperr.Validation(apperr.KeyInvalidRequest, nil,
-			"invalid Google Photos config: expected {\"clientId\": \"...\", \"clientSecret\": \"...\", \"redirectUri\": \"...\"}")
-	}
-	return in, nil
 }
 
 // validateRedirectURI checks the redirect URI and returns it trimmed: an

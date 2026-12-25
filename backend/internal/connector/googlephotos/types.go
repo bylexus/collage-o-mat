@@ -59,11 +59,9 @@ type listMediaItemsResponse struct {
 	NextPageToken string            `json:"nextPageToken"`
 }
 
-// errorResponse is the error body of Google APIs.
+// errorResponse is the error body of Google APIs (only the used field).
 type errorResponse struct {
 	Error struct {
-		Code    int    `json:"code"`
-		Message string `json:"message"`
 		// Status is the canonical code, e.g. "FAILED_PRECONDITION".
 		Status string `json:"status"`
 	} `json:"error"`

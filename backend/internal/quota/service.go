@@ -5,9 +5,9 @@
 //
 // The package does not import the photo, collage, admin or profile packages:
 // they import it for Exceeds, Effective, the errors and FormatBytes, and get
-// the Service through their own small interfaces (wired in main.go). The
-// check that really protects the limit runs in the transaction that inserts
-// a photo (photo.GormStore).
+// the Service through their own small interfaces (package app wires them).
+// The check that really protects the limit runs in the transaction that
+// inserts a photo (photo.GormStore).
 package quota
 
 import (

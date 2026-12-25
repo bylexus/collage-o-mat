@@ -2,7 +2,6 @@ package immich
 
 import (
 	"fmt"
-	"time"
 )
 
 // ServerVersion is the response of GET /api/server/version.
@@ -24,20 +23,14 @@ type Album struct {
 	AlbumName  string `json:"albumName"`
 	AssetCount int    `json:"assetCount"`
 	// AlbumThumbnailAssetID is empty if the album has no thumbnail.
-	AlbumThumbnailAssetID string     `json:"albumThumbnailAssetId"`
-	StartDate             *time.Time `json:"startDate"`
-	EndDate               *time.Time `json:"endDate"`
-	Shared                bool       `json:"shared"`
+	AlbumThumbnailAssetID string `json:"albumThumbnailAssetId"`
 }
 
 // AssetType is the type of an Immich asset.
 type AssetType string
 
-// Asset types.
-const (
-	AssetTypeImage AssetType = "IMAGE"
-	AssetTypeVideo AssetType = "VIDEO"
-)
+// AssetTypeImage is the only type that is used (videos are removed).
+const AssetTypeImage AssetType = "IMAGE"
 
 // Asset is an Immich asset (subset of AssetResponseDto).
 type Asset struct {
@@ -49,8 +42,6 @@ type Asset struct {
 	// know it.
 	Width  int `json:"width"`
 	Height int `json:"height"`
-	// Thumbhash is a small placeholder image (base64), empty if unknown.
-	Thumbhash string `json:"thumbhash"`
 }
 
 // AssetPage is one page of the images of an album.

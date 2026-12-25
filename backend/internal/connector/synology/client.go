@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"collageomat/internal/apperr"
+	"collageomat/internal/connector"
 )
 
 const (
@@ -44,79 +45,48 @@ type APIError struct {
 }
 
 // Error implements the error interface.
-func (e *APIError) Error() string {
+func (e *APIError) Error() string { return e.detail().Message }
+
+// detail returns the error key, message and params.
+func (e *APIError) detail() apperr.Detail {
 	if e.Login {
-		return "Synology login failed: " + loginErrorText(e.Code)
+		return loginDetail(e.Code)
 	}
+	params := apperr.Params{"api": e.API, "code": e.Code}
 	switch e.Code {
 	case codeNoPermission:
-		return fmt.Sprintf("the Synology account has no permission for %s (error code %d)", e.API, e.Code)
+		return apperr.Detail{Key: "synology.noPermission", Params: params,
+			Message: fmt.Sprintf("the Synology account has no permission for %s (error code %d)", e.API, e.Code)}
 	case codeSessionTimeout, codeSessionInterrupted, codeInvalidSession:
-		return fmt.Sprintf("the Synology session is no longer valid (error code %d)", e.Code)
+		return apperr.Detail{Key: "synology.sessionInvalid", Params: apperr.Params{"code": e.Code},
+			Message: fmt.Sprintf("the Synology session is no longer valid (error code %d)", e.Code)}
 	case codeAPINotExist, codeMethodNotExist, codeVersionNotSupported:
-		return fmt.Sprintf("the NAS does not support %s (error code %d): Synology Photos on DSM 7 is needed",
-			e.API, e.Code)
+		return apperr.Detail{Key: "synology.apiNotSupported", Params: params,
+			Message: fmt.Sprintf("the NAS does not support %s (error code %d): Synology Photos on DSM 7 is needed", e.API, e.Code)}
 	}
-	return fmt.Sprintf("Synology request %s failed (error code %d)", e.API, e.Code)
+	return apperr.Detail{Key: "synology.requestFailed", Params: params,
+		Message: fmt.Sprintf("Synology request %s failed (error code %d)", e.API, e.Code)}
 }
 
-// errorKey returns the error key and params of the error (see
-// apperr.Params): login errors "synology.login*" (see loginErrorKey),
-// "synology.noPermission" (params "api", "code"), "synology.sessionInvalid"
-// ("code"), "synology.apiNotSupported" ("api", "code"), else
-// "synology.requestFailed" ("api", "code").
-func (e *APIError) errorKey() (string, apperr.Params) {
-	if e.Login {
-		return loginErrorKey(e.Code), apperr.Params{"code": e.Code}
-	}
-	switch e.Code {
-	case codeNoPermission:
-		return "synology.noPermission", apperr.Params{"api": e.API, "code": e.Code}
-	case codeSessionTimeout, codeSessionInterrupted, codeInvalidSession:
-		return "synology.sessionInvalid", apperr.Params{"code": e.Code}
-	case codeAPINotExist, codeMethodNotExist, codeVersionNotSupported:
-		return "synology.apiNotSupported", apperr.Params{"api": e.API, "code": e.Code}
-	}
-	return "synology.requestFailed", apperr.Params{"api": e.API, "code": e.Code}
-}
-
-// loginErrorKey returns the error key for a login error code (same cases
-// as loginErrorText).
-func loginErrorKey(code int) string {
+// loginDetail returns the error key, message and params of a login error
+// code.
+func loginDetail(code int) apperr.Detail {
+	key, reason := "synology.loginFailed", fmt.Sprintf("error code %d", code)
 	switch code {
 	case codeLoginWrongPassword:
-		return "synology.loginWrongPassword"
+		key, reason = "synology.loginWrongPassword", "wrong account or password"
 	case codeLoginDisabled:
-		return "synology.loginDisabled"
+		key, reason = "synology.loginDisabled", "the account is disabled"
 	case codeLoginDenied:
-		return "synology.loginDenied"
+		key, reason = "synology.loginDenied", "the account has no permission to log in"
 	case codeLogin2FARequired, codeLogin2FAFailed, codeLogin2FAEnforced:
-		return "synology.login2fa"
+		key, reason = "synology.login2fa", "the account uses 2-factor authentication; use an account without 2-factor authentication"
 	case codeLoginBlockedIP:
-		return "synology.loginBlockedIp"
+		key, reason = "synology.loginBlockedIp", "the NAS blocked the IP address of this server (auto-block); unblock it in DSM"
 	case codeLoginExpiredNoChange, codeLoginExpired, codeLoginMustChange:
-		return "synology.loginPasswordExpired"
+		key, reason = "synology.loginPasswordExpired", "the password of the account has expired or must be changed"
 	}
-	return "synology.loginFailed"
-}
-
-// loginErrorText returns the user message for a login error code.
-func loginErrorText(code int) string {
-	switch code {
-	case codeLoginWrongPassword:
-		return "wrong account or password"
-	case codeLoginDisabled:
-		return "the account is disabled"
-	case codeLoginDenied:
-		return "the account has no permission to log in"
-	case codeLogin2FARequired, codeLogin2FAFailed, codeLogin2FAEnforced:
-		return "the account uses 2-factor authentication; use an account without 2-factor authentication"
-	case codeLoginBlockedIP:
-		return "the NAS blocked the IP address of this server (auto-block); unblock it in DSM"
-	case codeLoginExpiredNoChange, codeLoginExpired, codeLoginMustChange:
-		return "the password of the account has expired or must be changed"
-	}
-	return fmt.Sprintf("error code %d", code)
+	return apperr.Detail{Key: key, Message: "Synology login failed: " + reason, Params: apperr.Params{"code": code}}
 }
 
 // isSessionError reports whether err means that the session id is no longer
@@ -127,24 +97,6 @@ func isSessionError(err error) bool {
 		return false
 	}
 	return ae.Code == codeSessionTimeout || ae.Code == codeSessionInterrupted || ae.Code == codeInvalidSession
-}
-
-// StatusError is returned for a NAS response with a non-2xx status.
-type StatusError struct {
-	API        string
-	StatusCode int
-}
-
-// Error implements the error interface. The message is safe to show to the
-// user.
-func (e *StatusError) Error() string {
-	return fmt.Sprintf("Synology request %s failed with HTTP %d", e.API, e.StatusCode)
-}
-
-// errorKey returns the error key "synology.httpFailed" and its params
-// "api", "status".
-func (e *StatusError) errorKey() (string, apperr.Params) {
-	return "synology.httpFailed", apperr.Params{"api": e.API, "status": e.StatusCode}
 }
 
 // Client calls the Web API of one NAS with one account. It is safe for
@@ -183,7 +135,7 @@ func newClient(cfg Config, httpClient *http.Client, s *session, p *passphraseCac
 func NewHTTPClient(skipTLSVerify bool) *http.Client {
 	c := &http.Client{
 		Timeout:       requestTimeout,
-		CheckRedirect: sameHostRedirectsOnly,
+		CheckRedirect: connector.SameHostRedirects,
 	}
 	if skipTLSVerify {
 		t := http.DefaultTransport.(*http.Transport).Clone()
@@ -191,16 +143,6 @@ func NewHTTPClient(skipTLSVerify bool) *http.Client {
 		c.Transport = t
 	}
 	return c
-}
-
-func sameHostRedirectsOnly(req *http.Request, via []*http.Request) error {
-	if len(via) >= 10 {
-		return errors.New("stopped after 10 redirects")
-	}
-	if req.URL.Host != via[0].URL.Host {
-		return fmt.Errorf("redirect to another host (%s) is not allowed", req.URL.Host)
-	}
-	return nil
 }
 
 // apiParams returns the request parameters api, version and method.
@@ -447,10 +389,6 @@ func (c *Client) login(ctx context.Context) (string, error) {
 	}
 	data, err := c.decodeEnvelope(resp, apiAuth)
 	if err != nil {
-		var ae *APIError
-		if errors.As(err, &ae) {
-			ae.Login = true
-		}
 		return "", err
 	}
 	var login loginData
@@ -472,8 +410,8 @@ func withSID(params url.Values, sid string) url.Values {
 }
 
 // send sends a request to the Web API and returns the response if its
-// status is 2xx. For other statuses it closes the body and returns a
-// *StatusError. Errors never contain the request URL or body (they can
+// status is 2xx. For other statuses it closes the body and returns an
+// error. Errors never contain the request URL or body (they can
 // contain the session id or the password).
 func (c *Client) send(ctx context.Context, httpMethod string, params url.Values) (*http.Response, error) {
 	target := c.baseURL + entryPath
@@ -498,7 +436,9 @@ func (c *Client) send(ctx context.Context, httpMethod string, params url.Values)
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 		resp.Body.Close()
-		return nil, &StatusError{API: params.Get("api"), StatusCode: resp.StatusCode}
+		api := params.Get("api")
+		return nil, apperr.WithKey("synology.httpFailed", apperr.Params{"api": api, "status": resp.StatusCode},
+			fmt.Errorf("Synology request %s failed with HTTP %d", api, resp.StatusCode))
 	}
 	return resp, nil
 }
@@ -521,7 +461,8 @@ func reachError(err error) error {
 }
 
 // decodeEnvelope reads the JSON answer of resp, closes the body and
-// returns its data. "success": false gives an *APIError.
+// returns its data. "success": false gives an *APIError (api is the called
+// API; apiAuth is only used for the login).
 func (c *Client) decodeEnvelope(resp *http.Response, api string) (json.RawMessage, error) {
 	defer resp.Body.Close()
 	// A wrong URL often returns an HTML page with status 200.
@@ -539,7 +480,9 @@ func (c *Client) decodeEnvelope(resp *http.Response, api string) (json.RawMessag
 		if env.Error != nil {
 			code = env.Error.Code
 		}
-		return nil, &APIError{API: api, Code: code}
+		ae := &APIError{API: api, Code: code, Login: api == apiAuth}
+		d := ae.detail()
+		return nil, apperr.WithKey(d.Key, d.Params, ae)
 	}
 	return env.Data, nil
 }

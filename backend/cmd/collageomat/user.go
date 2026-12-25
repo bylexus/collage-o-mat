@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -11,9 +12,8 @@ import (
 
 	"golang.org/x/term"
 
-	"collageomat/internal/app"
+	"collageomat/internal/apperr"
 	"collageomat/internal/auth"
-	"collageomat/internal/config"
 	"collageomat/internal/db"
 )
 
@@ -46,11 +46,7 @@ func runUserAdd(args []string) error {
 		return err
 	}
 
-	cfg, err := config.FromEnv()
-	if err != nil {
-		return err
-	}
-	gdb, err := app.OpenDB(cfg)
+	_, gdb, err := openDB()
 	if err != nil {
 		return err
 	}
@@ -60,8 +56,8 @@ func runUserAdd(args []string) error {
 	if err != nil {
 		return err
 	}
-	user, err := auth.CreateUser(gdb, name, password, *admin)
-	if err != nil {
+	user := auth.User{Username: name, IsAdmin: *admin}
+	if err := auth.CreateUser(context.Background(), auth.NewGormStore(gdb), &user, password); err != nil {
 		return err
 	}
 	role := "user"
@@ -83,11 +79,7 @@ func runUserPasswd(args []string) error {
 		return err
 	}
 
-	cfg, err := config.FromEnv()
-	if err != nil {
-		return err
-	}
-	gdb, err := app.OpenDB(cfg)
+	_, gdb, err := openDB()
 	if err != nil {
 		return err
 	}
@@ -97,7 +89,20 @@ func runUserPasswd(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := auth.SetPassword(gdb, name, password); err != nil {
+	hash, err := auth.HashPassword(password)
+	if err != nil {
+		return err
+	}
+	ctx := context.Background()
+	users := auth.NewGormStore(gdb)
+	user, err := users.FindUserByName(ctx, name)
+	if errors.Is(err, apperr.ErrNotFound) {
+		return fmt.Errorf("user %q does not exist", name)
+	}
+	if err != nil {
+		return err
+	}
+	if err := users.SetPassword(ctx, user.ID, 0, hash); err != nil {
 		return err
 	}
 	fmt.Printf("password changed for %q, all sessions deleted\n", name)

@@ -129,7 +129,7 @@ func (s *GormStore) PasswordLoginDisabled(ctx context.Context, userID uint) (boo
 // DisablePasswordLogin sets users.password_login_disabled = true (passkey-only
 // mode) for the user. It returns apperr.ErrNotFound for an unknown user.
 // Enabling the password login again goes through auth (a new password, see
-// auth.PasswordColumns).
+// auth.GormStore.SetPassword).
 func (s *GormStore) DisablePasswordLogin(ctx context.Context, userID uint) error {
 	res := db.Conn(ctx, s.db).Model(&auth.User{}).Where("id = ?", userID).
 		Update("password_login_disabled", true)

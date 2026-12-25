@@ -22,35 +22,35 @@ func NewHandler(service *Service, requireAdmin httpapi.Middleware) *Handler {
 // RegisterRoutes implements httpapi.Module. All routes need a session of an
 // admin.
 func (h *Handler) RegisterRoutes(mux *http.ServeMux, requireAuth httpapi.Middleware) {
-	mux.Handle("GET /api/admin/settings", requireAuth(h.requireAdmin(http.HandlerFunc(h.get))))
-	mux.Handle("PUT /api/admin/settings", requireAuth(h.requireAdmin(http.HandlerFunc(h.put))))
+	handle := httpapi.Router(mux, requireAuth, h.requireAdmin)
+	handle("GET /api/admin/settings", h.get)
+	handle("PUT /api/admin/settings", h.put)
 }
 
-func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) get(w http.ResponseWriter, r *http.Request) error {
 	s, err := h.service.Get(r.Context())
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	httpapi.WriteJSON(w, http.StatusOK, s)
+	return nil
 }
 
 // put replaces the settings with the request body (the full Settings
 // object) and answers with the stored settings. A field that is missing in
 // the body keeps its current value.
-func (h *Handler) put(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) put(w http.ResponseWriter, r *http.Request) error {
 	req, err := h.service.Get(r.Context())
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
-	if !httpapi.DecodeJSON(w, r, &req) {
-		return
+	if err := httpapi.ReadJSON(w, r, &req); err != nil {
+		return err
 	}
 	s, err := h.service.Update(r.Context(), req)
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	httpapi.WriteJSON(w, http.StatusOK, s)
+	return nil
 }

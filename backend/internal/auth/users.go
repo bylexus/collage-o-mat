@@ -1,69 +1,50 @@
 package auth
 
 import (
+	"context"
 	"errors"
-	"fmt"
 
-	"gorm.io/gorm"
+	"collageomat/internal/apperr"
 )
 
-// CreateUser creates a new active user. It fails if the username exists.
-func CreateUser(db *gorm.DB, username, password string, isAdmin bool) (*User, error) {
-	username, err := NormalizeUsername(username)
-	if err != nil {
-		return nil, err
+// CreateUser creates u as a new active user with the password; it sets
+// u.PasswordHash, u.IsActive, the ID and the timestamps and trims
+// u.Username. All paths that create a user use it (CLI, admin, local user).
+// An invalid username, storage limit, language or password gives an apperr
+// validation error, an existing username apperr.Conflict.
+func CreateUser(ctx context.Context, store *GormStore, u *User, password string) error {
+	var err error
+	if u.Username, err = NormalizeUsername(u.Username); err != nil {
+		return err
 	}
-	if err := ValidatePassword(password); err != nil {
-		return nil, err
+	if err := ValidateMaxStorage(u.MaxStorageBytes); err != nil {
+		return err
 	}
-	hash, err := HashPassword(password)
-	if err != nil {
-		return nil, err
+	if err := ValidateLanguage(u.Language); err != nil {
+		return err
 	}
-
-	user := &User{Username: username, PasswordHash: hash, IsAdmin: isAdmin, IsActive: true}
-	err = db.Transaction(func(tx *gorm.DB) error {
-		var count int64
-		if err := tx.Model(&User{}).Where("username = ?", username).Count(&count).Error; err != nil {
+	if u.PasswordHash, err = HashPassword(password); err != nil {
+		return err
+	}
+	u.IsActive = true
+	return store.InTx(ctx, func(ctx context.Context) error {
+		_, err := store.FindUserByName(ctx, u.Username)
+		if err == nil {
+			return apperr.Conflict("admin.usernameTaken", apperr.Params{"username": u.Username},
+				"username %q is already taken", u.Username)
+		}
+		if !errors.Is(err, apperr.ErrNotFound) {
 			return err
 		}
-		if count > 0 {
-			return fmt.Errorf("user %q already exists", username)
-		}
-		return tx.Create(user).Error
+		return store.insertUser(ctx, u)
 	})
-	if err != nil {
-		return nil, err
-	}
-	return user, nil
 }
 
-// SetPassword sets a new password for an existing user, enables the password
-// login (ends the passkey-only mode) and deletes all sessions of that user.
-func SetPassword(db *gorm.DB, username, password string) error {
-	username, err := NormalizeUsername(username)
-	if err != nil {
-		return err
+// ValidateMaxStorage returns an apperr validation error for a negative own
+// storage limit; nil (server default) is valid.
+func ValidateMaxStorage(maxStorageBytes *int64) error {
+	if maxStorageBytes != nil && *maxStorageBytes < 0 {
+		return apperr.Validation("admin.maxStorageNegative", nil, "maxStorageBytes must be 0 (unlimited) or more")
 	}
-	if err := ValidatePassword(password); err != nil {
-		return err
-	}
-	hash, err := HashPassword(password)
-	if err != nil {
-		return err
-	}
-
-	return db.Transaction(func(tx *gorm.DB) error {
-		var user User
-		if err := tx.Where("username = ?", username).First(&user).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return fmt.Errorf("user %q does not exist", username)
-			}
-			return err
-		}
-		if err := tx.Model(&user).Updates(PasswordColumns(hash)).Error; err != nil {
-			return err
-		}
-		return tx.Where("user_id = ?", user.ID).Delete(&Session{}).Error
-	})
+	return nil
 }

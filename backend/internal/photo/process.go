@@ -1,7 +1,9 @@
 package photo
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 
@@ -30,25 +32,11 @@ const (
 // long edge at most maxUploadEdge. It runs when a decode slot of the
 // service's limiter is free and stops waiting when ctx is done.
 func (s *Service) processUpload(ctx context.Context, data []byte, format string) (preview, error) {
-	var res imaging.Result
-	err := s.decoder.Do(ctx, func() error {
-		var err error
-		res, err = imaging.Process(data, format, imaging.Options{
-			MaxEdge: maxUploadEdge,
-			Quality: uploadJPEGQuality,
-		})
-		return err
+	res, err := s.decoder.Process(ctx, data, format, imaging.Options{
+		MaxEdge: maxUploadEdge,
+		Quality: uploadJPEGQuality,
 	})
-	if err != nil {
-		return preview{}, err
-	}
-	return preview{
-		data:     res.Data,
-		mimeType: res.MimeType,
-		ext:      res.Ext,
-		width:    res.Width,
-		height:   res.Height,
-	}, nil
+	return preview(res), err
 }
 
 // processOriginal reads an original image of a source (at most
@@ -63,18 +51,13 @@ func (s *Service) processOriginal(ctx context.Context, r io.Reader, contentType 
 		return preview{}, apperr.Upstream("photo.originalTypeUnsupported", apperr.Params{"contentType": contentType},
 			"unsupported image type %q in original size (expected JPEG, PNG or WebP)", contentType)
 	}
-	data, err := readOriginal(r)
+	data, err := readDownload(r)
 	if err != nil {
 		return preview{}, err
 	}
-	var res imaging.Result
-	err = s.decoder.Do(ctx, func() error {
-		var err error
-		res, err = imaging.Process(data, format, imaging.Options{
-			MaxEdge: maxOriginalEdge,
-			Quality: originalJPEGQuality,
-		})
-		return err
+	res, err := s.decoder.Process(ctx, data, format, imaging.Options{
+		MaxEdge: maxOriginalEdge,
+		Quality: originalJPEGQuality,
 	})
 	if v, ok := apperr.AsValidation(err); ok {
 		return preview{}, apperr.Upstream(v.Key, v.Params, "%s", v.Message)
@@ -82,23 +65,19 @@ func (s *Service) processOriginal(ctx context.Context, r io.Reader, contentType 
 	if err != nil {
 		return preview{}, fmt.Errorf("process original image: %w", err)
 	}
-	return preview{
-		data:     res.Data,
-		mimeType: res.MimeType,
-		ext:      res.Ext,
-		width:    res.Width,
-		height:   res.Height,
-	}, nil
+	return preview(res), nil
 }
 
-// readOriginal reads an original image of at most maxPreviewBytes.
-func readOriginal(r io.Reader) ([]byte, error) {
-	data, err := io.ReadAll(io.LimitReader(r, maxPreviewBytes+1))
-	if err != nil {
-		return nil, errDownloadFailed(err)
-	}
-	if len(data) > maxPreviewBytes {
+// readDownload reads a downloaded image (preview or original) of at most
+// maxPreviewBytes. All errors are apperr upstream errors.
+func readDownload(r io.Reader) ([]byte, error) {
+	data, err := imaging.ReadLimited(r, maxPreviewBytes)
+	if errors.Is(err, apperr.ErrTooLarge) {
 		return nil, errImageTooLarge()
+	}
+	if err != nil {
+		// The detail is the read error itself, without the added context.
+		return nil, errDownloadFailed(cmp.Or(errors.Unwrap(err), err))
 	}
 	if len(data) == 0 {
 		return nil, apperr.Upstream("photo.imageEmpty", nil, "image is empty")

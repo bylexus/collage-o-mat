@@ -1,5 +1,5 @@
 // Package desktop contains the API routes that exist only in the desktop
-// app (app.ModeDesktop): native features of the OS that the webview cannot
+// app (auth.ModeDesktop): native features of the OS that the webview cannot
 // do itself.
 //
 //   - POST /api/desktop/save-file?name=<file>: show the OS "Save as" dialog

@@ -3,14 +3,13 @@ package collage
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
 	"strconv"
+	"uuid"
 
 	"collageomat/internal/jsoncol"
 	"collageomat/internal/quota"
@@ -32,7 +31,8 @@ type DuplicateResult struct {
 //
 // A photo whose file is missing is skipped and counted in SkippedPhotos.
 // All other errors fail the whole copy: the database changes are rolled
-// back and the photo files of the new collage are removed.
+// back and the copied photo files are removed. Only a failed copy of the
+// thumbnail is not an error: the new collage then has no thumbnail.
 //
 // Storage limit: if the used bytes of the user plus the size of the source
 // collage's photos are more than the limit, the copy is refused before
@@ -47,18 +47,17 @@ func (s *Service) Duplicate(ctx context.Context, userID, id uint, name string) (
 	if err != nil {
 		return nil, err
 	}
-	// outerCtx has no transaction: the file cleanup after a rollback must
-	// not use the rolled-back transaction.
-	outerCtx := ctx
 	var (
+		src    *Collage
+		copies PhotoCopies
 		result *DuplicateResult
-		newID  uint
 	)
 	err = s.tx.InTx(ctx, func(ctx context.Context) error {
 		// Read first, then write: the source settings are needed for the
 		// insert. The read-to-write lock upgrade of SQLite can give a busy
 		// error under concurrent writes; this is accepted here.
-		src, err := s.store.FindForUser(ctx, userID, id)
+		var err error
+		src, err = s.store.FindForUser(ctx, userID, id)
 		if err != nil {
 			return err
 		}
@@ -66,13 +65,12 @@ func (s *Service) Duplicate(ctx context.Context, userID, id uint, name string) (
 		if err := s.store.Create(ctx, &c); err != nil {
 			return err
 		}
-		newID = c.ID
 
-		idMap, skipped, err := s.photos.CopyAllForCollage(ctx, src.ID, c.ID, userID, limit)
+		copies, err = s.photos.CopyAllForCollage(ctx, src.ID, c.ID, userID, limit)
 		if err != nil {
 			return fmt.Errorf("copy photos of collage %d to collage %d: %w", src.ID, c.ID, err)
 		}
-		settings, changed, err := remapPhotoIDs(src.Settings, settingsPhotoIDPaths, idMap)
+		settings, changed, err := remapPhotoIDs(src.Settings, settingsPhotoIDPaths, copies.IDs)
 		if err != nil {
 			return fmt.Errorf("remap photo ids in settings of collage %d: %w", src.ID, err)
 		}
@@ -81,10 +79,7 @@ func (s *Service) Duplicate(ctx context.Context, userID, id uint, name string) (
 				return err
 			}
 		}
-		if err := s.copyTexts(ctx, src.ID, c.ID, idMap); err != nil {
-			return err
-		}
-		if err := s.copyThumbnail(ctx, src, c.ID); err != nil {
+		if err := s.copyTexts(ctx, src.ID, c.ID, copies.IDs); err != nil {
 			return err
 		}
 
@@ -99,23 +94,23 @@ func (s *Service) Duplicate(ctx context.Context, userID, id uint, name string) (
 		}
 		result = &DuplicateResult{
 			Summary:       summary(*copied, stats[c.ID]),
-			SkippedPhotos: skipped,
+			SkippedPhotos: copies.Skipped,
 		}
 		return nil
 	})
 	if err != nil {
-		if newID != 0 {
-			// The rows are rolled back; remove the files written so far.
-			if cleanupErr := s.photos.DeleteAllForCollage(outerCtx, newID); cleanupErr != nil {
-				slog.Error("duplicate collage: remove files of failed copy",
-					"collage", newID, "err", cleanupErr)
-			}
-			if cleanupErr := s.thumbs.Delete(newID); cleanupErr != nil {
-				slog.Error("duplicate collage: remove thumbnail of failed copy",
-					"collage", newID, "err", cleanupErr)
-			}
+		// The rows are rolled back. Remove only the files of this copy: the
+		// id of the rolled-back collage can already belong to another one.
+		if cleanupErr := s.photos.RemoveFiles(copies.Files); cleanupErr != nil {
+			slog.Error("duplicate collage: remove files of failed copy", "source", id, "err", cleanupErr)
 		}
 		return nil, err
+	}
+
+	// The thumbnail file is named by the collage id, which is safe to use
+	// only after the commit (see above). The copy is complete without it.
+	if err := s.copyThumbnail(ctx, src, &result.Collage); err != nil {
+		slog.Error("duplicate collage: copy thumbnail", "source", id, "collage", result.ID, "err", err)
 	}
 	return result, nil
 }
@@ -146,21 +141,29 @@ func (s *Service) checkDuplicateQuota(ctx context.Context, userID, id uint) (int
 	return limit, nil
 }
 
-// copyThumbnail copies the thumbnail file of src to collage dstID and gives
-// dstID the thumbnail time of src. A source without thumbnail, or with a
-// missing file, gives no thumbnail for the copy (not an error).
-func (s *Service) copyThumbnail(ctx context.Context, src *Collage, dstID uint) error {
+// copyThumbnail copies the thumbnail file of src to dst and gives dst the
+// thumbnail time of src. A source without thumbnail, or with a missing file,
+// gives no thumbnail for the copy (not an error).
+func (s *Service) copyThumbnail(ctx context.Context, src, dst *Collage) error {
 	if src.ThumbnailUpdatedAt == nil {
 		return nil
 	}
-	err := s.thumbs.Copy(src.ID, dstID)
+	f, err := s.thumbs.Open(thumbName(src.ID))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("copy thumbnail of collage %d to collage %d: %w", src.ID, dstID, err)
+		return err
 	}
-	return s.store.SetThumbnailUpdatedAt(ctx, dstID, src.ThumbnailUpdatedAt)
+	defer f.Close()
+	if err := s.thumbs.Save(thumbName(dst.ID), f); err != nil {
+		return err
+	}
+	if err := s.store.SetThumbnailUpdatedAt(ctx, dst.ID, src.ThumbnailUpdatedAt); err != nil {
+		return err
+	}
+	dst.ThumbnailUpdatedAt = src.ThumbnailUpdatedAt
+	return nil
 }
 
 // copyTexts copies the texts of collage srcID into collage dstID with new
@@ -173,15 +176,11 @@ func (s *Service) copyTexts(ctx context.Context, srcID, dstID uint, idMap map[ui
 	}
 	rows := make([]CollageText, len(texts))
 	for i, t := range texts {
-		textID, err := newTextID()
-		if err != nil {
-			return err
-		}
 		props, _, err := remapPhotoIDs(t.Props, textPhotoIDPaths, idMap)
 		if err != nil {
 			return fmt.Errorf("remap photo ids in text %s of collage %d: %w", t.ID, srcID, err)
 		}
-		rows[i] = CollageText{ID: textID, CollageID: dstID, Props: props}
+		rows[i] = CollageText{ID: uuid.NewV4().String(), CollageID: dstID, Props: props}
 	}
 	return s.store.ReplaceTexts(ctx, dstID, rows)
 }
@@ -283,18 +282,4 @@ func remapID(raw json.RawMessage, idMap map[uint]uint) (json.RawMessage, bool) {
 		}
 	}
 	return json.RawMessage("null"), true
-}
-
-// newTextID returns a random UUID version 4 (RFC 4122 variant) in the
-// lowercase 8-4-4-4-12 hex form, the same form as the text ids of the
-// frontend (crypto.randomUUID).
-func newTextID() (string, error) {
-	var b [16]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		return "", fmt.Errorf("make text id: %w", err)
-	}
-	b[6] = b[6]&0x0f | 0x40 // version 4
-	b[8] = b[8]&0x3f | 0x80 // variant 10xx (RFC 4122)
-	h := hex.EncodeToString(b[:])
-	return h[0:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:32], nil
 }

@@ -12,7 +12,7 @@ type Middleware func(http.Handler) http.Handler
 
 // Module is a part of the API that registers its own routes (auth, later
 // collages, connectors, ...). httpapi does not import the domain packages;
-// main.go passes the modules to NewRouter.
+// package app passes the modules to NewRouter.
 type Module interface {
 	// RegisterRoutes adds the module's routes to mux. Routes that need a
 	// logged-in user wrap their handler with requireAuth.

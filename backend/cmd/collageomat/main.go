@@ -13,7 +13,10 @@ import (
 	"syscall"
 	"time"
 
+	"gorm.io/gorm"
+
 	"collageomat/internal/app"
+	"collageomat/internal/auth"
 	"collageomat/internal/config"
 )
 
@@ -56,6 +59,17 @@ func run(args []string) error {
 	}
 }
 
+// openDB loads the config from the environment and opens the database for a
+// CLI command. The caller closes it with db.Close.
+func openDB() (config.Config, *gorm.DB, error) {
+	cfg, err := config.FromEnv()
+	if err != nil {
+		return cfg, nil, err
+	}
+	gdb, err := app.OpenDB(cfg)
+	return cfg, gdb, err
+}
+
 func runServe(args []string) error {
 	flags := flag.NewFlagSet("serve", flag.ContinueOnError)
 	if err := flags.Parse(args); err != nil {
@@ -66,7 +80,7 @@ func runServe(args []string) error {
 	if err != nil {
 		return err
 	}
-	a, err := app.New(app.Config{Mode: app.ModeServer, Config: cfg})
+	a, err := app.New(app.Config{Mode: auth.ModeServer, Config: cfg})
 	if err != nil {
 		return err
 	}

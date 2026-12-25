@@ -21,11 +21,12 @@ func NewHandler(svc *Service) *Handler {
 
 // RegisterRoutes implements httpapi.Module. All routes need a session.
 func (h *Handler) RegisterRoutes(mux *http.ServeMux, requireAuth httpapi.Middleware) {
-	mux.Handle("GET /api/connectors", requireAuth(http.HandlerFunc(h.list)))
-	mux.Handle("POST /api/connectors", requireAuth(http.HandlerFunc(h.create)))
-	mux.Handle("PUT /api/connectors/{id}", requireAuth(http.HandlerFunc(h.update)))
-	mux.Handle("DELETE /api/connectors/{id}", requireAuth(http.HandlerFunc(h.delete)))
-	mux.Handle("POST /api/connectors/{id}/test", requireAuth(http.HandlerFunc(h.test)))
+	handle := httpapi.Router(mux, requireAuth)
+	handle("GET /api/connectors", h.list)
+	handle("POST /api/connectors", h.create)
+	handle("PUT /api/connectors/{id}", h.update)
+	handle("DELETE /api/connectors/{id}", h.delete)
+	handle("POST /api/connectors/{id}/test", h.test)
 }
 
 type createRequest struct {
@@ -39,71 +40,68 @@ type updateRequest struct {
 	Config json.RawMessage `json:"config"`
 }
 
-func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) list(w http.ResponseWriter, r *http.Request) error {
 	list, err := h.svc.List(r.Context(), auth.UserID(r))
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	httpapi.WriteJSON(w, http.StatusOK, list)
+	return nil
 }
 
-func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) create(w http.ResponseWriter, r *http.Request) error {
 	var req createRequest
-	if !httpapi.DecodeJSON(w, r, &req) {
-		return
+	if err := httpapi.ReadJSON(w, r, &req); err != nil {
+		return err
 	}
 	sum, err := h.svc.Create(r.Context(), auth.UserID(r), CreateInput(req))
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	httpapi.WriteJSON(w, http.StatusCreated, sum)
+	return nil
 }
 
-func (h *Handler) update(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) update(w http.ResponseWriter, r *http.Request) error {
 	id, err := httpapi.PathID(r, "id")
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	var req updateRequest
-	if !httpapi.DecodeJSON(w, r, &req) {
-		return
+	if err := httpapi.ReadJSON(w, r, &req); err != nil {
+		return err
 	}
 	sum, err := h.svc.Update(r.Context(), auth.UserID(r), id, UpdateInput(req))
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	httpapi.WriteJSON(w, http.StatusOK, sum)
+	return nil
 }
 
-func (h *Handler) delete(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) delete(w http.ResponseWriter, r *http.Request) error {
 	id, err := httpapi.PathID(r, "id")
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	if err := h.svc.Delete(r.Context(), auth.UserID(r), id); err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	w.WriteHeader(http.StatusNoContent)
+	return nil
 }
 
 // test answers 200 also for a failed connection test (ok=false); HTTP errors
 // are only for a missing connector or internal failures.
-func (h *Handler) test(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) test(w http.ResponseWriter, r *http.Request) error {
 	id, err := httpapi.PathID(r, "id")
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	res, err := h.svc.Test(r.Context(), auth.UserID(r), id)
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	httpapi.WriteJSON(w, http.StatusOK, res)
+	return nil
 }

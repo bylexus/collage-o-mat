@@ -26,17 +26,13 @@ func NewHandler(service *Service, requireAdmin httpapi.Middleware) *Handler {
 // RegisterRoutes implements httpapi.Module. All routes need a session of an
 // admin.
 func (h *Handler) RegisterRoutes(mux *http.ServeMux, requireAuth httpapi.Middleware) {
-	admin := func(fn http.HandlerFunc) http.Handler { return requireAuth(h.requireAdmin(fn)) }
-	mux.Handle("GET /api/admin/users", admin(h.list))
-	mux.Handle("POST /api/admin/users", admin(h.create))
-	mux.Handle("PATCH /api/admin/users/{id}", admin(h.update))
-	mux.Handle("DELETE /api/admin/users/{id}", admin(h.delete))
-	mux.Handle("GET /api/admin/users/{id}/avatar", admin(h.avatar))
+	handle := httpapi.Router(mux, requireAuth, h.requireAdmin)
+	handle("GET /api/admin/users", h.list)
+	handle("POST /api/admin/users", h.create)
+	handle("PATCH /api/admin/users/{id}", h.update)
+	handle("DELETE /api/admin/users/{id}", h.delete)
+	handle("GET /api/admin/users/{id}/avatar", h.avatar)
 }
-
-// avatarCacheControl lets the browser keep the avatar: the frontend adds
-// the avatar version (?v=) to the URL (same as the profile avatar).
-const avatarCacheControl = "private, max-age=31536000, immutable"
 
 // createRequest is the create dialog. A missing or null maxStorageBytes
 // gives the user the server default limit; a missing or null language
@@ -109,89 +105,83 @@ func newUserResponse(u *UserSummary) userResponse {
 	}
 }
 
-func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) list(w http.ResponseWriter, r *http.Request) error {
 	users, err := h.service.ListUsers(r.Context())
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	out := make([]userResponse, len(users))
 	for i := range users {
 		out[i] = newUserResponse(&users[i])
 	}
 	httpapi.WriteJSON(w, http.StatusOK, out)
+	return nil
 }
 
-func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) create(w http.ResponseWriter, r *http.Request) error {
 	var req createRequest
-	if !httpapi.DecodeJSON(w, r, &req) {
-		return
+	if err := httpapi.ReadJSON(w, r, &req); err != nil {
+		return err
 	}
-	u, err := h.service.CreateUser(r.Context(), req.Username, req.Password, req.IsAdmin, req.MaxStorageBytes, req.Language)
+	u, err := h.service.CreateUser(r.Context(), auth.User{
+		Username: req.Username, IsAdmin: req.IsAdmin, MaxStorageBytes: req.MaxStorageBytes, Language: req.Language,
+	}, req.Password)
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	httpapi.WriteJSON(w, http.StatusCreated, newUserResponse(u))
+	return nil
 }
 
-func (h *Handler) update(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) update(w http.ResponseWriter, r *http.Request) error {
 	id, err := httpapi.PathID(r, "id")
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	var req updateRequest
-	if !httpapi.DecodeJSON(w, r, &req) {
-		return
+	if err := httpapi.ReadJSON(w, r, &req); err != nil {
+		return err
 	}
 	if req.IsAdmin == nil || req.IsActive == nil || !req.MaxStorageBytes.Set || !req.Language.Set {
-		httpapi.WriteError(w, http.StatusBadRequest, apperr.KeyInvalidRequest,
+		return apperr.Validation(apperr.KeyInvalidRequest, nil,
 			"isAdmin, isActive, maxStorageBytes and language are required")
-		return
 	}
-	u, err := h.service.UpdateUser(r.Context(), auth.UserID(r), id, Update{
+	u, err := h.service.UpdateUser(r.Context(), auth.UserID(r), id, auth.UserUpdate{
 		IsAdmin:         *req.IsAdmin,
 		IsActive:        *req.IsActive,
 		MaxStorageBytes: req.MaxStorageBytes.Value,
 		Language:        req.Language.Value,
-		NewPassword:     req.NewPassword,
-	})
+	}, req.NewPassword)
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	httpapi.WriteJSON(w, http.StatusOK, newUserResponse(u))
+	return nil
 }
 
-func (h *Handler) delete(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) delete(w http.ResponseWriter, r *http.Request) error {
 	id, err := httpapi.PathID(r, "id")
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	if err := h.service.DeleteUser(r.Context(), auth.UserID(r), id); err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	w.WriteHeader(http.StatusNoContent)
+	return nil
 }
 
-// avatar serves the avatar image of the user id, 404 if none is set.
-// http.ServeContent handles HEAD, Range and If-Modified-Since requests.
-func (h *Handler) avatar(w http.ResponseWriter, r *http.Request) {
+// avatar serves the avatar image of the user id, 404 if none is set. The
+// frontend adds the avatar version (?v=) to the URL.
+func (h *Handler) avatar(w http.ResponseWriter, r *http.Request) error {
 	id, err := httpapi.PathID(r, "id")
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	a, err := h.service.Avatar(r.Context(), id)
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
-	w.Header().Set("Content-Type", a.MimeType)
-	w.Header().Set("Cache-Control", avatarCacheControl)
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	http.ServeContent(w, r, "", a.UpdatedAt, bytes.NewReader(a.Data))
+	httpapi.ServeImmutable(w, r, a.MimeType, a.UpdatedAt, bytes.NewReader(a.Data))
+	return nil
 }

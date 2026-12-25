@@ -86,7 +86,6 @@ type pick struct {
 	userID          uint
 	connectorID     uint
 	googleSessionID string
-	pickerURI       string
 	status          pickStatus
 	errDetail       apperr.Detail
 	pollInterval    time.Duration
@@ -102,9 +101,9 @@ type pick struct {
 // pickView is a copy of the public data of a pick.
 type pickView struct {
 	Status        pickStatus
-	Error         apperr.Detail
+	Error         apperr.Detail // reason of status error (zero otherwise)
 	PollInterval  time.Duration
-	Items         []mediaItem
+	Items         []mediaItem // empty unless the status is done
 	SkippedVideos int
 }
 
@@ -232,7 +231,6 @@ func (s *state) addPick(userID, connectorID uint, sess *pickingSession) (pickID,
 // setSession stores the Google session in the pick (status picking).
 func (p *pick) setSession(sess pickingSession) {
 	p.googleSessionID = sess.ID
-	p.pickerURI = sess.PickerURI
 	p.status = statusPicking
 	p.pollInterval = pollInterval(sess.PollingConfig)
 }

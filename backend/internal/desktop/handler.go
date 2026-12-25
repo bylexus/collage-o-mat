@@ -32,7 +32,7 @@ var saveFileTypes = map[string]string{
 }
 
 // Handler serves the desktop-only API under /api/desktop. It implements
-// httpapi.Module. Register it only in app.ModeDesktop (see the package
+// httpapi.Module. Register it only in auth.ModeDesktop (see the package
 // documentation).
 type Handler struct {
 	native Native
@@ -47,8 +47,9 @@ func NewHandler(native Native) *Handler {
 // RegisterRoutes implements httpapi.Module. All routes need the (local)
 // user.
 func (h *Handler) RegisterRoutes(mux *http.ServeMux, requireAuth httpapi.Middleware) {
-	mux.Handle("POST /api/desktop/save-file", requireAuth(http.HandlerFunc(h.saveFile)))
-	mux.Handle("POST /api/desktop/open-url", requireAuth(http.HandlerFunc(h.openURL)))
+	handle := httpapi.Router(mux, requireAuth)
+	handle("POST /api/desktop/save-file", h.saveFile)
+	handle("POST /api/desktop/open-url", h.openURL)
 }
 
 // saveFileResponse is the answer of POST /api/desktop/save-file.
@@ -68,48 +69,44 @@ type saveFileResponse struct {
 //
 // Order: validate, show the dialog, then read the body. Cancel → 200
 // {"saved": false}; written → 200 {"saved": true}.
-func (h *Handler) saveFile(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) saveFile(w http.ResponseWriter, r *http.Request) error {
 	name := r.URL.Query().Get("name")
 	if !validFileName(name) {
-		httpapi.WriteError(w, http.StatusBadRequest, apperr.KeyInvalidRequest,
+		return apperr.Validation(apperr.KeyInvalidRequest, nil,
 			"name must be a plain file name with the extension .png or .jpg")
-		return
 	}
 	wantType := saveFileTypes[strings.ToLower(filepath.Ext(name))]
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || (mediaType != "image/png" && mediaType != "image/jpeg") {
 		httpapi.WriteError(w, http.StatusUnsupportedMediaType, apperr.KeyUnsupportedMediaType,
 			"Content-Type must be image/png or image/jpeg")
-		return
+		return nil
 	}
 	if mediaType != wantType {
-		httpapi.WriteError(w, http.StatusBadRequest, apperr.KeyInvalidRequest,
-			"Content-Type "+mediaType+" does not match the file extension of name")
-		return
+		return apperr.Validation(apperr.KeyInvalidRequest, nil,
+			"Content-Type %s does not match the file extension of name", mediaType)
 	}
 	// A known Content-Length that is too large fails before the dialog.
 	if r.ContentLength > MaxSaveFileBytes {
-		httpapi.WriteError(w, http.StatusRequestEntityTooLarge, apperr.KeyTooLarge, "request body too large")
-		return
+		return apperr.ErrTooLarge
 	}
 
 	path, ok, err := h.native.SaveFile(r.Context(), name)
 	if err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	if !ok {
 		httpapi.WriteJSON(w, http.StatusOK, saveFileResponse{Saved: false})
-		return
+		return nil
 	}
 
 	body := http.MaxBytesReader(w, r.Body, MaxSaveFileBytes)
 	if err := writeFileAtomic(path, body); err != nil {
 		// *http.MaxBytesError → 413; other errors → 500 (logged).
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	httpapi.WriteJSON(w, http.StatusOK, saveFileResponse{Saved: true})
+	return nil
 }
 
 // validFileName reports whether name is a plain file name for
@@ -142,22 +139,20 @@ type openURLRequest struct {
 
 // openURL opens an absolute http or https URL in the system browser. Other
 // URLs (relative, other schemes, no host, user info) give 400. Success: 204.
-func (h *Handler) openURL(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) openURL(w http.ResponseWriter, r *http.Request) error {
 	var req openURLRequest
-	if !httpapi.DecodeJSON(w, r, &req) {
-		return
+	if err := httpapi.ReadJSON(w, r, &req); err != nil {
+		return err
 	}
 	u, ok := parseExternalURL(req.URL)
 	if !ok {
-		httpapi.WriteError(w, http.StatusBadRequest, apperr.KeyInvalidRequest,
-			"url must be an absolute http or https URL")
-		return
+		return apperr.Validation(apperr.KeyInvalidRequest, nil, "url must be an absolute http or https URL")
 	}
 	if err := h.native.OpenURL(u); err != nil {
-		httpapi.WriteServiceError(w, err)
-		return
+		return err
 	}
 	w.WriteHeader(http.StatusNoContent)
+	return nil
 }
 
 // parseExternalURL checks raw and returns it in normalized form: an absolute

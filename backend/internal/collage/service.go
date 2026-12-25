@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -89,16 +90,27 @@ type Photos interface {
 	// photo is not in the collage.
 	UpdateProps(ctx context.Context, collageID uint, updates []PhotoPropsUpdate) error
 	// CopyAllForCollage copies all photos of srcCollageID (rows with their
-	// props, and their files) into dstCollageID. It returns the map old photo
-	// id -> new photo id and the number of photos that were skipped because
-	// their source file does not exist. Each copy is checked against the
-	// storage limit of userID (limit in bytes, 0 = unlimited); a copy that
-	// does not fit gives an apperr conflict. Every error stops the copy;
-	// files that were already written stay on disk (remove them with
-	// DeleteAllForCollage of dstCollageID).
-	CopyAllForCollage(
-		ctx context.Context, srcCollageID, dstCollageID, userID uint, limit int64,
-	) (idMap map[uint]uint, skipped int, err error)
+	// props, and their files) into dstCollageID. Photos whose source file
+	// does not exist are skipped. Each copy is checked against the storage
+	// limit of userID (limit in bytes, 0 = unlimited); a copy that does not
+	// fit gives an apperr conflict. Every error stops the copy. The result is
+	// also valid with an error: if the copy (or the transaction around it)
+	// fails, the caller removes the written files with RemoveFiles.
+	CopyAllForCollage(ctx context.Context, srcCollageID, dstCollageID, userID uint, limit int64) (PhotoCopies, error)
+	// RemoveFiles removes photo files (PhotoCopies.Files), but no rows. A
+	// missing file is not an error.
+	RemoveFiles(files []string) error
+}
+
+// PhotoCopies is the result of Photos.CopyAllForCollage.
+type PhotoCopies struct {
+	// IDs maps the old photo ids to the new ones.
+	IDs map[uint]uint
+	// Skipped is the number of photos that were not copied because their
+	// source file does not exist.
+	Skipped int
+	// Files are the names of the written files.
+	Files []string
 }
 
 // Quotas gives the storage usage and limit of a user (implemented by
@@ -107,6 +119,24 @@ type Quotas interface {
 	// Usage returns the used photo bytes and the effective storage limit of
 	// the user in bytes (0 = unlimited).
 	Usage(ctx context.Context, userID uint) (used, limit int64, err error)
+}
+
+// ThumbnailFiles is the file storage of the collage thumbnails (implemented
+// by *filestore.Store). A thumbnail is one JPEG file per collage, see
+// thumbName.
+type ThumbnailFiles interface {
+	// Save writes the file name atomically (replaces an existing one).
+	Save(name string, r io.Reader) error
+	// Open opens the file name. A missing file gives an error that matches
+	// fs.ErrNotExist. The caller must close it.
+	Open(name string) (io.ReadSeekCloser, error)
+	// Remove removes the file name. A missing file is not an error.
+	Remove(name string) error
+}
+
+// thumbName returns the file name of the thumbnail of a collage.
+func thumbName(collageID uint) string {
+	return strconv.FormatUint(uint64(collageID), 10) + ".jpg"
 }
 
 // Transactor runs fn in one database transaction: all store and Photos
@@ -218,6 +248,28 @@ func (s *Service) List(ctx context.Context, userID uint) ([]Summary, error) {
 	return summaries, nil
 }
 
+// CountsByUser returns the number of collages and of photos per user id of
+// all users (implements admin.Usage). Users without collages are missing in
+// both maps (count 0). It runs two grouped queries, independent of the
+// number of users.
+func (s *Service) CountsByUser(ctx context.Context) (collages, photos map[uint]int, err error) {
+	owners, err := s.store.OwnerByCollage(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	perCollage, err := s.photos.CountAllByCollage(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("count photos of all collages: %w", err)
+	}
+	collages = make(map[uint]int)
+	photos = make(map[uint]int)
+	for collageID, userID := range owners {
+		collages[userID]++
+		photos[userID] += perCollage[collageID]
+	}
+	return collages, photos, nil
+}
+
 // Create validates name and settings and creates a new collage without
 // photos.
 func (s *Service) Create(ctx context.Context, userID uint, name string, settings jsoncol.JSON) (*Summary, error) {
@@ -298,7 +350,7 @@ func (s *Service) Delete(ctx context.Context, userID, id uint) error {
 		return err
 	}
 	// The collage is gone; a leftover thumbnail file is only logged.
-	if err := s.thumbs.Delete(c.ID); err != nil {
+	if err := s.thumbs.Remove(thumbName(c.ID)); err != nil {
 		slog.Error("delete collage: remove thumbnail", "collage", c.ID, "err", err)
 	}
 	return nil
@@ -321,29 +373,18 @@ func (s *Service) SetThumbnail(ctx context.Context, userID, id uint, contentType
 	if err != nil {
 		return err
 	}
-	data, err := io.ReadAll(io.LimitReader(body, MaxThumbnailBytes+1))
+	data, err := imaging.ReadUpload(body, MaxThumbnailBytes)
 	if err != nil {
-		return fmt.Errorf("read thumbnail upload: %w", err)
-	}
-	if len(data) > MaxThumbnailBytes {
-		return fmt.Errorf("thumbnail is larger than %d MiB: %w", MaxThumbnailBytes>>20, apperr.ErrTooLarge)
-	}
-	if len(data) == 0 {
-		return apperr.Validation("upload.empty", nil, "the uploaded file is empty")
-	}
-	var img imaging.Result
-	err = s.decoder.Do(ctx, func() error {
-		var err error
-		img, err = imaging.Process(data, format, imaging.Options{
-			MaxEdge: thumbnailMaxEdge,
-			Quality: thumbnailJPEGQuality,
-		})
 		return err
+	}
+	img, err := s.decoder.Process(ctx, data, format, imaging.Options{
+		MaxEdge: thumbnailMaxEdge,
+		Quality: thumbnailJPEGQuality,
 	})
 	if err != nil {
 		return err
 	}
-	if err := s.thumbs.Save(c.ID, bytes.NewReader(img.Data)); err != nil {
+	if err := s.thumbs.Save(thumbName(c.ID), bytes.NewReader(img.Data)); err != nil {
 		return fmt.Errorf("save thumbnail of collage %d: %w", c.ID, err)
 	}
 	now := time.Now()
@@ -361,7 +402,7 @@ func (s *Service) OpenThumbnail(ctx context.Context, userID, id uint) (io.ReadSe
 	if c.ThumbnailUpdatedAt == nil {
 		return nil, time.Time{}, apperr.ErrNotFound
 	}
-	f, err := s.thumbs.Open(c.ID)
+	f, err := s.thumbs.Open(thumbName(c.ID))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, time.Time{}, apperr.ErrNotFound
 	}

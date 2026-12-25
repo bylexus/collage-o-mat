@@ -10,7 +10,7 @@ collageomat (server binary)  or  collageomat-desktop (Wails window, same handler
    ├─ /api/...   httpapi router → domain modules (auth, passkey, collage, photo, connector, immich, synology, googlephotos, profile, admin, settings)
    ├─ /*         embedded SPA (internal/web, go:embed, fallback to index.html)
    ├─ SQLite     <DATA_DIR>/collageomat.db   (WAL, foreign keys on)
-   ├─ files      <DATA_DIR>/photos/<collageId>/<photoId>.<ext>
+   ├─ files      <DATA_DIR>/photos/<collageId>/<random>.<ext>   (older files: <photoId>.<ext>)
    ├─ files      <DATA_DIR>/thumbs/<collageId>.jpg   (collage thumbnail, made by the editor)
    └─ Immich, Synology Photos, Google Photos   server-side proxy (the browser never talks to Immich, the NAS
                  or the Google APIs directly; only Google's sign-in and picker pages open in a popup)
@@ -56,24 +56,25 @@ mutable state.
 
 | Package | Responsibility |
 |---|---|
-| `auth` | Users (incl. the language setting: `language.go` with the allowed values and `ValidateLanguage`), sessions (cookie token, SHA-256 hash in DB), login rate limit (`LoginLimiter`), `RequireAuth` (rejects inactive users; updates `users.last_active_at` max. once per hour), `RequireAdmin` (403 for non-admins, used after `RequireAuth`), `auth.UserID(r)`, `auth.SessionID(r)`. `Handler.StartSession` (session start after a successful login: housekeeping, new session + cookie, last activity, limiter reset, 200 + user DTO; used by the password login and the passkey login), `BlockedLoginError` (429 `auth.loginBlocked`), `LoginUsernameTooLong`. `PasswordColumns(hash)` (columns of a new password: hash and `password_login_disabled = false`; used by every path that sets a password). `PasswordChanger` (implements `profile.Passwords` and `passkey.Passwords`: `ChangePassword`, `VerifyPassword`, `EnablePasswordLogin`; uses the same `LoginLimiter` instance as the login). Declares `AvatarVersions` (implemented by `profile.Service`) for the user DTO. `Mode` (`localuser.go`: `ModeServer`, `ModeDesktop`; given to `NewHandler` and `NewUserResponse`, sent as `appMode` in the user DTO; desktop: no login/logout routes). Desktop mode: `EnsureLocalUser` (at start: user `local` exists and is active; new user: random unusable password hash, `password_login_disabled = true`, not admin), `RequireLocalUser` (desktop auth middleware, see [Security](#security)). Older code, no store/service split |
+| `auth` | Users (incl. the language setting: `language.go` with the allowed values and `ValidateLanguage`), sessions (cookie token, SHA-256 hash in DB), login rate limit (`LoginLimiter`), `RequireAuth` (rejects inactive users; updates `users.last_active_at` max. once per hour), `RequireAdmin` (403 for non-admins, used after `RequireAuth`), `auth.UserID(r)`, `auth.SessionID(r)`. `Handler.StartSession` (session start after a successful login: housekeeping, new session + cookie, last activity, limiter reset, 200 + user DTO; used by the password login and the passkey login), `BlockedLoginError` (429 `auth.loginBlocked`), `LoginUsernameTooLong`. `GormStore` (`store.go`: all queries on users and sessions; also used by `admin`). `CreateUser` (the one way to create a user: CLI, admin, local user) and `GormStore.SetPassword` (the one way to set a password: hash, `password_login_disabled = false`, deletes the sessions). `PasswordChanger` (implements `profile.Passwords` and `passkey.Passwords`: `ChangePassword`, `VerifyPassword`, `EnablePasswordLogin`; uses the same `LoginLimiter` instance as the login). Declares `AvatarVersions` (implemented by `profile.Service`) for the user DTO. `Mode` (`localuser.go`: `ModeServer`, `ModeDesktop`; given to `NewHandler` and `NewUserResponse`, sent as `appMode` in the user DTO; desktop: no login/logout routes). Desktop mode: `EnsureLocalUser` (at start: user `local` exists and is active; new user: random unusable password hash, `password_login_disabled = true`, not admin), `RequireLocalUser` (desktop auth middleware, see [Security](#security)). No `service.go`: the rules are in `users.go`, `password.go` and `passwordchange.go` |
 | `passkey` | Passkeys (WebAuthn, library `github.com/go-webauthn/webauthn`): registration, list and delete in the profile, passkey login (discoverable credentials), passkey-only mode. `NewWebAuthn(rpID, origins)` (RP display name `Collage-o-mat`, no attestation, resident key + user verification required, timeout 5 min), in-memory ceremony store (`ceremonies.go`, see [Passkeys](#passkeys)), user handle (`user.go`: `UserHandle` = user ID as 8-byte big-endian, `UserIDFromHandle`). Depends on `auth` (one direction only): `auth.User`, the shared `*auth.LoginLimiter`, `SessionStarter` (implemented by `*auth.Handler`), `Passwords` (implemented by `*auth.PasswordChanger`), `Transactor` (`db.Transactor`), `auth.AvatarVersions` (user DTO) |
-| `collage` | Collages, texts, layout save (one transaction), collage thumbnails (`thumbnail_files.go`: `ThumbnailFiles` interface + `DiskThumbnails`, one JPEG per collage id in `<DATA_DIR>/thumbs/`, atomic write via temp file + rename, all access through `os.Root`). `Service.SetThumbnail` / `OpenThumbnail` check the owner; the upload is re-encoded with `imaging` (JPEG, long edge ≤ 512 px, quality 80) through the shared `*imaging.DecodeLimiter`. See [Collage thumbnails](#collage-thumbnails) |
+| `collage` | Collages, texts, layout save (one transaction), collage thumbnails (`ThumbnailFiles` interface, implemented by `*filestore.Store`; one JPEG per collage id in `<DATA_DIR>/thumbs/`). `Service.SetThumbnail` / `OpenThumbnail` check the owner; the upload is re-encoded with `imaging` (JPEG, long edge ≤ 512 px, quality 80) through the shared `*imaging.DecodeLimiter`. See [Collage thumbnails](#collage-thumbnails) |
 | `photo` | Photo rows and files, connector import (preview: stored as downloaded; original: `process.go` calls `imaging`, no scaling; `SourcesByType` in `sources.go` picks the `Sources` of the connector type), local upload (`process.go`: calls `imaging`, long edge ≤ 2560 px), file serving. Stores the file size in `photos.size_bytes` and checks the storage limit when a photo is stored (see [Storage quota](#storage-quota)); `RecalcSizes` (`recalc.go`) for the CLI `photos recalc-size` |
-| `connector` | Connectors per user, `Kind` registry (strategy per connector type), config encrypted with `secretbox` |
+| `connector` | Connectors per user, `Kind` registry (strategy per connector type), config encrypted with `secretbox`. `source.go`: helpers shared by the connector types (`Loader`, `LoadTyped`, `DecodeStored`, `DecodeInput`, `SameHostRedirects`, `PageParam`, `WriteThumbnail`, ...) |
 | `connector/immich` | Immich HTTP client, album/asset listing, thumbnail proxy |
 | `connector/synology` | Synology Photos (DSM 7) Web API client with session cache, album/folder/item listing (Personal Space, shared albums, Shared Space), thumbnail proxy, import source. See [Synology connector](#synology-connector) |
 | `connector/googlephotos` | Google Photos Picker API: OAuth sign-in per import (`golang.org/x/oauth2`), in-memory token cache and picks (selections), picker session client, thumbnail proxy, import source. See [Google Photos connector](#google-photos-connector). Not registered in the desktop mode |
 | `desktop` | Desktop mode only (module registered only in `ModeDesktop`; server → 404). Interface `Native` (`SaveFile(ctx, suggestedName)` → path, ok, err; `OpenURL(url)`), implemented with Wails in `cmd/collageomat-desktop/native.go` and given in `app.Config.Native`. Routes: `POST /api/desktop/save-file?name=<file>`: name = plain file name (≤ 255 bytes, no path parts, no control characters) with `.png` / `.jpg`; `Content-Type` must match the extension (other image type → 415, mismatch → 400); body max. 512 MiB (413); shows the save dialog first, then streams the body into a temp file in the target folder and renames it (atomic, an existing file is replaced) → `{saved: true}`, cancel → `{saved: false}`. `POST /api/desktop/open-url` (`{url}`): only absolute `http` / `https` URLs with a host and no user info (else 400) → system browser, 204 |
-| `profile` | Profile of the session user: password change (through the `Passwords` interface), language setting, avatar (upload → `imaging` square ≤ 500×500 JPEG, store, serve, delete), own storage usage (through the `Storage` interface, `*quota.Service`) |
-| `admin` | User management for admins (`/api/admin/users...`): list with usage counts and storage usage, create, update (admin/active flags, own storage limit, language, new password), delete with all data. Rules: an admin cannot change (except the own storage limit), set the password of or delete the own account; at least one active admin always remains (checked in the same transaction). Deactivate and new password delete the user's sessions. Delete: each collage through `collage.Service.Delete` (rows + photo directory), then the `users` row (FK cascade). Interfaces: `Collages` (`*collage.Service`), `Usage` (`collage.UserUsage`), `Quotas` (`*quota.Service`), `Avatars` (`*profile.Service`) |
+| `profile` | Profile of the session user: password change (the handler uses the `Passwords` interface), language setting, avatar (upload → `imaging` square ≤ 500×500 JPEG, store, serve, delete), own storage usage (the handler uses the `Storage` interface, `*quota.Service`) |
+| `admin` | User management for admins (`/api/admin/users...`): list with usage counts and storage usage, create, update (admin/active flags, own storage limit, language, new password), delete with all data. Rules: an admin cannot change (except the own storage limit), set the password of or delete the own account; at least one active admin always remains (checked in the same transaction). Deactivate and new password delete the user's sessions. Delete: each collage through `collage.Service.Delete` (rows + photo directory), then the `users` row (FK cascade). Uses `auth.GormStore` (no own store). Interfaces: `Collages` (`*collage.Service`, also the usage counts), `Quotas` (`*quota.Service`), `Avatars` (`*profile.Service`) |
 | `settings` | System-wide settings (`/api/admin/settings`): typed `Settings` struct, one `system_settings` row per field (key = JSON name), defaults in `Defaults()`, rules in `validate()`. New setting = new field, no migration. `maxUserStorageBytes` (default 2·10⁹, 0 = unlimited) is the server default storage limit per user (see [Storage quota](#storage-quota)) |
 | `quota` | Storage limit per user: effective limit (`users.max_storage_bytes` or the server default; `NewUnlimitedService` for the desktop mode: no storage limit, the limit is always 0), usage (`Usage`, `UsedBytesAllUsers`), pure helpers (`Exceeds`, `Full`, `Effective`, `FormatBytes`) and the 409 errors (`FullError`, `PhotoError`, `CopyError`). No handler. Does not import `photo`, `collage`, `admin` or `profile`; they import it only for the helpers and get `*quota.Service` through own interfaces (`photo.Quotas`, `collage.Quotas`, `admin.Quotas`, `profile.Storage`). Interfaces: `Store` (own `GormStore` on `users`), `UsedBytes` (`photo.GormStore`), `Settings` (`*settings.Service`) |
 
 Rules:
 
 - Cross-domain access only through small interfaces declared by the consumer and implemented by an adapter
-  in the provider package (example: `collage.Photos` implemented in `internal/photo/collage_photos.go`).
+  in the provider package (example: `collage.Photos` implemented in `internal/photo/collage_photos.go`). Exceptions: `admin` uses `auth.GormStore` directly;
+  `connector.Loader` is declared in `connector`, because all connector types and `photo` use it.
 - Ownership: service methods take the session `userID`. A missing record **or** one of another user gives
   `apperr.ErrNotFound` → 404.
 - Errors: services return `apperr` errors; `httpapi.WriteServiceError` maps them to HTTP status + the
@@ -111,12 +112,13 @@ omitted when empty). The backend stays language-free; the frontend shows a trans
 
 | Package | Content |
 |---|---|
-| `app` | Composition root: `Mode` (`ModeServer`, `ModeDesktop`; maps to `auth.Mode`), `Config` (`Mode` + `config.Config` + `Native` (`desktop.Native`, desktop mode only)), `New` (DB + migration, disk storages, all services and handlers; the wiring depends on the mode: desktop = `auth.EnsureLocalUser` + `auth.RequireLocalUser`, `quota.NewUnlimitedService`, `desktop` module, no passkey, admin, settings and Google Photos modules, no WebAuthn), `Handler` (API + embedded SPA), `Close`, `OpenDB` (also used by the CLI commands), `models()` |
-| `httpapi` | Router (`NewRouter`), `Module` interface, JSON read/write, `Nullable[T]` (request field: missing vs. `null`), `PathID`, middleware (logging, recover, require JSON content type), error body (`WriteError`, `WriteErrorParams`) and error mapping (`WriteServiceError`) |
+| `app` | Composition root: `Config` (`Mode` (`auth.Mode`) + `config.Config` + `Native` (`desktop.Native`, desktop mode only)), `New` (DB + migration, disk storages, all services and handlers; the wiring depends on the mode: desktop = `auth.EnsureLocalUser` + `auth.RequireLocalUser`, `quota.NewUnlimitedService`, `desktop` module, no passkey, admin, settings and Google Photos modules, no WebAuthn), `Handler` (API + embedded SPA), `Close`, `OpenDB` (also used by the CLI commands), `models()` |
+| `httpapi` | Router (`NewRouter`), `Module` interface, `HandlerFunc` (handler that returns an error, written with `WriteServiceError`), `Router(mux, middlewares...)` (route registration), JSON read/write (`ReadJSON`, `WriteJSON`), `ServeImmutable` (images that the browser may cache forever), `Nullable[T]` (request field: missing vs. `null`), `PathID`, middleware (logging, recover, require JSON content type), error body (`WriteError`, `WriteErrorParams`) and error mapping (`WriteServiceError`) |
 | `apperr` | `ErrNotFound`, `ErrConflict`, `ErrTooLarge`, `ErrTooManyRequests`, validation error, upstream error; every client error has a `Detail` (error key, English message, params) and the generic key constants (see [Error responses](#error-responses)) |
 | `db` | Open SQLite with pragmas, `AutoMigrate`, transactor |
 | `jsoncol` | GORM column type for JSON stored as `TEXT` |
-| `imaging` | Uploaded images (JPEG, PNG, WebP): format check, header check (≤ 60 MP), decode, EXIF orientation, flatten on white, optional square center crop, downscale, JPEG encode. `DecodeLimiter`: one instance per app (made in `internal/app`, 2 slots), shared by `photo`, `profile` and `collage` |
+| `imaging` | Uploaded images (JPEG, PNG, WebP): format check, header check (≤ 60 MP), decode, EXIF orientation, flatten on white, optional square center crop, downscale, JPEG encode. `ReadLimited` / `ReadUpload` (size limit). `DecodeLimiter` (`Process`): one instance per app (made in `internal/app`, 2 slots), shared by `photo`, `profile` and `collage` |
+| `filestore` | `Store`: files in one directory (photos, thumbnails); atomic write (temp file, sync, rename), all access through `os.Root` |
 | `config` | `COLLAGEOMAT_*` environment variables (see [development.md](development.md#environment-variables)) |
 | `secretbox` | AES-256-GCM, key = SHA-256(`COLLAGEOMAT_SECRET`) |
 | `web` | Embedded SPA from `internal/web/dist` (filled by `make build` or the Dockerfile) |
@@ -153,7 +155,7 @@ omitted when empty). The backend stays language-free; the frontend shows a trans
   delete of the last passkey → 409 `passkey.lastPasskey` (check + delete in one transaction).
 - Recovery of a passkey-only user (passkey lost): CLI `collageomat user passwd --username <name>` or the
   admin "new password" (`PATCH /api/admin/users/{id}` with `newPassword`). Both set a new password and
-  `password_login_disabled = false` (`auth.PasswordColumns`).
+  `password_login_disabled = false` (`auth.GormStore.SetPassword`).
 - Connector secrets (Immich API key, Synology password, Google OAuth client secret) are stored encrypted
   and are never returned by the API (`apiKeySet: true` / `passwordSet: true` / `clientSecretSet: true`
   only).
@@ -161,7 +163,7 @@ omitted when empty). The backend stays language-free; the frontend shows a trans
   `SameSite=Lax` cookie is sent on the top-level redirect from Google) and a valid, unexpired `state` that
   belongs to the session user (single use). Google access tokens stay in server memory only; they are never
   sent to the browser and never part of error messages or logs.
-- **Desktop mode** (`app.ModeDesktop`): no login. At start, `auth.EnsureLocalUser` makes sure that the
+- **Desktop mode** (`auth.ModeDesktop`): no login. At start, `auth.EnsureLocalUser` makes sure that the
   user `local` exists and is active. `auth.RequireLocalUser` replaces `RequireAuth`: it puts this user into
   the context of each request (no cookie, no session row, `auth.SessionID` = 0, no `last_active_at`
   update). Not registered (→ JSON 404): `POST /api/auth/login`, `POST /api/auth/logout`, all passkey routes
@@ -225,11 +227,14 @@ omitted when empty). The backend stays language-free; the frontend shows a trans
 - `size_bytes` = bytes of the stored file: uploads and imports set the size of the written data, a collage
   duplicate sets the bytes really copied. Rows from before this column have 0 until
   `collageomat photos recalc-size` sets them from the files on disk.
-- **Guarantee:** `photo.GormStore.CreateWithFile` (one transaction, used by upload, import and duplicate):
-  insert the row → write the file → save `file_name` + `size_bytes` → sum `size_bytes` of the user (join
-  `collages.user_id`) → over the limit: roll back (the file is removed by the cleanup) and return
+- **Guarantee:** `photo.GormStore.Create` (one transaction, used by upload, import and duplicate): insert
+  the row → sum `size_bytes` of the user (join `collages.user_id`) → over the limit: roll back and return
   `quota.PhotoError`. The transaction holds the SQLite write lock when it reads the sum, so parallel
   uploads or import workers cannot both pass the check.
+- **Photo files:** the file is written before the row, with a random name (`newFileName`), and removed if
+  the insert fails. The name must not contain the photo id: `AUTOINCREMENT` never reuses the id of a
+  deleted row, but a rolled-back insert gives its id free again, so a cleanup by id could delete the file
+  of another request. For the same reason a failed duplicate removes only the files it has written.
 - **Pre-checks (fast fail only):** import refuses before any download if the user is at or over the
   limit (`quota.FullError`); duplicate refuses before any copy if used + size of the source collage is
   over the limit (`quota.CopyError`). A photo that does not fit stops an import like any other error;
@@ -256,9 +261,10 @@ omitted when empty). The backend stays language-free; the frontend shows a trans
 - **Stale:** `thumbnailUpdatedAt == null || thumbnailUpdatedAt < updatedAt`.
 - **Delete:** `Service.Delete` removes the file after the row delete (also for the admin user delete). A
   missing file is not an error; other file errors are logged only.
-- **Duplicate:** inside the transaction the file and the `thumbnail_updated_at` of the source are copied
-  (source without thumbnail or without file → copy has none); the cleanup after a rollback also removes the
-  copied file. The copy's `updated_at` is newer, so its thumbnail is stale and the editor renews it on the
+- **Duplicate:** after the commit the file and the `thumbnail_updated_at` of the source are copied (source
+  without thumbnail or without file → copy has none; an error is only logged, the copy then has no
+  thumbnail). Not in the transaction, because the file name contains the collage id (see "Photo files" in
+  [Storage quota](#storage-quota)). The copy's `updated_at` is newer, so its thumbnail is stale and the editor renews it on the
   first open.
 - **Quota:** thumbnails do not count to the storage limit.
 - **Frontend render:** `renderThumbnail(content, images)` in `canvas/page-image-renderer.ts` draws the page
@@ -460,7 +466,7 @@ Package `backend/internal/connector/googlephotos/`:
 
 | File | Content |
 |---|---|
-| `kind.go` | `Kind` (`Type = "googlephotos"`): config validation (see above), public config, `Test`; exports `CallbackPath`, `Scope`, `ParseConfig`, `OAuthConfig(cfg)` |
+| `kind.go` | `Kind` (`Type = "googlephotos"`): config validation (see above), public config, `Test`; exports `CallbackPath`, `Scope`, `OAuthConfig(cfg)` |
 | `client.go` | Picker API client (`https://photospicker.googleapis.com/v1`): `sessions.create/get/delete`, `mediaItems.list`, `baseUrl` download with `Authorization: Bearer`. 30 s timeout, max 5 redirects, JSON limit 8 MiB, `pickerUri`/`baseUrl` must be https. `APIError` messages are user-safe (never contain the token or a `baseUrl`) |
 | `state.go` | In-memory state: token cache, OAuth states, picks, TTLs, `sweep` |
 | `service.go` | `Service`: `CreatePick`, `Callback` (code exchange, picker session), `Pick` (poll, list items, drop videos), `DeletePick`, `Thumbnail`, `Source` (implements `photo.Sources`) |
@@ -832,7 +838,7 @@ The desktop mode does not register the login, logout, passkey, password, admin a
 | GET, PATCH, DELETE | `/api/collages/{id}` | Load full collage (also `updatedAt` and `thumbnailUpdatedAt`, for the stale check of the thumbnail), rename, delete (rows + photo dir + thumbnail file) |
 | PUT | `/api/collages/{id}/thumbnail` | Set the thumbnail (raw image body `image/jpeg\|png\|webp`, max. 1 MB; re-encoded to JPEG ≤ 512 px) → 204; sets `thumbnailUpdatedAt`, not `updatedAt`; foreign or unknown collage → 404; > 1 MB → 413 |
 | GET | `/api/collages/{id}/thumbnail?v=<unix ms of thumbnailUpdatedAt>` | Thumbnail JPEG (`Cache-Control: private, max-age=31536000, immutable`); foreign collage or no thumbnail → 404 |
-| POST | `/api/collages/{id}/duplicate` | Copy the collage (settings and text props with remapped photo ids, photo rows + files, texts with new ids, thumbnail file + `thumbnailUpdatedAt`) in one transaction; skips photos with a missing file (`skippedPhotos`); over the storage limit → 409 |
+| POST | `/api/collages/{id}/duplicate` | Copy the collage (settings and text props with remapped photo ids, photo rows + files, texts with new ids) in one transaction, then the thumbnail file + `thumbnailUpdatedAt`; skips photos with a missing file (`skippedPhotos`); over the storage limit → 409 |
 | PUT | `/api/collages/{id}/layout` | Save settings + photo props + texts in one transaction |
 | POST | `/api/collages/{id}/import` | Import connector assets (Immich, Synology or Google Photos; `connectorId`, `assetIds`, `size` = `"preview"` (default) or `"original"`) → `photos`, `skipped`, `previewFallbacks` (original requests that were answered with the preview); over the storage limit → 409 (photos imported before stay) |
 | POST | `/api/collages/{id}/uploads` | Upload one local image (raw body); over the storage limit → 409 |

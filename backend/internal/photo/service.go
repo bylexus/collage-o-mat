@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -32,13 +33,10 @@ const (
 
 // Store is the persistence the Service needs (implemented by GormStore).
 type Store interface {
-	// CreateWithFile inserts p, calls writeFile with p.ID set (writeFile sets
-	// p.FileName, writes the file and may set p.SizeBytes) and saves
-	// p.FileName and p.SizeBytes, all database steps in one transaction.
-	// If q.Limit > 0 and the user's photos (with p) are larger than
-	// q.Limit, it rolls back and returns a quota.PhotoError (apperr
-	// conflict).
-	CreateWithFile(ctx context.Context, p *Photo, q Quota, writeFile func(p *Photo) error) error
+	// Create inserts p (its file is already stored). If q.Limit > 0 and the
+	// user's photos (with p) are larger than q.Limit, it rolls back and
+	// returns a quota.PhotoError (apperr conflict).
+	Create(ctx context.Context, p *Photo, q Quota) error
 	// SizeByCollage returns the sum of the photo sizes of a collage.
 	SizeByCollage(ctx context.Context, collageID uint) (int64, error)
 	// FindInCollage returns apperr.ErrNotFound if the photo does not exist
@@ -51,7 +49,7 @@ type Store interface {
 	UploadExists(ctx context.Context, collageID uint, sourceAssetID string) (bool, error)
 	// StatsByCollages returns the number and the size sum of the photos per
 	// collage id; collages without photos are missing in the map.
-	StatsByCollages(ctx context.Context, collageIDs []uint) (map[uint]CollageStats, error)
+	StatsByCollages(ctx context.Context, collageIDs []uint) (map[uint]collage.PhotoStats, error)
 	// CountAllByCollage returns the number of photos of every collage that
 	// has photos (all users).
 	CountAllByCollage(ctx context.Context) (map[uint]int, error)
@@ -62,7 +60,7 @@ type Store interface {
 	DeleteByCollage(ctx context.Context, collageID uint) error
 }
 
-// FileStorage stores the photo files (implemented by DiskStorage). Paths
+// FileStorage stores the photo files (implemented by *filestore.Store). Paths
 // are relative to the photo directory.
 type FileStorage interface {
 	// Save writes r to relPath atomically.
@@ -76,7 +74,7 @@ type FileStorage interface {
 	RemoveDir(relDir string) error
 }
 
-// Quota is the storage limit check of Store.CreateWithFile: the owner of
+// Quota is the storage limit check of Store.Create: the owner of
 // the collage and the owner's effective limit in bytes (0 = unlimited).
 type Quota struct {
 	UserID uint
@@ -211,7 +209,7 @@ func NewService(
 //
 // Storage limit: if the user is already at or over the limit, the import
 // is refused before any download (quota.FullError). Each photo is checked
-// when it is stored (see Store.CreateWithFile); the first photo that does
+// when it is stored (see Store.Create); the first photo that does
 // not fit stops the import like any other error (quota.PhotoError).
 func (s *Service) Import(ctx context.Context, userID, collageID, connectorID uint, assetIDs []string, size ImageSize) (ImportResult, error) {
 	if _, err := s.collages.Get(ctx, userID, collageID); err != nil {
@@ -322,34 +320,26 @@ func (s *Service) importOne(ctx context.Context, src Source, q Quota, collageID,
 	return p, fallback, err
 }
 
-// createPhoto creates the photo row and its file together, checked against
-// the storage limit q (see Store.CreateWithFile). connectorID is nil for
+// createPhoto stores the file and then creates the photo row, checked
+// against the storage limit q (see Store.Create). connectorID is nil for
 // uploads. If a step fails, neither the row nor the file is left.
 func (s *Service) createPhoto(ctx context.Context, q Quota, collageID uint, connectorID *uint, sourceAssetID string, img preview) (Photo, error) {
 	p := Photo{
 		CollageID:     collageID,
 		ConnectorID:   connectorID,
 		SourceAssetID: sourceAssetID,
-		SizeBytes:     int64(len(img.data)),
-		MimeType:      img.mimeType,
-		WidthPx:       img.width,
-		HeightPx:      img.height,
+		FileName:      newFileName(collageID, img.Ext),
+		SizeBytes:     int64(len(img.Data)),
+		MimeType:      img.MimeType,
+		WidthPx:       img.Width,
+		HeightPx:      img.Height,
 		Props:         jsoncol.JSON("{}"),
 	}
-	written := false
-	err := s.store.CreateWithFile(ctx, &p, q, func(p *Photo) error {
-		p.FileName = fileName(collageID, p.ID, img.ext)
-		if err := s.files.Save(p.FileName, bytes.NewReader(img.data)); err != nil {
-			return err
-		}
-		written = true
-		return nil
-	})
-	if err != nil {
-		if written {
-			// The row was rolled back; the file must go too.
-			s.removeFile(p.FileName)
-		}
+	if err := s.files.Save(p.FileName, bytes.NewReader(img.Data)); err != nil {
+		return Photo{}, err
+	}
+	if err := s.store.Create(ctx, &p, q); err != nil {
+		s.removeFile(p.FileName)
 		return Photo{}, err
 	}
 	return p, nil
@@ -377,7 +367,7 @@ func (s *Service) Upload(ctx context.Context, userID, collageID uint, contentTyp
 	if err != nil {
 		return ImportResult{}, err
 	}
-	data, err := readUpload(body)
+	data, err := imaging.ReadUpload(body, MaxUploadBytes)
 	if err != nil {
 		return ImportResult{}, err
 	}
@@ -398,21 +388,6 @@ func (s *Service) Upload(ctx context.Context, userID, collageID uint, contentTyp
 		return ImportResult{}, fmt.Errorf("store upload in collage %d: %w", collageID, err)
 	}
 	return ImportResult{Photos: []Photo{p}}, nil
-}
-
-// readUpload reads an uploaded file of at most MaxUploadBytes.
-func readUpload(body io.Reader) ([]byte, error) {
-	data, err := io.ReadAll(io.LimitReader(body, MaxUploadBytes+1))
-	if err != nil {
-		return nil, fmt.Errorf("read upload: %w", err)
-	}
-	if len(data) > MaxUploadBytes {
-		return nil, fmt.Errorf("upload is larger than %d MiB: %w", MaxUploadBytes>>20, apperr.ErrTooLarge)
-	}
-	if len(data) == 0 {
-		return nil, apperr.Validation("upload.empty", nil, "the uploaded file is empty")
-	}
-	return data, nil
 }
 
 // uploadAssetID returns the source asset ID of an uploaded file:
@@ -528,10 +503,13 @@ func normalizeAssetIDs(assetIDs []string) ([]string, error) {
 	return ids, nil
 }
 
-// fileName returns the path of a photo file relative to the photo directory:
-// "<collageId>/<photoId><ext>".
-func fileName(collageID, photoID uint, ext string) string {
-	return collageDir(collageID) + "/" + strconv.FormatUint(uint64(photoID), 10) + ext
+// newFileName returns a new unique path of a photo file relative to the
+// photo directory: "<collageId>/<random><ext>". The name does not contain the
+// photo id, because SQLite gives the id of a rolled-back insert to the next
+// photo: the cleanup of a failed photo could then delete the file of another
+// one.
+func newFileName(collageID uint, ext string) string {
+	return collageDir(collageID) + "/" + rand.Text() + ext
 }
 
 // collageDir returns the directory of a collage's photo files relative to

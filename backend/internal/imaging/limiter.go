@@ -18,14 +18,14 @@ func NewDecodeLimiter(n int) *DecodeLimiter {
 	return &DecodeLimiter{slots: make(chan struct{}, max(n, 1))}
 }
 
-// Do runs fn when a decode slot is free and returns its error. It stops
+// Process runs Process (see there) when a decode slot is free. It stops
 // waiting when ctx is done and then returns an error that wraps ctx.Err().
-func (l *DecodeLimiter) Do(ctx context.Context, fn func() error) error {
+func (l *DecodeLimiter) Process(ctx context.Context, data []byte, format string, opts Options) (Result, error) {
 	select {
 	case l.slots <- struct{}{}:
 	case <-ctx.Done():
-		return fmt.Errorf("wait for decode slot: %w", ctx.Err())
+		return Result{}, fmt.Errorf("wait for decode slot: %w", ctx.Err())
 	}
 	defer func() { <-l.slots }()
-	return fn()
+	return Process(data, format, opts)
 }

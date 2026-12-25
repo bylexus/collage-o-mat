@@ -2,11 +2,9 @@ package googlephotos
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
-	"mime"
 	"net/http"
 	"strings"
 	"time"
@@ -43,29 +41,13 @@ var (
 		Message: "The Google Photos picker session expired. Start again."}
 )
 
-// originalTypes are the Content-Types of originals that the photo import
-// can decode (see imaging). Other originals (HEIC, RAW, ...) are replaced
-// by the preview.
-var originalTypes = map[string]bool{
-	"image/jpeg": true,
-	"image/png":  true,
-	"image/webp": true,
-}
-
-// Connectors loads connectors of a user (implemented by
-// *connector.Service).
-type Connectors interface {
-	// LoadConfig returns apperr.ErrNotFound if the connector does not exist
-	// or belongs to another user.
-	LoadConfig(ctx context.Context, userID, id uint) (connector.Connector, json.RawMessage, error)
-}
-
 // Service contains the Google Photos use cases: the OAuth sign-in per
 // import, picks (Google picker sessions and the picked photos), the
 // thumbnail proxy and the import source (it implements photo.Sources).
-// Its state lives in memory only (see state).
+// Its state lives in memory only (see state). The messages of client errors
+// are safe to show (they never contain the token).
 type Service struct {
-	connectors Connectors
+	connectors connector.Loader
 	client     *Client
 	// http is used for the OAuth token exchange.
 	http  *http.Client
@@ -76,32 +58,13 @@ var _ photo.Sources = (*Service)(nil)
 
 // NewService returns the Google Photos service with an empty in-memory
 // state.
-func NewService(connectors Connectors) *Service {
+func NewService(connectors connector.Loader) *Service {
 	return &Service{
 		connectors: connectors,
 		client:     NewClient(),
 		http:       newHTTPClient(),
 		state:      newState(time.Now),
 	}
-}
-
-// PickStatus is the state of a pick as shown to the client.
-type PickStatus struct {
-	Status       string
-	PollInterval time.Duration
-	// Error is the reason of status "error" (zero otherwise).
-	Error         apperr.Detail
-	Items         []Item
-	SkippedVideos int
-}
-
-// Item is a picked photo as shown to the client.
-type Item struct {
-	ID       string
-	FileName string
-	Width    int
-	Height   int
-	MimeType string
 }
 
 // CreatePick starts a new pick for a connector of the user and returns its
@@ -127,7 +90,7 @@ func (s *Service) CreatePick(ctx context.Context, userID, connectorID uint) (str
 			// The token was revoked: sign in again.
 			s.state.dropToken(connectorID, token)
 		default:
-			return "", "", upstream(err)
+			return "", "", apperr.UpstreamFrom(err)
 		}
 	}
 	pickID, oauthState, err := s.state.addPick(userID, connectorID, nil)
@@ -184,7 +147,7 @@ func (s *Service) finishSignin(ctx context.Context, st pendingState, code, oauth
 
 	sess, err := s.client.createSession(ctx, token.AccessToken)
 	if err != nil {
-		return "", upstream(err)
+		return "", apperr.UpstreamFrom(err)
 	}
 	if !s.state.setSession(st.pickID, sess) {
 		// The dialog was closed (pick deleted) during the sign-in.
@@ -226,25 +189,21 @@ func (s *Service) exchange(ctx context.Context, cfg Config, code string) (*oauth
 // Pick returns the state of a pick. While the user picks, it asks Google
 // (at most one request per pick at a time); when the user is done, it
 // lists the picked photos (videos are dropped and counted).
-func (s *Service) Pick(ctx context.Context, userID, connectorID uint, pickID string) (PickStatus, error) {
+func (s *Service) Pick(ctx context.Context, userID, connectorID uint, pickID string) (pickView, error) {
 	s.sweep()
 	_, hash, err := s.config(ctx, userID, connectorID)
 	if err != nil {
-		return PickStatus{}, err
+		return pickView{}, err
 	}
 	sessionID, poll, err := s.state.beginPoll(userID, connectorID, pickID)
 	if err != nil {
-		return PickStatus{}, err
+		return pickView{}, err
 	}
 	if poll {
 		s.poll(ctx, connectorID, hash, pickID, sessionID)
 		s.state.endPoll(pickID)
 	}
-	v, err := s.state.view(userID, connectorID, pickID)
-	if err != nil {
-		return PickStatus{}, err
-	}
-	return toPickStatus(v), nil
+	return s.state.view(userID, connectorID, pickID)
 }
 
 // poll asks Google for the state of the picker session of a pick in status
@@ -304,7 +263,7 @@ func (s *Service) pollFailed(pickID string, err error) {
 	case isTransient(err):
 		slog.Warn("googlephotos: poll picker session", "err", err)
 	default:
-		d, _ := apperr.DetailOf(upstream(err))
+		d, _ := apperr.DetailOf(apperr.UpstreamFrom(err))
 		s.state.failPick(pickID, d)
 	}
 }
@@ -346,9 +305,9 @@ func (s *Service) Thumbnail(ctx context.Context, userID, connectorID uint, pickI
 	}
 	body, contentType, err := s.client.download(ctx, token, item.BaseURL, sizeThumbnail)
 	if err != nil {
-		return nil, "", upstream(err)
+		return nil, "", apperr.UpstreamFrom(err)
 	}
-	if !isImage(contentType) {
+	if !connector.IsImage(contentType) {
 		body.Close()
 		return nil, "", errNoImage(contentType)
 	}
@@ -369,14 +328,11 @@ func (s *Service) Source(ctx context.Context, userID, connectorID uint) (photo.S
 // config loads a connector of the user and its config. A connector of
 // another type gives a validation error.
 func (s *Service) config(ctx context.Context, userID, connectorID uint) (Config, configHash, error) {
-	c, stored, err := s.connectors.LoadConfig(ctx, userID, connectorID)
+	stored, err := connector.LoadTyped(ctx, s.connectors, userID, connectorID, Type, "a Google Photos")
 	if err != nil {
 		return Config{}, configHash{}, err
 	}
-	if c.Type != Type {
-		return Config{}, configHash{}, apperr.Validation(apperr.KeyInvalidRequest, nil, "connector %d is not a Google Photos connector", connectorID)
-	}
-	cfg, err := ParseConfig(stored)
+	cfg, err := connector.DecodeStored[Config](Type, stored)
 	if err != nil {
 		return Config{}, configHash{}, err
 	}
@@ -434,12 +390,12 @@ func (p imageSource) Image(ctx context.Context, assetID string, size photo.Image
 	if size != photo.SizeOriginal {
 		return p.download(ctx, token, item, sizePreview)
 	}
-	if mediaType, _, _ := mime.ParseMediaType(item.MimeType); originalTypes[mediaType] {
+	if connector.IsImportable(item.MimeType) {
 		img, err := p.download(ctx, token, item, sizeOriginal)
 		if err != nil {
 			return photo.SourceImage{}, err
 		}
-		if mediaType, _, _ := mime.ParseMediaType(img.ContentType); originalTypes[mediaType] {
+		if connector.IsImportable(img.ContentType) {
 			return img, nil
 		}
 		img.Body.Close()
@@ -457,32 +413,13 @@ func (p imageSource) download(ctx context.Context, token string, item mediaItem,
 		if isStatus(err, http.StatusUnauthorized) {
 			return photo.SourceImage{}, errImportSignin()
 		}
-		return photo.SourceImage{}, upstream(err)
+		return photo.SourceImage{}, apperr.UpstreamFrom(err)
 	}
-	if !isImage(contentType) {
+	if !connector.IsImage(contentType) {
 		body.Close()
 		return photo.SourceImage{}, errNoImage(contentType)
 	}
 	return photo.SourceImage{Body: body, ContentType: contentType}, nil
-}
-
-// toPickStatus converts a pick view to the client DTO. Items are shown
-// only in status done.
-func toPickStatus(v pickView) PickStatus {
-	ps := PickStatus{
-		Status:        string(v.Status),
-		PollInterval:  v.PollInterval,
-		Error:         v.Error,
-		Items:         []Item{},
-		SkippedVideos: v.SkippedVideos,
-	}
-	if v.Status == statusDone {
-		ps.Items = make([]Item, len(v.Items))
-		for i, it := range v.Items {
-			ps.Items[i] = Item{ID: it.ID, FileName: it.FileName, Width: it.Width, Height: it.Height, MimeType: it.MimeType}
-		}
-	}
-	return ps
 }
 
 // pollInterval returns Google's poll interval (a duration like "3.5s"),
@@ -519,12 +456,6 @@ func sessionTimedOut(sess pickingSession, now time.Time) bool {
 // autocloseURL returns the picker URL that closes the window after "Done".
 func autocloseURL(pickerURI string) string {
 	return strings.TrimRight(pickerURI, "/") + "/autoclose"
-}
-
-// isImage reports whether contentType is an image type.
-func isImage(contentType string) bool {
-	mediaType, _, _ := mime.ParseMediaType(contentType)
-	return strings.HasPrefix(mediaType, "image/")
 }
 
 // signinFailureReason returns the user-safe reason of a Callback error
@@ -577,15 +508,4 @@ func truncate(s string, n int) string {
 		return s
 	}
 	return s[:n]
-}
-
-// upstream marks an error of the client as an upstream error. The client's
-// messages are safe to show (they never contain the token).
-func upstream(err error) error {
-	var ae *APIError
-	if errors.As(err, &ae) {
-		key, params := ae.errorKey()
-		return apperr.Upstream(key, params, "%w", err)
-	}
-	return apperr.UpstreamFrom(err)
 }

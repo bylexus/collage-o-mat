@@ -57,23 +57,17 @@ func LoginUsernameTooLong(username string) bool {
 	return utf8.RuneCountInString(strings.TrimSpace(username)) > maxUsernameLen
 }
 
-// HashPassword returns the bcrypt hash of password. The caller checks the
-// rules first (ValidatePassword).
+// HashPassword checks the rules of ValidatePassword (apperr validation
+// error) and returns the bcrypt hash of password.
 func HashPassword(password string) (string, error) {
+	if err := ValidatePassword(password); err != nil {
+		return "", err
+	}
 	h, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
 		return "", fmt.Errorf("hash password: %w", err)
 	}
 	return string(h), nil
-}
-
-// PasswordColumns returns the users columns for a new password hash: the
-// hash and password_login_disabled = false. Every path that sets a password
-// (password change, leaving the passkey-only mode, CLI "user passwd", admin
-// new password) uses it, so that a new password always enables the password
-// login again.
-func PasswordColumns(hash string) map[string]any {
-	return map[string]any{"password_hash": hash, "password_login_disabled": false}
 }
 
 func checkPassword(hash, password string) bool {

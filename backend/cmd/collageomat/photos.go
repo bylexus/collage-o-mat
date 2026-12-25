@@ -7,10 +7,9 @@ import (
 	"fmt"
 	"os"
 
-	"collageomat/internal/app"
 	"collageomat/internal/auth"
-	"collageomat/internal/config"
 	"collageomat/internal/db"
+	"collageomat/internal/filestore"
 	"collageomat/internal/photo"
 	"collageomat/internal/quota"
 	"collageomat/internal/settings"
@@ -53,16 +52,12 @@ func runPhotosRecalcSize(args []string) error {
 		}
 	}
 
-	cfg, err := config.FromEnv()
-	if err != nil {
-		return err
-	}
-	gdb, err := app.OpenDB(cfg)
+	cfg, gdb, err := openDB()
 	if err != nil {
 		return err
 	}
 	defer db.Close(gdb)
-	files, err := photo.NewDiskStorage(cfg.PhotosDir())
+	files, err := filestore.New(cfg.PhotosDir())
 	if err != nil {
 		return err
 	}
