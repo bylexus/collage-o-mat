@@ -19,6 +19,7 @@ import type { Shadow } from '../../../core/models/shadow';
 import { BorderLayout, borderLayout, CornersLayout } from '../border-geometry';
 import { fullCrop } from '../geometry/crop';
 import { pageRect } from '../geometry/rect';
+import type { Rect } from '../geometry/rect';
 import type { FrameBox, ImageSize } from '../geometry/transform';
 import { glassFade } from '../fill';
 import { effectiveBorder } from '../photo-border';
@@ -102,7 +103,9 @@ export interface FrameTransform {
  * 2. an inner group clipped to the frame with the border (a rect of frame size with the fill of
  *    the colour border or the Polaroid card, a solid colour or a gradient across the frame; hidden
  *    without a border) and, on top of it, a group
- *    clipped to the area inside the border with the image. The border layout comes from
+ *    clipped to the area inside the border with the image. Both clips have the corner radius of
+ *    the layout (rounded frame and inner area; a plain rect with radius 0), so the border rect and
+ *    the glass need no own radius. The border layout comes from
  *    `borderLayout` (`border-geometry.ts`): without a border and with a colour border the image is
  *    the source crop at frame size (the border covers its edges); with a Polaroid border it is the
  *    centred part of the crop with the aspect of the inner area, drawn at the inner area (cover-fit,
@@ -150,9 +153,9 @@ export interface FrameTransform {
 export class PhotoView {
   /** Outer group: position, rotation, drag (the node all other code uses). */
   readonly group: PhotoGroup;
-  /** Inner group clipped to the frame. */
+  /** Inner group clipped to the frame (with its corner radius). */
   private readonly content: Konva.Group;
-  /** Group of the image, clipped to the area inside the border. */
+  /** Group of the image, clipped to the area inside the border (with its corner radius). */
   private readonly picture: Konva.Group;
   /** Draws the drop shadow (outer group, not clipped); hidden without a shadow. */
   private readonly shadowCaster: Shape;
@@ -286,7 +289,6 @@ export class PhotoView {
     });
     this.frameWidthMm = widthMm;
     this.frameHeightMm = heightMm;
-    this.content.clip({ x: 0, y: 0, width: widthMm, height: heightMm });
     this.adjust = props.adjust ?? null;
     this.drawBorder(props);
     this.showCrop(props.crop, imageOrientation(props));
@@ -320,6 +322,19 @@ export class PhotoView {
         cover: false,
       }
     );
+  }
+
+  /**
+   * Corner radius in mm of the image area (`imageLayout().image`): that of the inner area with a
+   * cover layout (there the image area is the inner area), else that of the frame. Before the first
+   * `showProps`: 0.
+   */
+  imageAreaRadiusMm(): number {
+    const layout = this.layout;
+    if (!layout) {
+      return 0;
+    }
+    return layout.cover ? layout.innerRadiusMm : layout.radiusMm;
   }
 
   /** The source image if it has loaded. */
@@ -384,9 +399,9 @@ export class PhotoView {
 
   /**
    * Border of the effective border (own or collage default) inside the frame: a filled rect of
-   * frame size with the solid or gradient fill of the layout; the image is clipped to the area
-   * inside the border. The image itself is placed later by `applySource` (it uses the stored
-   * layout).
+   * frame size with the solid or gradient fill of the layout; the frame is clipped to its (rounded)
+   * shape and the image to the area inside the border. The image itself is placed later by
+   * `applySource` (it uses the stored layout).
    */
   private drawBorder(props: PhotoProps): void {
     const border = effectiveBorder(props, this.defaultBorder ?? FALLBACK_BORDER);
@@ -412,7 +427,9 @@ export class PhotoView {
       this.glassMask.size({ width: props.widthMm, height: props.heightMm });
       this.glassMask.setAttrs(fillAttrs(fade, frame, fill.radialStartRadiusMm));
     }
-    this.picture.clip(inner);
+    const frameRect = { x: 0, y: 0, width: props.widthMm, height: props.heightMm };
+    clipRounded(this.content, frameRect, layout.radiusMm);
+    clipRounded(this.picture, inner, layout.innerRadiusMm);
     // Konva ignores a clip of zero size and would draw the whole image: hide it instead.
     this.picture.visible(inner.width > 0 && inner.height > 0);
     this.drawCorners(layout.corners);
@@ -477,7 +494,7 @@ export class PhotoView {
   private castShadow(context: Context, shape: Shape): void {
     if (this.shadow) {
       const frame = { x: 0, y: 0, width: this.frameWidthMm, height: this.frameHeightMm };
-      drawRectShadow(context, shape, frame, this.shadow);
+      drawRectShadow(context, shape, frame, this.shadow, this.layout?.radiusMm ?? 0);
     }
   }
 
@@ -534,6 +551,22 @@ export class PhotoView {
       this.adjusted = { key, canvas: adjustedImage(image, adjust) };
     }
     return this.adjusted.canvas;
+  }
+}
+
+/**
+ * Clips the children of `group` to `rect` with rounded corners, or to the plain rect with radius 0.
+ * A `clipFunc` has priority over the `clip` rect, so it is removed for the plain rect.
+ */
+function clipRounded(group: Konva.Group, rect: Rect, radiusMm: number): void {
+  if (radiusMm > 0) {
+    // Konva has begun the path and clips to it after the call.
+    group.clipFunc((context) => {
+      context.roundRect(rect.x, rect.y, rect.width, rect.height, radiusMm);
+    });
+  } else {
+    group.clipFunc(undefined);
+    group.clip(rect);
   }
 }
 

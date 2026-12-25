@@ -4,6 +4,7 @@ import type {
   CornersBorderSettings,
   FillSettings,
   PolaroidFormat,
+  RadiusSettings,
 } from '../../core/models/collage';
 import { isFillTransparent } from './fill';
 import type { Rect } from './geometry/rect';
@@ -54,6 +55,10 @@ export interface BorderLayout {
   cover: boolean;
   /** Photo corners drawn on top of the image; `null` for the other types. */
   corners: CornersLayout | null;
+  /** Corner radius of the frame shape (already clamped); 0 = square. */
+  radiusMm: number;
+  /** Corner radius of `inner` (already clamped); 0 = square. */
+  innerRadiusMm: number;
 }
 
 /** Fill of the border rect; a gradient spans the full frame. */
@@ -91,6 +96,12 @@ export interface CornersLayout {
  *   image is cover-fitted into the inner area.
  * - `corners`: no fill, the image fills the frame (as `none`); four triangles at the frame corners,
  *   moved out of the frame by a small gap (see `cornersLayout`).
+ *
+ * Corner radius (`border.radius`, not for `corners`: both radii 0): the outer radius `R` is measured
+ * like the corner legs (see `sizeInFrameMm`). The inner radius is `R - d`, with `d` the smallest
+ * border side (`none`: 0; `color`: the width; `polaroid`: the smaller of the side and top border),
+ * clamped to 0 … half the shorter side of the inner area. A `color` border of width 0 has no fill,
+ * but the radius.
  */
 export function borderLayout(
   border: BorderSettings,
@@ -105,14 +116,19 @@ export function borderLayout(
     image: frame,
     cover: false,
     corners: null,
+    radiusMm: 0,
+    innerRadiusMm: 0,
   };
+  const radiusMm = sizeInFrameMm(border.radius, widthMm, heightMm);
+  const innerRadiusMm = (inner: Rect, borderMm: number): number =>
+    Math.max(0, Math.min(radiusMm - borderMm, inner.width / 2, inner.height / 2));
   switch (border.type) {
     case 'none':
-      return noFill;
+      return { ...noFill, radiusMm, innerRadiusMm: radiusMm };
     case 'color': {
       const width = Math.max(0, Math.min(border.color.widthMm, widthMm / 2, heightMm / 2));
       if (width === 0) {
-        return noFill;
+        return { ...noFill, radiusMm, innerRadiusMm: radiusMm };
       }
       const inner: Rect = {
         x: width,
@@ -127,6 +143,8 @@ export function borderLayout(
         image: frame,
         cover: false,
         corners: null,
+        radiusMm,
+        innerRadiusMm: innerRadiusMm(inner, width),
       };
     }
     case 'polaroid': {
@@ -138,6 +156,8 @@ export function borderLayout(
         image: inner,
         cover: true,
         corners: null,
+        radiusMm,
+        innerRadiusMm: innerRadiusMm(inner, Math.min(inner.x, inner.y)),
       };
     }
     case 'corners':
@@ -148,6 +168,8 @@ export function borderLayout(
         image: frame,
         cover: false,
         corners: cornersLayout(border.corners, widthMm, heightMm),
+        radiusMm: 0,
+        innerRadiusMm: 0,
       };
   }
 }
@@ -175,18 +197,14 @@ function glassBlurMm(fill: FillSettings, blurMm: number): number {
 }
 
 /**
- * Leg length in mm of the photo corners in a frame of `widthMm` × `heightMm`: `sizeMm` (mode
- * `fixed`) or `sizePercent` % of the shorter frame side (mode `relative`), clamped to 0 … half the
- * shorter frame side.
+ * A size in mm in a frame of `widthMm` × `heightMm` (leg length of the photo corners, corner radius):
+ * `sizeMm` (mode `fixed`) or `sizePercent` % of the shorter frame side (mode `relative`), clamped to
+ * 0 … half the shorter frame side; a non-finite value = 0.
  */
-export function cornerLegMm(
-  corners: CornersBorderSettings,
-  widthMm: number,
-  heightMm: number,
-): number {
+export function sizeInFrameMm(size: RadiusSettings, widthMm: number, heightMm: number): number {
   const shorter = Math.max(0, Math.min(widthMm, heightMm));
-  const leg = corners.sizeMode === 'fixed' ? corners.sizeMm : (corners.sizePercent / 100) * shorter;
-  return Number.isFinite(leg) ? Math.max(0, Math.min(leg, shorter / 2)) : 0;
+  const value = size.sizeMode === 'fixed' ? size.sizeMm : (size.sizePercent / 100) * shorter;
+  return Number.isFinite(value) ? Math.max(0, Math.min(value, shorter / 2)) : 0;
 }
 
 /**
@@ -199,7 +217,7 @@ function cornersLayout(
   widthMm: number,
   heightMm: number,
 ): CornersLayout {
-  const leg = cornerLegMm(corners, widthMm, heightMm);
+  const leg = sizeInFrameMm(corners, widthMm, heightMm);
   const g = CORNER_GAP_RATIO * leg;
   const left = -g;
   const top = -g;

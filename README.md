@@ -222,3 +222,10 @@ Passkeys need HTTPS (except on `localhost`) and a host name (an IP address does 
 admin.
 
 The container runs as uid/gid 10001. For a bind mount on a Linux host, `chown 10001:10001 <dir>` first.
+
+## Acknowledgements
+
+Example photos:
+
+* either my own (© Alexander Schenkel)
+* or from Lorem Picsum: <https://picsum.photos/>

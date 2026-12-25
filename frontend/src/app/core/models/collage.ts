@@ -56,7 +56,10 @@ export type PolaroidFormat = 'p600' | 'go' | 'spectra';
 /** All Polaroid formats. */
 export const POLAROID_FORMATS: readonly PolaroidFormat[] = ['p600', 'go', 'spectra'];
 
-/** How the size of the photo corners is given: in mm, or in % of the shorter frame side. */
+/**
+ * How the size of the photo corners or the corner radius is given: in mm, or in % of the shorter
+ * frame side.
+ */
 export type CornerSizeMode = 'fixed' | 'relative';
 
 /** All corner size modes. */
@@ -96,14 +99,26 @@ export interface CornersBorderSettings {
 }
 
 /**
+ * Corner radius of a photo and its border: `sizeMm` (mode `fixed`) or `sizePercent` % of the shorter
+ * frame side (mode `relative`; 50 % = circle or pill shape); both values are kept.
+ */
+export interface RadiusSettings {
+  sizeMode: CornerSizeMode;
+  sizeMm: number;
+  sizePercent: number;
+}
+
+/**
  * Photo border: the selected `type` and the values of each type (kept when the type changes, so
- * switching back restores them). Type `none` has no values.
+ * switching back restores them). Type `none` has no values. `radius` is one value for all types
+ * (also kept when the type changes); type `corners` does not use it.
  */
 export interface BorderSettings {
   type: BorderType;
   color: ColorBorderSettings;
   polaroid: PolaroidBorderSettings;
   corners: CornersBorderSettings;
+  radius: RadiusSettings;
 }
 
 export interface GridSettings {
@@ -423,7 +438,7 @@ export function defaultGradient(): GradientSettings {
  * Settings of a new collage: A4 landscape, 300 DPI, white colour background (gradient white to
  * black at 180°, image without photo and with a transparent black overlay), no border (colour
  * border values: 3 mm white; Polaroid: 600 format, white card; photo corners: black, 12 % of the
- * shorter frame side, fixed size 10 mm), shadow off
+ * shorter frame side, fixed size 10 mm; corner radius relative, 0 % and 0 mm), shadow off
  * (black, 40 %, blur 3 mm, spread 0 mm, offset 1.5/1.5 mm), grid mode,
  * grid and center mode in import order (random order off), heap mode with the whole image,
  * 120 % coverage, ±20 % size, ±15° rotation, masonry mode in rows with an automatic line count
@@ -455,6 +470,7 @@ export function defaultCollageSettings(): CollageSettings {
         backdropBlurMm: 0,
       },
       corners: { color: '#000000', sizeMode: 'relative', sizeMm: 10, sizePercent: 12 },
+      radius: { sizeMode: 'relative', sizeMm: 0, sizePercent: 0 },
     },
     defaultShadow: {
       enabled: false,
@@ -600,11 +616,13 @@ function normalizeBorder(raw: unknown, defaults: BorderSettings): BorderSettings
       color: { ...defaults.color },
       polaroid: { ...defaults.polaroid },
       corners: { ...defaults.corners },
+      radius: { ...defaults.radius },
     };
   }
   const color = asRecord(source['color']);
   const polaroid = asRecord(source['polaroid']);
   const corners = asRecord(source['corners']);
+  const radius = asRecord(source['radius']);
   return {
     type,
     color: {
@@ -624,6 +642,12 @@ function normalizeBorder(raw: unknown, defaults: BorderSettings): BorderSettings
         CORNER_SIZE_MODES.find((item) => item === corners['sizeMode']) ?? defaults.corners.sizeMode,
       sizeMm: numberOr(corners['sizeMm'], defaults.corners.sizeMm),
       sizePercent: numberOr(corners['sizePercent'], defaults.corners.sizePercent),
+    },
+    radius: {
+      sizeMode:
+        CORNER_SIZE_MODES.find((item) => item === radius['sizeMode']) ?? defaults.radius.sizeMode,
+      sizeMm: numberOr(radius['sizeMm'], defaults.radius.sizeMm),
+      sizePercent: numberOr(radius['sizePercent'], defaults.radius.sizePercent),
     },
   };
 }

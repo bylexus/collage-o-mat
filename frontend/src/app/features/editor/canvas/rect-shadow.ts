@@ -1,4 +1,5 @@
-// Drop shadow of a rect without the rect itself. Plain module without Angular.
+// Drop shadow of a rect (square or rounded corners) without the rect itself.
+// Plain module without Angular.
 import type { Context } from 'konva/lib/Context';
 import type { Node as KonvaNode } from 'konva/lib/Node';
 import { Transform } from 'konva/lib/Util';
@@ -10,7 +11,8 @@ const CASTER_FILL = '#000000';
 
 /**
  * Draws only the drop shadow of `local` (a rect in the local coordinates of `node`), enlarged by
- * `spreadMm` on each side. Called from the `sceneFunc` of a custom Konva shape (`node`), so it works
+ * `spreadMm` on each side. `radius` is the corner radius of `local` in its local units (mm of the
+ * frame); 0 = square. Called from the `sceneFunc` of a custom Konva shape (`node`), so it works
  * on the canvas Konva draws into, at that canvas's pixel ratio and zoom.
  *
  * A canvas shadow needs an opaque shape that casts it. To keep that shape invisible, it is drawn
@@ -19,13 +21,15 @@ const CASTER_FILL = '#000000';
  *
  * Blur, offset and spread are world mm: a scale of the node itself (a running resize gesture) does
  * not change them. The offset is in world direction (not rotated with the node); the spread follows
- * the sides of the rect.
+ * the sides of the rect. A rounded rect gets the corner radius `radius` + spread (per axis), so the
+ * spread has the same width all around; a square rect keeps its sharp corners, also with spread.
  */
 export function drawRectShadow(
   context: Context,
   node: KonvaNode,
   local: Rect,
   shadow: Shadow,
+  radius: number,
 ): void {
   const layer = node.getLayer();
   if (!layer) {
@@ -67,6 +71,12 @@ export function drawRectShadow(
   native.shadowOffsetY = shadow.offsetYMm * pxPerMm;
   native.setTransform(a, b, c, d, e - shift, f);
   native.fillStyle = CASTER_FILL;
-  native.fillRect(x, y, width, height);
+  if (radius > 0) {
+    native.beginPath();
+    native.roundRect(x, y, width, height, { x: radius + spreadX, y: radius + spreadY });
+    native.fill();
+  } else {
+    native.fillRect(x, y, width, height);
+  }
   native.restore();
 }

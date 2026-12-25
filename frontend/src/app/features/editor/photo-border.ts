@@ -10,6 +10,7 @@ import {
   normalizeFill,
   POLAROID_FORMATS,
   PolaroidBorderSettings,
+  RadiusSettings,
 } from '../../core/models/collage';
 import type { PhotoProps } from '../../core/models/photo';
 import { sameFill } from './fill';
@@ -30,7 +31,7 @@ export function hasBorderOverride(props: PhotoProps): boolean {
 /**
  * The own border of the photo; `null` if it has none (see `hasBorderOverride`). Photo props are
  * not normalized on load, so values that did not exist when a border was saved are added here (see
- * `completeValues`). A complete border is returned as it is (same object).
+ * `completeValues` and `completeRadius`). A complete border is returned as it is (same object).
  */
 export function ownBorder(props: PhotoProps): BorderSettings | null {
   const border = props.border;
@@ -39,9 +40,10 @@ export function ownBorder(props: PhotoProps): BorderSettings | null {
   }
   const color = completeValues(border.color);
   const polaroid = completeValues(border.polaroid);
-  return color === border.color && polaroid === border.polaroid
+  const radius = completeRadius(border.radius);
+  return color === border.color && polaroid === border.polaroid && radius === border.radius
     ? border
-    : { ...border, color, polaroid };
+    : { ...border, color, polaroid, radius };
 }
 
 /** True if both borders have the same type and the same values of all types. */
@@ -57,7 +59,10 @@ export function sameBorder(a: BorderSettings, b: BorderSettings): boolean {
     a.corners.color === b.corners.color &&
     a.corners.sizeMode === b.corners.sizeMode &&
     a.corners.sizeMm === b.corners.sizeMm &&
-    a.corners.sizePercent === b.corners.sizePercent
+    a.corners.sizePercent === b.corners.sizePercent &&
+    a.radius.sizeMode === b.radius.sizeMode &&
+    a.radius.sizeMm === b.radius.sizeMm &&
+    a.radius.sizePercent === b.radius.sizePercent
   );
 }
 
@@ -82,8 +87,8 @@ function isBorderSettings(value: unknown): value is BorderSettings {
   );
 }
 
-/** True if the value is a usable backdrop blur in mm (a finite number). */
-function isBlurMm(value: unknown): value is number {
+/** True if the value is a usable length or percentage (a finite number). */
+function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
 }
 
@@ -93,7 +98,7 @@ function isBlurMm(value: unknown): value is number {
  * gradient, a missing or invalid `backdropBlurMm` = 0 (no blur). Same object if nothing is missing.
  */
 function completeValues<T extends ColorBorderSettings | PolaroidBorderSettings>(values: T): T {
-  if (isBlurMm(values.backdropBlurMm) && hasFill(values)) {
+  if (isFiniteNumber(values.backdropBlurMm) && hasFill(values)) {
     return values;
   }
   const fill = normalizeFill(values, {
@@ -101,8 +106,25 @@ function completeValues<T extends ColorBorderSettings | PolaroidBorderSettings>(
     color: values.color,
     gradient: defaultGradient(),
   });
-  const backdropBlurMm = isBlurMm(values.backdropBlurMm) ? values.backdropBlurMm : 0;
+  const backdropBlurMm = isFiniteNumber(values.backdropBlurMm) ? values.backdropBlurMm : 0;
   return { ...values, ...fill, backdropBlurMm };
+}
+
+/**
+ * A usable corner radius: a missing or invalid `sizeMode` = relative, a missing or invalid size = 0
+ * (no rounding). Same object if nothing is missing.
+ */
+function completeRadius(radius: RadiusSettings | undefined): RadiusSettings {
+  const { sizeMode, sizeMm, sizePercent }: Partial<RadiusSettings> = radius ?? {};
+  const mode = CORNER_SIZE_MODES.find((item) => item === sizeMode);
+  if (radius && mode && isFiniteNumber(sizeMm) && isFiniteNumber(sizePercent)) {
+    return radius;
+  }
+  return {
+    sizeMode: mode ?? 'relative',
+    sizeMm: isFiniteNumber(sizeMm) ? sizeMm : 0,
+    sizePercent: isFiniteNumber(sizePercent) ? sizePercent : 0,
+  };
 }
 
 /** True if the fill type and all gradient values are present and valid. */

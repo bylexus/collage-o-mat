@@ -18,6 +18,7 @@ import type {
   FillType,
   PolaroidBorderSettings,
   PolaroidFormat,
+  RadiusSettings,
 } from '../../../core/models/collage';
 import { limitValidators, NumberLimits } from '../../../shared/number-limits';
 import { isFillTransparent } from '../fill';
@@ -40,6 +41,15 @@ export const CORNER_SIZE_LIMITS = {
   sizePercent: { min: 5, max: 40, step: 1 },
 } as const satisfies Record<string, NumberLimits>;
 
+/**
+ * Allowed corner radius of photo and border (not with photo corners): in mm (mode `fixed`) and in %
+ * of the shorter frame side (mode `relative`; 50 % gives a circle or a pill shape).
+ */
+export const RADIUS_LIMITS = {
+  sizeMm: { min: 0, max: 100, step: 0.5 },
+  sizePercent: { min: 0, max: 50, step: 1 },
+} as const satisfies Record<string, NumberLimits>;
+
 /** Options of the "Border type" select, in display order. */
 const BORDER_TYPE_OPTIONS: readonly { value: BorderType; label: string }[] = [
   { value: 'none', label: $localize`:@@editor.border.typeNone:None` },
@@ -48,7 +58,7 @@ const BORDER_TYPE_OPTIONS: readonly { value: BorderType; label: string }[] = [
   { value: 'corners', label: $localize`:@@editor.border.typeCorners:Photo corners` },
 ];
 
-/** Options of the photo corners "Size mode" select, in display order. */
+/** Options of the "Corner radius" and the photo corners "Size mode" select, in display order. */
 const CORNER_SIZE_MODE_OPTIONS: readonly { value: CornerSizeMode; label: string }[] = [
   { value: 'fixed', label: $localize`:@@editor.border.cornerSizeFixed:Fixed` },
   { value: 'relative', label: $localize`:@@editor.border.cornerSizeRelative:Relative to frame` },
@@ -72,9 +82,17 @@ interface FillControls {
   backdropBlurMm: FormControl<number>;
 }
 
-/** Form group of the border fields (see `borderFormGroup`): the type and one sub-group per type. */
+/**
+ * Form group of the border fields (see `borderFormGroup`): the type, the radius and one sub-group per
+ * type.
+ */
 export type BorderFormGroup = FormGroup<{
   type: FormControl<BorderType>;
+  radius: FormGroup<{
+    sizeMode: FormControl<CornerSizeMode>;
+    sizeMm: FormControl<number>;
+    sizePercent: FormControl<number>;
+  }>;
   color: FormGroup<{ widthMm: FormControl<number> } & FillControls>;
   polaroid: FormGroup<{ format: FormControl<PolaroidFormat> } & FillControls>;
   corners: FormGroup<{
@@ -93,6 +111,11 @@ export function borderFormGroup(
   const value = toBorderFormValue(border);
   return fb.group({
     type: [value.type],
+    radius: fb.group({
+      sizeMode: [value.radius.sizeMode],
+      sizeMm: [value.radius.sizeMm, limitValidators(RADIUS_LIMITS.sizeMm)],
+      sizePercent: [value.radius.sizePercent, limitValidators(RADIUS_LIMITS.sizePercent)],
+    }),
     color: fb.group({
       widthMm: [value.color.widthMm, limitValidators(BORDER_WIDTH_LIMITS)],
       fillType: [value.color.fillType],
@@ -120,6 +143,7 @@ export function borderFormGroup(
 export function toBorderFormValue(border: BorderSettings): BorderFormValue {
   return {
     type: border.type,
+    radius: { ...border.radius },
     color: { ...border.color },
     polaroid: { ...border.polaroid },
     corners: { ...border.corners },
@@ -130,6 +154,8 @@ export function toBorderFormValue(border: BorderSettings): BorderFormValue {
  * The border of the form, or `null` if the fields in use of the selected type are invalid. The
  * invalid values of an other type (e.g. edited and then the type changed) are taken from `fallback`,
  * value by value.
+ * Radius (all types except photo corners): only the size field of the selected radius mode counts; an
+ * invalid hidden radius value (other mode, or type photo corners) is taken from `fallback`.
  * Colour border and Polaroid card: the gradient angle counts only with a linear gradient fill; else
  * an invalid angle is hidden and is taken from `fallback`.
  * Photo corners: only the size field of the selected size mode counts; an invalid hidden size field
@@ -139,7 +165,13 @@ export function borderFromForm(
   group: BorderFormGroup,
   fallback: BorderSettings,
 ): BorderSettings | null {
-  const { type, color, polaroid, corners } = group.controls;
+  const { type, radius, color, polaroid, corners } = group.controls;
+  if (type.value !== 'corners') {
+    const size = radius.controls.sizeMode.value === 'fixed' ? 'sizeMm' : 'sizePercent';
+    if (radius.controls[size].invalid) {
+      return null;
+    }
+  }
   if (type.value === 'corners') {
     const size = corners.controls.sizeMode.value === 'fixed' ? 'sizeMm' : 'sizePercent';
     if (corners.controls.color.invalid || corners.controls[size].invalid) {
@@ -156,6 +188,7 @@ export function borderFromForm(
   }
   return {
     type: type.value,
+    radius: radiusFromForm(group, fallback.radius),
     color: colorFromForm(group, fallback.color),
     polaroid: polaroidFromForm(group, fallback.polaroid),
     corners: cornersFromForm(group, fallback.corners),
@@ -175,6 +208,16 @@ function isFillInvalid({ fillType, color, gradient, backdropBlurMm }: FillContro
     to.invalid ||
     (linear && angleDeg.invalid)
   );
+}
+
+/** The radius values of the form; each invalid value is taken from `fallback`. */
+function radiusFromForm(group: BorderFormGroup, fallback: RadiusSettings): RadiusSettings {
+  const { sizeMode, sizeMm, sizePercent } = group.controls.radius.controls;
+  return {
+    sizeMode: sizeMode.valid ? sizeMode.value : fallback.sizeMode,
+    sizeMm: sizeMm.valid ? sizeMm.value : fallback.sizeMm,
+    sizePercent: sizePercent.valid ? sizePercent.value : fallback.sizePercent,
+  };
 }
 
 /** The colour border values of the form; each invalid value is taken from `fallback`. */
@@ -257,8 +300,10 @@ export function borderWithPreviewColor(
 }
 
 /**
- * "Border type" select (None / Colour / Polaroid / Photo corners) and, below it, only the fields of
- * the selected type: Colour = width (in the display unit, the form in mm); Polaroid = format;
+ * "Border type" select (None / Colour / Polaroid / Photo corners). Below it, for all types except
+ * photo corners, the corner radius: mode select and the radius of that mode (length in the display
+ * unit, or % of the shorter frame side). Then only the fields of the selected type: Colour = width
+ * (in the display unit, the form in mm); Polaroid = format;
  * both then the fill select (Colour / Linear gradient / Radial gradient) with the colour and its
  * opacity slider, or the gradient fields, and, while the fill in use is transparent, a backdrop
  * blur slider. Photo corners = colour, size mode and the size of that mode (length in the display
@@ -294,6 +339,37 @@ export function borderWithPreviewColor(
         }
       </mat-select>
     </mat-form-field>
+    @if (type() !== 'corners') {
+      @let radius = border.radius.controls;
+      <div class="field-row">
+        <mat-form-field subscriptSizing="dynamic">
+          <mat-label i18n="@@editor.border.radiusMode">Corner radius</mat-label>
+          <mat-select [formControl]="radius.sizeMode" (selectionChange)="committed.emit()">
+            @for (option of sizeModeOptions; track option.value) {
+              <mat-option [value]="option.value">{{ option.label }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+        @if (radiusMode() === 'fixed') {
+          <app-length-field
+            [control]="radius.sizeMm"
+            [limits]="radiusLimits.sizeMm"
+            [lengthUnit]="lengthUnit()"
+            i18n-label="@@editor.border.radius"
+            label="Radius"
+            (committed)="committed.emit()"
+          />
+        } @else {
+          <app-number-field
+            [control]="radius.sizePercent"
+            [limits]="radiusLimits.sizePercent"
+            i18n-label="@@editor.border.radiusPercent"
+            label="Radius (%)"
+            (committed)="committed.emit()"
+          />
+        }
+      </div>
+    }
     @switch (type()) {
       @case ('color') {
         <app-length-field
@@ -449,6 +525,7 @@ export class BorderFields {
   readonly previewed = output<void>();
 
   protected readonly limits = BORDER_WIDTH_LIMITS;
+  protected readonly radiusLimits = RADIUS_LIMITS;
   protected readonly typeOptions = BORDER_TYPE_OPTIONS;
   protected readonly formatOptions = POLAROID_FORMAT_OPTIONS;
   protected readonly cornerLimits = CORNER_SIZE_LIMITS;
@@ -460,6 +537,11 @@ export class BorderFields {
       switchMap(({ controls: { type } }) => type.valueChanges.pipe(startWith(type.value))),
     ),
     { initialValue: 'none' as BorderType },
+  );
+
+  /** Value of the radius `sizeMode` control (see `controlValue`: also follows without events). */
+  protected readonly radiusMode = controlValue(
+    computed(() => this.group().controls.radius.controls.sizeMode),
   );
 
   /** Fill option and transparency of the colour border and the Polaroid card (see `fillState`). */

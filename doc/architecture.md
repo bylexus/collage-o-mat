@@ -585,7 +585,7 @@ the thick border is always at the bottom of the frame, and the image is cover-fi
 area (the centred part of the stored crop with the inner aspect, `coverPart`; the stored crop, crop
 mode, arrange and swap do not know about the border). Photo corners: the image fills the frame (as
 `none`); four closed Konva `Line` triangles lie on top of it at the frame corners, leg = `sizeMm` or
-`sizePercent` % of the shorter frame side, clamped to half of it (`cornerLegMm`). The triangles have a
+`sizePercent` % of the shorter frame side, clamped to half of it (`sizeInFrameMm`). The triangles have a
 gap g = 2.5 % of the leg to the photo (`CORNER_GAP_RATIO`): the right-angle corner is the frame corner
 moved out by g in both directions, the legs lie g outside the frame edges, so the triangles stick out
 of the frame (the page background shows in the gap). They are in the outer, not clipped photo group
@@ -600,6 +600,21 @@ the photo shadow by this length on each side. The spread rotates with the photo,
 Re-arrange sets new frames but keeps each photo's own border, shadow, adjustment, image rotation and
 mirror (see Photo rotation and mirror).
 
+Corner radius: `BorderSettings.radius` (`sizeMode` `fixed`/`relative`, `sizeMm` 0-100, `sizePercent` 0-50 % of
+the shorter frame side; missing = relative, 0). It is one value for all border types, for the collage default
+and for own borders. `borderLayout` calculates two radii:
+
+- **Frame shape (`radiusMm`):** the radius, limited to half the shorter frame side. 50 % = a circle in a
+  square frame, a pill shape in other frames. Photo corners (`corners`): always 0, the field is hidden, and
+  the stored value is kept.
+- **Photo (`innerRadiusMm`):** `radiusMm` minus the smallest border side (at least 0), limited to half the
+  shorter side of the inner area. So a colour border has a uniform width, and the photo stays square while
+  the radius is not larger than the border.
+- **Drawing:** `PhotoView` clips the frame content (border, glass) and the image with rounded clips. Drop
+  shadow and crop mode outline follow the shape. Selection box, snapping, arrangements and the crop grid stay
+  rectangular. A click on a cut-off corner goes to the element below.
+- **Resize gesture:** the corners stretch during the drag and are correct after the release.
+
 Fills (solid colour or gradient): the colour border, the Polaroid card and the text letters have a
 `FillSettings` (`core/models/collage.ts`): `fillType` (`color`/`gradient`), `color` and `gradient`
 (`GradientSettings`: `kind` `linear`/`radial`, `from`, `to`, `angleDeg` as in CSS). The values that are not
@@ -612,7 +627,8 @@ change. The page background has the same `gradient`, but its own `type` (`color`
   `fill.ts` has the comparisons and `isFillTransparent` (looks only at the colours in use).
 - **Border area:** the full frame. A radial gradient starts (From) at the inner border edge, at the point
   nearest to the frame centre (`BorderFill.radialStartRadiusMm`), and ends (To) at the frame corners.
-  *Why:* the photo hides the centre, so From would not be visible.
+  *Why:* the photo hides the centre, so From would not be visible. The corner radius does not change this:
+  on round borders the frame corners are cut off, so To is not visible.
 - **Text area:** the visible lines, not the text box (`visibleTextRect` in `canvas/text-view.ts`):
   horizontally from the line widths of Konva, vertically from the highest to the lowest point of the drawn
   glyphs (`inkExtent`, measured with the canvas), calculated again after a web font has loaded (`relayout`). *Why:* a short text in
@@ -852,6 +868,7 @@ Unknown `/api/...` paths always return a JSON 404 (`notFound`), never the SPA. A
 - **Passkey-only:** `users.password_login_disabled = true`: the user can sign in only with a passkey.
 - **Layout:** collage settings + all photo props + all texts, saved together.
 - **Drop shadow (photo):** drawn by `shadowCaster` under the clipped photo content (`canvas/photo-view.ts`).
-  It is a custom Konva `Shape` without size that draws the frame rect, enlarged by `spreadMm` on each side,
-  fully outside the canvas, so only its shadow is visible (never the rect itself). Offset is not rotated
+  It is a custom Konva `Shape` without size that draws the frame shape (with its corner radius), enlarged by
+  `spreadMm` on each side, fully outside the canvas, so only its shadow is visible (never the shape itself).
+  The spread also enlarges the corner radius (uniform outer border); with radius 0 the corners stay sharp. Offset is not rotated
   with the photo (same light direction for all); the spread rotates with the photo.

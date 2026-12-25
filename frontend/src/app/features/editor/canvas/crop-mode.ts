@@ -114,7 +114,8 @@ interface PanGesture {
 /**
  * Crop mode of one photo. The full source image is shown semi-transparent around the frame (lined
  * up with the frame content, rotation included) with a helper grid and an outline of the image area
- * on top.
+ * on top. The outline has the corner radius of the image area (`PhotoView.imageAreaRadiusMm`); the
+ * grid stays rectangular.
  *
  * The image area is where `PhotoView` draws the image (`PhotoView.imageLayout`): the frame, or the
  * inner area of a Polaroid border. With a Polaroid only the centred cover part of the stored crop is
@@ -481,6 +482,7 @@ export class CropMode {
       offsetY: frame.offsetY - area.y,
       width: area.width,
       height: area.height,
+      cornerRadius: view.imageAreaRadiusMm(),
     });
   }
 
