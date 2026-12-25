@@ -39,6 +39,20 @@
       matIconButton
       type="button"
       cdkOverlayOrigin
+      #frameRatioOrigin="cdkOverlayOrigin"
+      [class.toolbar-active]="isOpen('photoFrameRatio')"
+      aria-haspopup="dialog"
+      [attr.aria-expanded]="isOpen('photoFrameRatio')"
+      (click)="togglePopover('photoFrameRatio', frameRatioOrigin)"
+      [attr.aria-label]="frameRatioLabel"
+      [matTooltip]="frameRatioLabel"
+    >
+      <mat-icon>aspect_ratio</mat-icon>
+    </button>
+    <button
+      matIconButton
+      type="button"
+      cdkOverlayOrigin
       #borderOrigin="cdkOverlayOrigin"
       [class.toolbar-active]="isOpen('photoBorder')"
       aria-haspopup="dialog"
@@ -226,6 +240,15 @@
       <mat-icon aria-hidden="true">drag_indicator</mat-icon>
     </div>
     @switch (openPopover()?.id) {
+      @case ('photoFrameRatio') {
+        @if (photo(); as photo) {
+          <app-photo-frame-ratio-section
+            class="popover-body"
+            [photo]="photo"
+            (frameRatioChange)="frameRatioChange.emit($event)"
+          />
+        }
+      }
       @case ('photoBorder') {
         @if (photo(); as photo) {
           @if (defaultBorder(); as defaultBorder) {

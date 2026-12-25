@@ -31,7 +31,7 @@ functions in accordions; top toolbar: to the left, too, or inside the menubar"
 
 ## Related
 
-- [012-frame-ratio.md](012-frame-ratio.md): adds a part "Frame ratio" to the sidebar, below "Arrangement".
+- [012-frame-ratio.md](done/012-frame-ratio.md): adds a part "Frame ratio" to the sidebar, below "Arrangement".
 
 ## Open questions (for the grilling)
 

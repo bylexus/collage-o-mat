@@ -1,8 +1,10 @@
 import { Component, input, output } from '@angular/core';
 import { ArrangementMode, CollageSettings, DisplayUnit } from '../../../core/models/collage';
+import { FrameRatio } from '../geometry/frame-ratio';
 import { LengthUnit } from '../geometry/length-unit';
 import { AppearanceSettingsSection } from './appearance-settings-section';
 import { ArrangementSettingsSection } from './arrangement-settings-section';
+import { FrameRatioSettingsSection } from './frame-ratio-settings-section';
 import { PageSettingsSection } from './page-settings-section';
 
 /**
@@ -14,7 +16,12 @@ import { PageSettingsSection } from './page-settings-section';
  */
 @Component({
   selector: 'app-collage-settings-panel',
-  imports: [AppearanceSettingsSection, ArrangementSettingsSection, PageSettingsSection],
+  imports: [
+    AppearanceSettingsSection,
+    ArrangementSettingsSection,
+    FrameRatioSettingsSection,
+    PageSettingsSection,
+  ],
   templateUrl: './collage-settings-panel.html',
   styleUrl: './collage-settings-panel.scss',
 })
@@ -29,6 +36,8 @@ export class CollageSettingsPanel {
   readonly hasBorderOverrides = input(false);
   /** True if at least one photo has an own shadow (enables the shadow "Apply to all photos"). */
   readonly hasShadowOverrides = input(false);
+  /** True if at least one photo has a frame (enables the frame ratio "Apply to all photos"). */
+  readonly hasPlacedPhotos = input(false);
 
   readonly settingsChange = output<CollageSettings>();
   /** Settings while a colour is changed in a picker (not committed). */
@@ -41,6 +50,8 @@ export class CollageSettingsPanel {
   readonly applyBorderToAll = output<void>();
   /** "Apply to all photos" of the default shadow: remove the own shadows of all photos. */
   readonly applyShadowToAll = output<void>();
+  /** "Apply to all photos" of the frame ratio: give the frames of all photos this ratio. */
+  readonly applyFrameRatioToAll = output<FrameRatio>();
   /** The user selected another display unit (not an undo step, so not in `settingsChange`). */
   readonly displayUnitChange = output<DisplayUnit>();
 

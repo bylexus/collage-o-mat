@@ -2,7 +2,7 @@
 
 **Ticket/Source:** none (rough idea of the developer, 2026-12-25)
 **Branch:** none (work on `main`)
-**Status:** planning (plan approved 2026-12-25, no code yet; the developer gives the go-ahead for the start)
+**Status:** done (tested by the developer 2026-12-25)
 
 ## Goal
 
@@ -101,7 +101,7 @@ photo with a frame on the page (`isPlaced`); *cover crop* = largest part of the 
 *Re-arrange* = an arrangement mode sets all frames again.
 
 **Related:** [009-border-photo-radius.md](009-border-photo-radius.md) (corner radius) also changes the editor.
-Its code is written, but not committed and not tested by the developer on 2026-12-25. Do not mix or revert it.
+It is committed (`d28f4c5`).
 
 **External references:** none.
 
@@ -139,7 +139,7 @@ developer.
 
 ### Step 1 — Ratio of one photo
 
-- **Status:** open
+- **Status:** done (reviewed 2026-12-25)
 - **What:**
   - `geometry/frame-ratio.ts`: types, presets, limits, target ratio, new props (see calculation), detection of
     the current ratio with a tolerance. Order of the detection: Original, then the presets with their
@@ -158,11 +158,20 @@ developer.
   - The popover shows the current ratio when it opens, also after a change with the edge handles.
   - Border, shadow, adjustment, image rotation and mirror stay. Undo/redo and reload work.
   - The same ratio again gives no new undo step.
-- **Notes:**
+- **Notes:** Implemented as planned. Details decided during the step:
+    - While the popover is open, the selection of the user stays if the frame agrees with it (Custom 3 : 4 does not
+      jump to the preset 3:4, Landscape does not jump to Auto).
+    - A detected custom ratio is shown with the shorter side = 1 (e.g. 1.304 : 1), because the frame size in mm can
+      be above the limit of 100. A switch to Custom starts with the current frame ratio and changes nothing.
+    - Tolerance for "same ratio": 0.1 %. If a side would be below 1 mm, both sides grow, so the ratio stays exact.
+    - `fields/control-value.ts` does not follow a selection by the user (only model changes), so the fields use
+      `valueChanges` for the ratio kind.
+    - Agent test in the browser: presets, orientation, custom, invalid number, Escape, undo, edge handle, photo
+      turned by 90°. Not tested in the browser: turned frame, own border / shadow / adjustment / mirror, export.
 
 ### Step 2 — Ratio of all photos
 
-- **Status:** open
+- **Status:** done (reviewed 2026-12-25)
 - **What:**
   - Part "Frame ratio" in the settings panel below "Arrangement", with the shared fields and the button "Apply to
     all photos". Start values: Original, Auto.
@@ -173,16 +182,18 @@ developer.
   - Auto: each frame follows its photo. Custom: all frames get the same shape.
   - Re-arrange sets the frames as before this feature, and asks first after "Apply to all photos".
   - The button is disabled without placed photos or with invalid custom numbers.
-- **Notes:**
+- **Notes:** Implemented as planned (`settings-panel/frame-ratio-settings-section.ts`). Agent test in the browser:
+    fields alone change nothing, one undo step, redo, custom, disabled button with an invalid number, Re-arrange asks
+    first. Not tested in the browser: collage without placed photos.
 
 ### Step 3 — Documentation
 
-- **Status:** open
+- **Status:** done (reviewed 2026-12-25)
 - **What:** `doc/architecture.md`: new part "Frame ratio" in "Data model" (action, nothing stored, outer frame,
   area stays), tables of the frontend folders if necessary. Set this plan to done and move it to
   `doc/agent-plans/done/` after the developer test.
 - **Acceptance criteria:** the developer reads the changes; the text describes the current state.
-- **Notes:**
+- **Notes:** `doc/architecture.md` is updated. The plan is moved to `done/`.
 
 ## Open questions
 
@@ -190,4 +201,4 @@ developer.
 
 ## Current state / Next action
 
-The plan is approved. No code is written. Next: step 1, only after the go-ahead of the developer.
+All steps are done and tested by the developer. No open work.

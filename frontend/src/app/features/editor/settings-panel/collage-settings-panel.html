@@ -38,3 +38,11 @@
     (rearrangeAgain)="rearrangeAgain.emit()"
   />
 </section>
+
+<section class="panel-section">
+  <h3 class="panel-heading" i18n="@@editor.frameRatio.heading">Frame ratio</h3>
+  <app-frame-ratio-settings-section
+    [hasPlacedPhotos]="hasPlacedPhotos()"
+    (applyToAll)="applyFrameRatioToAll.emit($event)"
+  />
+</section>

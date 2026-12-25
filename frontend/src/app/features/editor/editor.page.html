@@ -218,6 +218,7 @@
               (shadowPreview)="store.previewPhotoShadow(photo.id, $event)"
               (adjustChange)="store.setPhotoAdjust(photo.id, $event)"
               (adjustPreview)="store.previewPhotoAdjust(photo.id, $event)"
+              (frameRatioChange)="store.setPhotoFrameRatio(photo.id, $event)"
             />
           } @else if (store.selectedText(); as text) {
             <app-selection-toolbar
@@ -255,12 +256,14 @@
           [backgroundImageUrl]="backgroundImageUrl()"
           [hasBorderOverrides]="store.hasBorderOverrides()"
           [hasShadowOverrides]="store.hasShadowOverrides()"
+          [hasPlacedPhotos]="store.hasPlacedPhotos()"
           (settingsChange)="store.updateSettings($event)"
           (settingsPreview)="store.previewSettings($event)"
           (openArrangement)="openArrangement($event)"
           (rearrangeAgain)="store.rearrange()"
           (applyBorderToAll)="store.applyDefaultBorderToAll()"
           (applyShadowToAll)="store.applyDefaultShadowToAll()"
+          (applyFrameRatioToAll)="store.applyFrameRatioToAll($event)"
           (displayUnitChange)="store.setDisplayUnit($event)"
         />
       </aside>

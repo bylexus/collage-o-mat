@@ -34,6 +34,7 @@ import {
 import { AutoSaver } from './auto-saver';
 import { ExportContent } from './export/page-export';
 import { coverCrop, imageAspect } from './geometry/crop';
+import { FrameRatio, withFrameRatio } from './geometry/frame-ratio';
 import { turnedImageSize } from './geometry/image-orientation';
 import { PreloadedImages, renderThumbnail } from './canvas/page-image-renderer';
 import { ThumbnailUpdater } from './thumbnail-updater';
@@ -170,6 +171,10 @@ export class EditorStore {
   /** True if at least one placed photo has an own shadow (not the collage default). */
   readonly hasShadowOverrides = computed(() =>
     this.photosSignal().some((photo) => isPlaced(photo.props) && hasShadowOverride(photo.props)),
+  );
+  /** True if at least one photo has a frame on the page. */
+  readonly hasPlacedPhotos = computed(() =>
+    this.photosSignal().some((photo) => isPlaced(photo.props)),
   );
   /** Error text if loading failed for another reason than "not found". */
   readonly loadError = this.loadErrorSignal.asReadonly();
@@ -439,6 +444,43 @@ export class EditorStore {
     this.editPlacedPhoto(id, (props) =>
       sameOptionalAdjust(props.adjust ?? null, next) ? null : { ...props, adjust: next },
     );
+  }
+
+  /**
+   * Gives the frame of a placed photo the ratio (see `withFrameRatio`). No change (and no undo
+   * step) if it has the ratio already.
+   */
+  setPhotoFrameRatio(id: number, ratio: FrameRatio): void {
+    const photo = this.photosSignal().find((p) => p.id === id);
+    if (!photo) {
+      return;
+    }
+    this.editPlacedPhoto(id, (props) => {
+      const next = withFrameRatio(props, photo, ratio);
+      return next === props ? null : next;
+    });
+  }
+
+  /**
+   * "Apply to all photos" of the frame ratio: all placed photos get the ratio, as one manual change
+   * and one undo step. Nothing is stored: a new arrangement sets the ratios again.
+   */
+  applyFrameRatioToAll(ratio: FrameRatio): void {
+    const frames: FrameMap = new Map();
+    for (const photo of this.photosSignal()) {
+      if (isPlaced(photo.props)) {
+        const props = withFrameRatio(photo.props, photo, ratio);
+        if (props !== photo.props) {
+          frames.set(photo.id, props);
+        }
+      }
+    }
+    if (frames.size === 0) {
+      return;
+    }
+    this.applyFrames(frames);
+    this.markManualChange();
+    this.commit();
   }
 
   /** Puts a placed photo in front of all other elements. */

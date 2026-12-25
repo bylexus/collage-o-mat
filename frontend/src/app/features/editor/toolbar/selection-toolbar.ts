@@ -29,9 +29,11 @@ import { BorderSettings } from '../../../core/models/collage';
 import { Photo, PhotoAdjust } from '../../../core/models/photo';
 import type { Shadow } from '../../../core/models/shadow';
 import { CollageText, TextProps } from '../../../core/models/text';
+import { FrameRatio } from '../geometry/frame-ratio';
 import { LengthUnit } from '../geometry/length-unit';
 import { PhotoAdjustSection } from '../photo-panel/photo-adjust-section';
 import { PhotoBorderSection } from '../photo-panel/photo-border-section';
+import { PhotoFrameRatioSection } from '../photo-panel/photo-frame-ratio-section';
 import { PhotoShadowSection } from '../photo-panel/photo-shadow-section';
 import { TextEditSection } from '../text-panel/text-edit-section';
 import { TextOutlineSection } from '../text-panel/text-outline-section';
@@ -49,7 +51,13 @@ export interface TextEditRequest {
 
 /** Popover of a toolbar button. */
 type ToolbarPopoverId =
-  'photoBorder' | 'photoShadow' | 'photoAdjust' | 'textEdit' | 'textOutline' | 'textShadow';
+  | 'photoFrameRatio'
+  | 'photoBorder'
+  | 'photoShadow'
+  | 'photoAdjust'
+  | 'textEdit'
+  | 'textOutline'
+  | 'textShadow';
 
 /** The open popover and the toolbar button it is connected to. */
 interface OpenPopover {
@@ -104,6 +112,7 @@ const POPOVER_POSITIONS: ConnectedPosition[] = [
     MatTooltipModule,
     PhotoAdjustSection,
     PhotoBorderSection,
+    PhotoFrameRatioSection,
     PhotoShadowSection,
     TextEditSection,
     TextOutlineSection,
@@ -172,6 +181,8 @@ export class SelectionToolbar {
   /** Photo only: make the photo the centre photo of the center arrangement. */
   readonly setCentre = output<void>();
   readonly delete = output<void>();
+  /** Photo only: see `PhotoFrameRatioSection`. */
+  readonly frameRatioChange = output<FrameRatio>();
   /** Photo only: see `PhotoBorderSection`. */
   readonly borderChange = output<BorderSettings | null>();
   readonly borderPreview = output<BorderSettings>();
@@ -261,6 +272,8 @@ export class SelectionToolbar {
   /** Accessible name of the open popover (its button label). */
   protected readonly popoverLabel = computed(() => {
     switch (this.openPopover()?.id) {
+      case 'photoFrameRatio':
+        return this.frameRatioLabel;
       case 'photoBorder':
         return this.borderLabel;
       case 'photoShadow':
@@ -364,6 +377,7 @@ export class SelectionToolbar {
   protected readonly photoToolbarLabel = $localize`:@@editor.toolbar.photo:Selected photo`;
   protected readonly textToolbarLabel = $localize`:@@editor.toolbar.text:Selected text`;
   protected readonly cropLabel = $localize`:@@editor.toolbar.crop:Crop`;
+  protected readonly frameRatioLabel = $localize`:@@editor.frameRatio.heading:Frame ratio`;
   protected readonly borderLabel = $localize`:@@editor.toolbar.border:Border`;
   protected readonly shadowLabel = $localize`:@@editor.toolbar.shadow:Shadow`;
   protected readonly adjustLabel = $localize`:@@editor.toolbar.adjust:Adjustments`;

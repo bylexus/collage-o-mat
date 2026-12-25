@@ -532,10 +532,10 @@ Angular i18n (`i18n="@@<feature>.<key>"`, `$localize`). One bundle; the translat
 | `features/editor/canvas/` | Konva rendering, transformers, crop mode, viewport, export renderer, adjusted/blurred image copies, `backdrop-blur.ts` (frosted glass, see [Backdrop blur](#data-model)) |
 | `features/editor/arrange/` | Pure arrangement functions (grid, center, random heap, masonry, lanes, justified lines) |
 | `features/editor/toolbar/` | `SelectionToolbar`: floating toolbar below the selected photo or text (anchor from `CollageRenderer`, hidden during gestures and crop mode, only the Swap button in swap mode); actions and movable CDK overlay popovers; the text popover starts the photo pick mode (see Image fill) |
-| `features/editor/photo-panel/`, `text-panel/` | Popover sections of the selection toolbar (photo: border, shadow, adjustments; text: edit, outline, shadow) |
+| `features/editor/photo-panel/`, `text-panel/` | Popover sections of the selection toolbar (photo: border, shadow, adjustments, frame ratio; text: edit, outline, shadow) |
 | `features/editor/settings-panel/` | Collage settings in the right panel (the only content of the right panel) |
 | `features/editor/fields/` | Shared form fields (colour, opacity, `FillSelect`, `GradientFields`, backdrop blur (`BackdropBlurField` + `BACKDROP_BLUR_LIMITS`), number, `BorderFields` + `borderFormGroup`, `ShadowFields` + `SHADOW_LIMITS`) |
-| `features/editor/geometry/` | Pure math: crop, units (mm/pt/px), gradients, snap grid |
+| `features/editor/geometry/` | Pure math: crop, units (mm/pt/px), gradients, snap grid, frame ratio |
 | `features/editor/import/`, `upload/` | Connector import dialogs, local file upload. The editor toolbar "Import" button opens a `mat-menu` that lists the user's connectors (name + type; loaded with `ConnectorApi.list()` each time the menu opens; "Add a connector" links to the connector settings if there is none). An entry opens the dialog of the connector's type with that connector (`ImportDialogData.connector`): Immich (`import-dialog.*`: albums) or Synology (`synology-import-dialog.*`: tabs "Albums" / "Folders" / "Shared with me" / "Shared Space"; "Shared Space" is shown only if `SynologyApi.sharedSpace` returns `available: true` (checked when the dialog opens; on an error the tab is shown); folder navigation with breadcrumb, one trail per space (Personal Space, Shared Space)) or Google Photos (`google-photos-import-dialog.*`:
 phases `start` ("Open Google Photos"), `waiting` (spinner, Cancel; popup opened synchronously on the
 click, polls the pick with `pollIntervalMs` until `done`/`error`/Cancel; the popup is not touched after its
@@ -620,6 +620,20 @@ and for own borders. `borderLayout` calculates two radii:
   shadow and crop mode outline follow the shape. Selection box, snapping, arrangements and the crop grid stay
   rectangular. A click on a cut-off corner goes to the element below.
 - **Resize gesture:** the corners stretch during the drag and are correct after the release.
+
+Frame ratio: the user can give the frame of one photo (popover of the selection toolbar) or of all placed
+photos (settings panel, "Apply to all photos") a ratio: Original, a preset (1:1, 2:3, 3:4, 4:5, 16:9,
+16:10) or Custom (width : height). `geometry/frame-ratio.ts` has the calculation and the detection of the
+current ratio, `fields/frame-ratio-fields.ts` the shared form fields.
+
+- **One-time action:** nothing is stored. The result is a normal frame (`widthMm`, `heightMm`, `crop`), so
+  Re-arrange can overwrite it. One action is one undo step; a frame that has the ratio already stays.
+- **Outer frame:** the ratio is that of the frame including the border, so the photo inside a border can
+  have another ratio.
+- **Geometry:** centre, rotation and area of the frame stay. The area grows only if the shorter side would
+  be below the minimum of 1 mm. The photo gets a new cover crop around the current crop centre.
+- **Orientation (presets except 1:1):** Auto, Landscape or Portrait. Auto and Original follow the photo as
+  it looks in the frame (`turnedImageSize`: width and height exchanged at 90° or 270°).
 
 Fills (solid colour or gradient): the colour border, the Polaroid card and the text letters have a
 `FillSettings` (`core/models/collage.ts`): `fillType` (`color`/`gradient`), `color` and `gradient`
