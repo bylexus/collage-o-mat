@@ -16,10 +16,16 @@ export type PagePresetId = FixedPagePresetId | 'Custom';
 
 export type PageOrientation = 'portrait' | 'landscape';
 
-export type ArrangementMode = 'grid' | 'center' | 'heap' | 'masonry';
+export type ArrangementMode = 'grid' | 'center' | 'heap' | 'masonry' | 'blocks';
 
 /** All arrangement modes. */
-export const ARRANGEMENT_MODES: readonly ArrangementMode[] = ['grid', 'center', 'heap', 'masonry'];
+export const ARRANGEMENT_MODES: readonly ArrangementMode[] = [
+  'grid',
+  'center',
+  'heap',
+  'masonry',
+  'blocks',
+];
 
 const PAGE_ORIENTATIONS: readonly PageOrientation[] = ['portrait', 'landscape'];
 
@@ -215,6 +221,19 @@ export interface MasonrySettings {
 }
 
 /**
+ * Settings of the "blocks" mode: the page is cut into blocks that follow the image aspects (little
+ * crop, similar photo sizes).
+ */
+export interface BlocksSettings {
+  /** Number of photos on the page (the others are placed beside it); `null` = all. */
+  count: number | null;
+  gapMm: number;
+  marginMm: number;
+  /** Random photos (if `count` is set) and blocks instead of the first photos and a fixed result. */
+  randomOrder: boolean;
+}
+
+/**
  * Invisible snap grid for moving and resizing elements by hand (not related to the "grid"
  * arrangement mode). Lines start at the margin of the active arrangement mode.
  */
@@ -332,6 +351,7 @@ export interface CollageSettings {
   center: CenterSettings;
   heap: HeapSettings;
   masonry: MasonrySettings;
+  blocks: BlocksSettings;
   snapGrid: SnapGridSettings;
   /**
    * Unit of the lengths in the editor fields and labels (`px` = whole pixels at `page.dpi`). Only
@@ -507,7 +527,8 @@ export function defaultImageFill(): ImageFillSettings {
  * grid and center mode in import order (random order off), center mode with the blocks layout
  * (grid layout: one line per area), heap mode with the whole image,
  * 120 % coverage, ±20 % size, ±15° rotation, masonry mode in rows with an automatic line count
- * (random order off), snap grid off (5 mm), lengths shown in mm.
+ * (random order off), blocks mode with all photos (random order off), snap grid off (5 mm), lengths
+ * shown in mm.
  */
 export function defaultCollageSettings(): CollageSettings {
   return {
@@ -571,6 +592,7 @@ export function defaultCollageSettings(): CollageSettings {
       marginMm: 10,
     },
     masonry: { direction: 'rows', count: null, gapMm: 5, marginMm: 10, randomOrder: false },
+    blocks: { count: null, gapMm: 5, marginMm: 10, randomOrder: false },
     snapGrid: { enabled: false, sizeMm: 5 },
     displayUnit: 'mm',
   };
@@ -579,7 +601,8 @@ export function defaultCollageSettings(): CollageSettings {
 /**
  * Settings from the API as a complete `CollageSettings` document: every known field with the right type
  * is kept, a missing or wrongly typed field gets its value from `defaultCollageSettings()` (e.g. the lane
- * counts, the heap, the masonry settings or the default shadow in collages saved before they existed), unknown fields are dropped. Only types are checked (a
+ * counts, the heap, the masonry, the blocks settings or the default shadow in collages saved before they
+ * existed), unknown fields are dropped. Only types are checked (a
  * finite number, a boolean, a string, one of the allowed ids, `null` where allowed); ranges are the job
  * of the users of the settings. Fields are merged one by one, so an invalid page size keeps the stored
  * preset. A missing center layout becomes `grid` (the only layout before `center.layout` existed), not the
@@ -603,6 +626,7 @@ export function normalizeSettings(raw: unknown): CollageSettings {
     center: normalizeCenter(source['center'], defaults.center),
     heap: normalizeHeap(source['heap'], defaults.heap),
     masonry: normalizeMasonry(source['masonry'], defaults.masonry),
+    blocks: normalizeBlocks(source['blocks'], defaults.blocks),
     snapGrid: normalizeSnapGrid(source['snapGrid'], defaults.snapGrid),
     displayUnit: oneOf(source['displayUnit'], DISPLAY_UNITS, defaults.displayUnit),
   };
@@ -801,6 +825,16 @@ function normalizeMasonry(raw: unknown, defaults: MasonrySettings): MasonrySetti
   const source = asRecord(raw);
   return {
     direction: oneOf(source['direction'], MASONRY_DIRECTIONS, defaults.direction),
+    count: nullableNumberOr(source['count'], defaults.count),
+    gapMm: numberOr(source['gapMm'], defaults.gapMm),
+    marginMm: numberOr(source['marginMm'], defaults.marginMm),
+    randomOrder: booleanOr(source['randomOrder'], defaults.randomOrder),
+  };
+}
+
+function normalizeBlocks(raw: unknown, defaults: BlocksSettings): BlocksSettings {
+  const source = asRecord(raw);
+  return {
     count: nullableNumberOr(source['count'], defaults.count),
     gapMm: numberOr(source['gapMm'], defaults.gapMm),
     marginMm: numberOr(source['marginMm'], defaults.marginMm),

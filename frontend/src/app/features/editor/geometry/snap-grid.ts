@@ -25,6 +25,7 @@ const MODE_MARGIN_MM: Readonly<Record<ArrangementMode, (settings: CollageSetting
   center: (settings) => settings.center.marginMm,
   heap: (settings) => settings.heap.marginMm,
   masonry: (settings) => settings.masonry.marginMm,
+  blocks: (settings) => settings.blocks.marginMm,
 };
 
 /** Shift (mm) that puts an element on the grid. */

@@ -485,6 +485,7 @@ export class EditorPage {
       center: settings.center,
       heap: settings.heap,
       masonry: settings.masonry,
+      blocks: settings.blocks,
       lengthUnit: this.lengthUnit(),
     });
     const current = this.store.settings();

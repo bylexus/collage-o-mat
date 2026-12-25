@@ -33,19 +33,22 @@ const gridCountValidators = limitValidators(SETTINGS_LIMITS.gridCount, { optiona
 /** Photos per center lane: empty (`null`) = distributed automatically. */
 const laneCountValidators = limitValidators(SETTINGS_LIMITS.laneCount, { optional: true });
 
+/** Photos on the page in the blocks mode: empty (`null`) = all. */
+const photoCountValidators = limitValidators(SETTINGS_LIMITS.photoCount, { optional: true });
+
 /** Top rows, bottom rows and columns per side of the center layout "Grid" (required). */
 const lineCountValidators = limitValidators(SETTINGS_LIMITS.gridCount);
 
 /** The arrangement part of the collage settings: the mode and the parameters of all modes. */
 export type ArrangementSettings = Pick<
   CollageSettings,
-  'mode' | 'grid' | 'center' | 'heap' | 'masonry'
+  'mode' | 'grid' | 'center' | 'heap' | 'masonry' | 'blocks'
 >;
 
 /**
  * Input of the arrangement settings dialog: `mode` is the mode to edit (can differ from the saved
- * mode), `grid`, `center`, `heap` and `masonry` are the saved parameters, `lengthUnit` is the
- * display unit of the gap and margin fields.
+ * mode), `grid`, `center`, `heap`, `masonry` and `blocks` are the saved parameters, `lengthUnit` is
+ * the display unit of the gap and margin fields.
  */
 export type ArrangementSettingsDialogData = ArrangementSettings & {
   readonly lengthUnit: LengthUnit;
@@ -156,6 +159,12 @@ export class ArrangementSettingsDialog {
       marginMm: [this.data.masonry.marginMm, limitValidators(this.limits.marginMm)],
       randomOrder: [this.data.masonry.randomOrder],
     }),
+    blocks: this.fb.group({
+      count: this.autoCountControl(this.data.blocks.count, photoCountValidators),
+      gapMm: [this.data.blocks.gapMm, limitValidators(this.limits.gapMm)],
+      marginMm: [this.data.blocks.marginMm, limitValidators(this.limits.marginMm)],
+      randomOrder: [this.data.blocks.randomOrder],
+    }),
   });
 
   /**
@@ -197,7 +206,7 @@ export class ArrangementSettingsDialog {
       parameters.markAllAsTouched();
       return;
     }
-    const { grid, center, heap, masonry } = this.data;
+    const { grid, center, heap, masonry, blocks } = this.data;
     this.ref.close({
       mode: this.mode,
       grid: this.mode === 'grid' ? this.form.controls.grid.getRawValue() : grid,
@@ -206,6 +215,7 @@ export class ArrangementSettingsDialog {
         this.mode === 'center' ? { ...center, ...this.form.controls.center.getRawValue() } : center,
       heap: this.mode === 'heap' ? this.form.controls.heap.getRawValue() : heap,
       masonry: this.mode === 'masonry' ? this.form.controls.masonry.getRawValue() : masonry,
+      blocks: this.mode === 'blocks' ? this.form.controls.blocks.getRawValue() : blocks,
     });
   }
 
@@ -255,7 +265,7 @@ export class ArrangementSettingsDialog {
     control.disable({ emitEvent: false });
   }
 
-  /** Count field where empty (`null`) means "automatic". */
+  /** Count field where empty (`null`) means "automatic" (blocks mode: "all"). */
   private autoCountControl(
     value: number | null,
     validators: ValidatorFn[],

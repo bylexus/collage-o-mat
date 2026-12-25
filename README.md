@@ -12,7 +12,7 @@ A Photo collage web app inspired by CollageIt! Pro, in Go / Angular.
   * [**Google Photos**](https://photos.google.com/): selection in the Google Photos picker, own Google OAuth client ([setup](#connect-google-photos))
   * local files (upload)
 * Page presets (A5, A4, A3, Letter, 30 × 30 cm) or custom size, DPI setting
-* **Arrange photos automatically** in several modes (grid, center mode, random heap, masonry, free placement)
+* **Arrange photos automatically** in several modes (grid, center mode, random heap, masonry, blocks, free placement)
 * Center mode with three layouts around the centre photo: blocks (varied cuts, little crop), masonry, grid (rows / columns per area)
 * Settings dialog per arrangement mode, quick re-roll with the same settings
 * Random photo order for grid and center mode

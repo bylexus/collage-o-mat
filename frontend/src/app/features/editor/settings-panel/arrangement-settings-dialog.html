@@ -11,6 +11,9 @@
   @case ('masonry') {
     <h2 mat-dialog-title i18n="@@editor.arrangementDialog.titleMasonry">Re-arrange: Masonry</h2>
   }
+  @case ('blocks') {
+    <h2 mat-dialog-title i18n="@@editor.arrangementDialog.titleBlocks">Re-arrange: Blocks</h2>
+  }
 }
 <form [formGroup]="form" (ngSubmit)="submit()">
   <mat-dialog-content class="arrangement-fields">
@@ -309,6 +312,39 @@
           />
         </div>
         <mat-checkbox [formControl]="masonry.randomOrder" i18n="@@editor.settings.randomOrder">
+          Random order
+        </mat-checkbox>
+      }
+      @case ('blocks') {
+        @let blocks = form.controls.blocks.controls;
+        <app-number-field
+          [control]="blocks.count"
+          [limits]="limits.photoCount"
+          i18n-label="@@editor.settings.blocks.count"
+          label="Number of photos"
+          i18n-placeholder="@@editor.settings.blocks.countAll"
+          placeholder="All"
+        />
+        <p class="settings-note" i18n="@@editor.settings.blocks.countHint">
+          Empty = all. The other photos are placed beside the page.
+        </p>
+        <div class="field-row">
+          <app-length-field
+            [control]="blocks.gapMm"
+            [limits]="limits.gapMm"
+            [lengthUnit]="lengthUnit"
+            i18n-label="@@editor.settings.gap"
+            label="Gap"
+          />
+          <app-length-field
+            [control]="blocks.marginMm"
+            [limits]="limits.marginMm"
+            [lengthUnit]="lengthUnit"
+            i18n-label="@@editor.settings.margin"
+            label="Margin"
+          />
+        </div>
+        <mat-checkbox [formControl]="blocks.randomOrder" i18n="@@editor.settings.randomOrder">
           Random order
         </mat-checkbox>
       }

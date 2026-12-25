@@ -5,7 +5,7 @@ import { clamp, nonNegative, optionalCount, sum } from '../geometry/numbers';
 import { contentRect, rectArea, rectBottom, rectRight } from '../geometry/rect';
 import type { Rect } from '../geometry/rect';
 import { placeBesidePage } from './beside-page';
-import { centerBlocksFrames } from './center-blocks';
+import { blockFrames } from './blocks';
 import { centerGridFrames, gridMiddleCount } from './center-grid';
 import { centerMasonryFrames } from './center-masonry';
 import { fullFrame, photoAspect } from './frame';
@@ -15,7 +15,8 @@ import type { ArrangePhoto, CenterArea, CenterLayoutStrategy, FrameMap } from '.
 
 /** One strategy per layout: how the photos are placed in the areas around the centre photo. */
 const LAYOUTS: Readonly<Record<CenterLayout, CenterLayoutStrategy>> = {
-  blocks: centerBlocksFrames,
+  blocks: (areas, gap, center, random) =>
+    blockFrames(areas, gap, center.randomOrder ? random : null),
   masonry: centerMasonryFrames,
   grid: centerGridFrames,
 };

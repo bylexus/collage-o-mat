@@ -1,12 +1,18 @@
-// Blocks layout of the center mode: each area is cut again and again into two parts (slicing tree); a
-// simulated annealing search finds cuts with little crop and similar photo sizes. Pure, no Angular.
-import type { CenterSettings } from '../../../core/models/collage';
-import { clamp, sum } from '../geometry/numbers';
-import { rectArea } from '../geometry/rect';
+// Blocks arrangement: an area is cut again and again into two parts (slicing tree); a simulated annealing
+// search finds cuts with little crop and similar photo sizes. Used by the blocks mode (full page) and by
+// the blocks layout of the center mode (areas around the centre photo). Pure, no Angular.
+import type { BlocksSettings, PageSize } from '../../../core/models/collage';
+import { clamp, nonNegative, optionalCount, sum } from '../geometry/numbers';
+import { contentRect, rectArea } from '../geometry/rect';
 import type { Rect } from '../geometry/rect';
+import { placeBesidePage } from './beside-page';
 import { coverFrame, photoAspect } from './frame';
 import type { LineDirection } from './justified-line';
-import type { CenterArea, FrameMap } from './types';
+import type { OrderRandom } from './masonry';
+import type { ArrangePhoto, FrameMap } from './types';
+
+/** Smallest number of photos on the page in the blocks mode. */
+const MIN_PHOTO_COUNT = 1;
 
 /** Number of search steps. */
 const SEARCH_STEPS = 40_000;
@@ -39,6 +45,12 @@ const CUT_SHARE_VARIATION = 0.2;
 /** Seed of the search without random order: the same photos always give the same result. */
 const FIXED_SEED = 1;
 
+/** A rectangle that is filled with blocks, with the photos it must hold (at least one). */
+export interface BlockArea {
+  rect: Rect;
+  photos: readonly ArrangePhoto[];
+}
+
 /** One photo. */
 interface Leaf {
   /** Index into the photos of all areas. */
@@ -66,7 +78,7 @@ type Tree = Leaf | Cut;
 
 /** The fixed input of the search. */
 interface SearchInput {
-  areas: readonly CenterArea[];
+  areas: readonly BlockArea[];
   /** One leaf per photo, in the order of the photos of all areas. */
   leaves: readonly Leaf[];
   gap: number;
@@ -86,29 +98,62 @@ interface LeafPosition {
 }
 
 /**
+ * Arranges the photos as blocks on the content area (page minus margin), see `blockFrames`.
+ *
+ * - `count` = number of photos on the page (rounded down, at least 1): the first ones in the given
+ *   order. `null`, a non-finite value or more than the photo count = all photos.
+ * - The other photos are placed beside the page (¼ page width) with z continuing.
+ *
+ * @param photos photos in arrangement order (the caller sorts by id, or shuffles if
+ *   `blocks.randomOrder` is on)
+ * @param random random source with values in [0, 1) (used only if `blocks.randomOrder` is on)
+ */
+export function arrangeBlocks(
+  photos: readonly ArrangePhoto[],
+  page: PageSize,
+  blocks: BlocksSettings,
+  random: () => number,
+): FrameMap {
+  if (photos.length === 0) {
+    return new Map();
+  }
+  const count = optionalCount(blocks.count, MIN_PHOTO_COUNT) ?? photos.length;
+  const area: BlockArea = {
+    rect: contentRect(page, blocks.marginMm),
+    photos: photos.slice(0, count),
+  };
+  const frames = blockFrames([area], nonNegative(blocks.gapMm), blocks.randomOrder ? random : null);
+  placeBesidePage(photos.slice(count), page, frames.size).forEach((props, id) =>
+    frames.set(id, props),
+  );
+  return frames;
+}
+
+/**
  * Fills each area with blocks of photos: an area is one photo, or two parts side by side or one above
  * the other, and each part again. A cut divides the space (without the gap) by the combined image
  * aspects of its parts, so most photos need little crop.
  *
  * - Search: starts with random trees and the photos in their order, then changes parts of the trees
  *   and swaps photos, also between areas (see `search`). The photo count of each area stays the same.
- * - Without `center.randomOrder`, a generator with a fixed seed is used instead of `random`, so the
- *   result for the same photos is always the same.
- * - z counts up over the areas, in an area from left to right / top to bottom through the tree.
+ * - z counts up from 0 over the areas, in an area from left to right / top to bottom through the tree.
  * - If an area is too small for its gaps, frames get the minimal frame size and can overlap.
+ *
+ * @param gap valid gap in mm (at least 0)
+ * @param random random source with values in [0, 1), or `null` = a generator with a fixed seed, so the
+ *   result for the same photos is always the same
  */
-export function centerBlocksFrames(
-  areas: readonly CenterArea[],
+export function blockFrames(
+  areas: readonly BlockArea[],
   gap: number,
-  center: CenterSettings,
-  random: () => number,
+  random: OrderRandom,
 ): FrameMap {
   const photos = areas.flatMap((area) => area.photos);
   const input: SearchInput = {
     areas,
     leaves: photos.map((photo, index) => ({ photo: index, aspect: photoAspect(photo), count: 1 })),
     gap,
-    random: center.randomOrder ? random : seededRandom(FIXED_SEED),
+    random: random ?? seededRandom(FIXED_SEED),
   };
   const trees = search(input);
   const frames: FrameMap = new Map();
@@ -123,8 +168,8 @@ export function centerBlocksFrames(
 
 /**
  * Simulated annealing over all areas together: a better solution is always accepted, a worse one with
- * a probability that falls with the score difference and the temperature. Returns the
- * trees of the best solution that was found.
+ * a probability that falls with the score difference and the temperature. Returns the trees of
+ * the best solution that was found.
  */
 function search(input: SearchInput): readonly Tree[] {
   let current = startState(input);

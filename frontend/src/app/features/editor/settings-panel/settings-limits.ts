@@ -9,6 +9,8 @@ export const SETTINGS_LIMITS = {
   gridCount: { min: 1, max: 20, step: 1, integer: true },
   /** Photos in one lane of the center mode (top, middle, bottom). */
   laneCount: { min: 0, max: 30, step: 1, integer: true },
+  /** Blocks mode: photos on the page (the maximum is above the size of a realistic collage). */
+  photoCount: { min: 1, max: 1000, step: 1, integer: true },
   gapMm: { min: 0, max: 50, step: 0.5 },
   marginMm: { min: 0, max: 100, step: 1 },
   sizePercent: { min: 10, max: 100, step: 5 },
