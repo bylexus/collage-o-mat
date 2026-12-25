@@ -530,7 +530,7 @@ Angular i18n (`i18n="@@<feature>.<key>"`, `$localize`). One bundle; the translat
 | `src/app/core/models/` | Typed DTOs (incl. `api-error.ts`: error body) and JSON props models (`collage.ts`, `photo.ts`, `text.ts`, `shadow.ts`, `layout.ts`); connector DTOs (`connector.ts`, `immich.ts`, `synology.ts`, `google-photos.ts`), passkey DTOs (`passkey.ts`) and the neutral import types `SourceAlbum`, `SourceAsset`, `SourceAssetPage` (`source.ts`) |
 | `src/app/features/editor/` | Editor page and store (`editor.store.ts`), undo history, auto save, thumbnail job (`thumbnail-updater.ts`) and leave guard (`editor-leave.guard.ts`) |
 | `features/editor/canvas/` | Konva rendering, transformers, crop mode, viewport, export renderer, adjusted/blurred image copies, `backdrop-blur.ts` (frosted glass, see [Backdrop blur](#data-model)) |
-| `features/editor/arrange/` | Pure arrangement functions (grid, center, random heap, masonry, lanes, justified lines) |
+| `features/editor/arrange/` | Pure arrangement functions (grid, center with its layouts blocks / masonry / grid, random heap, masonry, lanes, justified lines) |
 | `features/editor/toolbar/` | `SelectionToolbar`: floating toolbar below the selected photo or text (anchor from `CollageRenderer`, hidden during gestures and crop mode, only the Swap button in swap mode); actions and movable CDK overlay popovers; the text popover starts the photo pick mode (see Image fill) |
 | `features/editor/photo-panel/`, `text-panel/` | Popover sections of the selection toolbar (photo: border, shadow, adjustments, frame ratio; text: edit, outline, shadow) |
 | `features/editor/settings-panel/` | Collage settings in the right panel (the only content of the right panel) |
@@ -894,6 +894,10 @@ Unknown `/api/...` paths always return a JSON 404 (`notFound`), never the SPA. A
   image cut).
 - **Arrangement / mode:** algorithm that sets all frames at once (`grid`, `center`, `heap` = random heap,
   `masonry` = justified rows or columns, free placement).
+- **Center layout:** how the `center` mode fills the areas around the centre photo (`center.layout`):
+  `blocks` = slicing tree per area (nested horizontal and vertical cuts that follow the image aspects),
+  `masonry` = justified lines with an automatic line count, `grid` = fixed line count per area. `blocks` and
+  `masonry` can swap photos between the areas. Collages saved without `center.layout` use `grid`.
 - **Connector:** a configured external photo source of a user (`immich`, `synology` or `googlephotos`).
 - **Personal Space (Synology):** the own photos (folder tree) and own albums of the account in Synology
   Photos.

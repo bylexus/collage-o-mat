@@ -1,16 +1,24 @@
 // Center arrangement: one large photo in the middle, the others in lanes around it (top, middle, bottom).
 // Pure, no Angular.
-import type { CenterSettings, PageSize } from '../../../core/models/collage';
+import type { CenterLayout, CenterSettings, PageSize } from '../../../core/models/collage';
 import { clamp, nonNegative, optionalCount, sum } from '../geometry/numbers';
 import { contentRect, rectArea, rectBottom, rectRight } from '../geometry/rect';
 import type { Rect } from '../geometry/rect';
 import { placeBesidePage } from './beside-page';
+import { centerBlocksFrames } from './center-blocks';
+import { centerGridFrames, gridMiddleCount } from './center-grid';
+import { centerMasonryFrames } from './center-masonry';
 import { fullFrame, photoAspect } from './frame';
-import { justifiedLineFrames } from './justified-line';
-import type { Line } from './justified-line';
 import { laneCapacities, splitByCapacities } from './lanes';
 import type { LaneCountInput } from './lanes';
-import type { ArrangePhoto, FrameMap } from './types';
+import type { ArrangePhoto, CenterArea, CenterLayoutStrategy, FrameMap } from './types';
+
+/** One strategy per layout: how the photos are placed in the areas around the centre photo. */
+const LAYOUTS: Readonly<Record<CenterLayout, CenterLayoutStrategy>> = {
+  blocks: centerBlocksFrames,
+  masonry: centerMasonryFrames,
+  grid: centerGridFrames,
+};
 
 /** Allowed range of `sizePercent` (share of the content width/height for the centre box). */
 export const CENTER_SIZE_PERCENT_MIN = 10;
@@ -55,18 +63,24 @@ interface CenterLanes {
  *   side ≤ 0 is unusable (for the middle lane: if one side is unusable).
  * - Counts: `topCount`, `middleCount`, `bottomCount` (`null` or non-finite = auto; else rounded down,
  *   at least 0). The photos not taken by fixed counts are distributed over the usable auto lanes by lane
- *   area (see `laneCapacities`). The middle count is split left = ceil(m / 2), right = floor(m / 2).
- * - The other photos keep their order and fill the lanes in the order top, middle left, middle right,
- *   bottom. Top/bottom are one justified row, each middle side one justified column, with cover crops.
+ *   area (see `laneCapacities`). In the grid layout, `middleRows` replaces `middleCount` (see
+ *   `gridMiddleCount`). The middle count is split left = ceil(m / 2), right = floor(m / 2).
+ * - The other photos are assigned in their order to the areas top, middle left, middle right, bottom.
+ *   The layout (`center.layout`, see `LAYOUTS`) then places them in the areas with cover crops; it can
+ *   swap photos between the areas.
  * - Photos that do not fit (beyond the total capacity) are placed beside the page (¼ page width).
- * - z: the other photos count up from 0 in their order, the centre photo gets the highest z.
+ * - z: the other photos count up from 0 in the order of the layout, then the photos beside the page;
+ *   the centre photo gets the highest z.
  *
- * @param photos photos in arrangement order (the caller sorts by id)
+ * @param photos photos in arrangement order (the caller sorts by id, or shuffles if
+ *   `center.randomOrder` is on)
+ * @param random random source with values in [0, 1) (used only if `center.randomOrder` is on)
  */
 export function arrangeCenter(
   photos: readonly ArrangePhoto[],
   page: PageSize,
   center: CenterSettings,
+  random: () => number,
 ): FrameMap {
   const frames: FrameMap = new Map();
   if (photos.length === 0) {
@@ -78,15 +92,11 @@ export function arrangeCenter(
   const others = photos.filter((photo) => photo !== centrePhoto);
   const centre = centreFrameRect(photoAspect(centrePhoto), content, center.sizePercent);
   const lanes = centerLanes(content, centre, gap);
-  const lines = fillOrder(lanes);
-  const { groups, rest } = splitByCapacities(others, lineCapacities(others.length, lanes, center));
+  const { groups, rest } = splitByCapacities(others, areaCapacities(others.length, lanes, center));
 
-  let z = 0;
-  groups.forEach((group, index) => {
-    addFrames(frames, justifiedLineFrames(lines[index], group, gap, z));
-    z += group.length;
-  });
-  addFrames(frames, placeBesidePage(rest, page, z));
+  const areas = filledAreas(lanes, groups);
+  addFrames(frames, LAYOUTS[center.layout](areas, gap, center, random));
+  addFrames(frames, placeBesidePage(rest, page, frames.size));
   frames.set(centrePhoto.id, fullFrame(centre, others.length));
   return frames;
 }
@@ -168,24 +178,31 @@ function centerLanes(content: Rect, centre: Rect, gap: number): CenterLanes {
   };
 }
 
-/** The lanes as justified lines in fill order: top row, left column, right column, bottom row. */
-function fillOrder(lanes: CenterLanes): Line[] {
-  return [
-    { rect: lanes.top, direction: 'row' },
-    { rect: lanes.left, direction: 'column' },
-    { rect: lanes.right, direction: 'column' },
-    { rect: lanes.bottom, direction: 'row' },
+/**
+ * The areas with their photos in fill order (top, left, right, bottom); `groups` has one photo group
+ * per area in this order. Areas without photos (also all unusable areas) are left out.
+ */
+function filledAreas(
+  lanes: CenterLanes,
+  [top, left, right, bottom]: readonly ArrangePhoto[][],
+): CenterArea[] {
+  const areas: CenterArea[] = [
+    { lane: 'top', rect: lanes.top, direction: 'row', photos: top },
+    { lane: 'middle', rect: lanes.left, direction: 'column', photos: left },
+    { lane: 'middle', rect: lanes.right, direction: 'column', photos: right },
+    { lane: 'bottom', rect: lanes.bottom, direction: 'row', photos: bottom },
   ];
+  return areas.filter((area) => area.photos.length > 0);
 }
 
 /**
- * Photo capacity of each line in fill order (top, left, right, bottom) for `photoCount` photos.
+ * Photo capacity of each area in fill order (top, left, right, bottom) for `photoCount` photos.
  * The middle lane capacity is split left = ceil(m / 2), right = floor(m / 2).
  */
-function lineCapacities(photoCount: number, lanes: CenterLanes, center: CenterSettings): number[] {
+function areaCapacities(photoCount: number, lanes: CenterLanes, center: CenterSettings): number[] {
   const [top, middle, bottom] = laneCapacities(photoCount, [
     laneCountInput(center.topCount, [lanes.top]),
-    laneCountInput(center.middleCount, [lanes.left, lanes.right]),
+    laneCountInput(gridMiddleCount(center) ?? center.middleCount, [lanes.left, lanes.right]),
     laneCountInput(center.bottomCount, [lanes.bottom]),
   ]);
   return [top, Math.ceil(middle / 2), Math.floor(middle / 2), bottom];

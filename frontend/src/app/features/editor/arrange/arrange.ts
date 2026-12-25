@@ -11,6 +11,7 @@ import type { ArrangePhoto, FrameMap } from './types';
 export type { ArrangePhoto, FrameMap } from './types';
 export { placeBesidePage } from './beside-page';
 export { resolveCentrePhotoId } from './center';
+export { gridMiddleCount } from './center-grid';
 
 /**
  * An arrangement mode: photos (sorted by id, or shuffled if the mode's random order is on) +
@@ -25,7 +26,8 @@ type ArrangeStrategy = (
 /** One strategy per mode. A new mode is a new entry here (and in `ArrangementMode`). */
 const STRATEGIES: Readonly<Record<ArrangementMode, ArrangeStrategy>> = {
   grid: (photos, settings) => arrangeGrid(photos, settings.page, settings.grid),
-  center: (photos, settings) => arrangeCenter(photos, settings.page, settings.center),
+  center: (photos, settings, random) =>
+    arrangeCenter(photos, settings.page, settings.center, random),
   heap: (photos, settings, random) => arrangeHeap(photos, settings.page, settings.heap, random),
   masonry: (photos, settings, random) =>
     arrangeMasonry(photos, settings.page, settings.masonry, random),
@@ -34,7 +36,8 @@ const STRATEGIES: Readonly<Record<ArrangementMode, ArrangeStrategy>> = {
 /**
  * Per mode: are the photos shuffled before the strategy runs? `heap` is random anyway; `masonry`
  * handles its random order itself (`masonry.randomOrder` changes the split, not only the input
- * order), so its photos always come in id order.
+ * order), so its photos always come in id order. `center` shuffles the input for all layouts (this
+ * selects the photos of each area and beside the page); the layout can use more random order.
  */
 const RANDOM_ORDER: Readonly<Record<ArrangementMode, (settings: CollageSettings) => boolean>> = {
   grid: (settings) => settings.grid.randomOrder,
@@ -52,8 +55,8 @@ const RANDOM_ORDER: Readonly<Record<ArrangementMode, (settings: CollageSettings)
  * image rotation or mirror; the editor store puts back the own border, shadow, adjustment, image
  * rotation and mirror of photos that are placed already. For a photo turned by a quarter turn in its
  * frame, the store gives the turned image size.
- * @param random random source with values in [0, 1) for random modes (`heap`, `masonry` with
- *   random order) and the random order; injectable for tests
+ * @param random random source with values in [0, 1) for random modes (`heap`, `masonry` and
+ *   `center` with random order) and the random order; injectable for tests
  * @throws Error if `settings.mode` is not a known mode
  */
 export function arrangePhotos(

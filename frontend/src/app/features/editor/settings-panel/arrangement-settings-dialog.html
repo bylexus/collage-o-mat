@@ -60,41 +60,135 @@
       }
       @case ('center') {
         @let center = form.controls.center.controls;
+        <mat-form-field subscriptSizing="dynamic">
+          <mat-label i18n="@@editor.settings.center.layout">Layout</mat-label>
+          <mat-select [formControl]="center.layout">
+            @for (layout of centerLayouts; track layout) {
+              <mat-option [value]="layout">
+                @switch (layout) {
+                  @case ('blocks') {
+                    <ng-container i18n="@@editor.settings.center.layoutBlocks">Blocks</ng-container>
+                  }
+                  @case ('masonry') {
+                    <ng-container i18n="@@editor.settings.center.layoutMasonry"
+                      >Masonry</ng-container
+                    >
+                  }
+                  @case ('grid') {
+                    <ng-container i18n="@@editor.settings.center.layoutGrid">Grid</ng-container>
+                  }
+                }
+              </mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+        @switch (centerLayout()) {
+          @case ('blocks') {
+            <p class="settings-note" i18n="@@editor.settings.center.blocksHint">
+              Blocks of photos with little crop. The edges do not align as in a grid.
+            </p>
+          }
+          @case ('masonry') {
+            <p class="settings-note" i18n="@@editor.settings.center.masonryHint">
+              Rows and columns with little crop. The number of lines is automatic.
+            </p>
+          }
+          @case ('grid') {
+            <p class="settings-note" i18n="@@editor.settings.center.gridHint">
+              Fixed number of rows and columns. The photos are divided evenly.
+            </p>
+          }
+        }
         <app-number-field
           [control]="center.sizePercent"
           [limits]="limits.sizePercent"
           i18n-label="@@editor.settings.sizePercent"
           label="Centre photo size (%)"
         />
+        @if (centerLayout() === 'grid') {
+          <h3 class="panel-heading" i18n="@@editor.settings.center.linesHeading">
+            Rows and columns per area
+          </h3>
+          <div class="field-row">
+            <app-number-field
+              [control]="center.topLines"
+              [limits]="limits.gridCount"
+              i18n-label="@@editor.settings.center.topLines"
+              label="Top rows"
+            />
+            <app-number-field
+              [control]="center.bottomLines"
+              [limits]="limits.gridCount"
+              i18n-label="@@editor.settings.center.bottomLines"
+              label="Bottom rows"
+            />
+          </div>
+          <div class="field-row">
+            <app-number-field
+              [control]="center.middleRows"
+              [limits]="limits.gridCount"
+              i18n-label="@@editor.settings.center.middleRows"
+              label="Rows per side"
+              i18n-placeholder="@@editor.settings.auto"
+              placeholder="Auto"
+            />
+            <app-number-field
+              [control]="center.middleLines"
+              [limits]="limits.gridCount"
+              i18n-label="@@editor.settings.center.middleLines"
+              label="Columns per side"
+            />
+          </div>
+        }
+        <h3 class="panel-heading" i18n="@@editor.settings.center.countsHeading">
+          Number of photos per area
+        </h3>
         <div class="field-row">
           <app-number-field
             [control]="center.topCount"
             [limits]="limits.laneCount"
             i18n-label="@@editor.settings.center.topCount"
             label="Top"
-            i18n-placeholder="@@editor.settings.auto"
+            i18n-placeholder="@@editor.settings.autoShort"
             placeholder="Auto"
           />
-          <app-number-field
-            [control]="center.middleCount"
-            [limits]="limits.laneCount"
-            i18n-label="@@editor.settings.center.middleCount"
-            label="Middle"
-            i18n-placeholder="@@editor.settings.auto"
-            placeholder="Auto"
-          />
+          @if (middleCountIsCalculated()) {
+            <app-number-field
+              [control]="calculatedMiddleCount"
+              [limits]="limits.laneCount"
+              i18n-label="@@editor.settings.center.middleTotalCount"
+              label="Middle (total)"
+              placeholder="–"
+            />
+          } @else {
+            <app-number-field
+              [control]="center.middleCount"
+              [limits]="limits.laneCount"
+              i18n-label="@@editor.settings.center.middleTotalCount"
+              label="Middle (total)"
+              i18n-placeholder="@@editor.settings.autoShort"
+              placeholder="Auto"
+            />
+          }
           <app-number-field
             [control]="center.bottomCount"
             [limits]="limits.laneCount"
             i18n-label="@@editor.settings.center.bottomCount"
             label="Bottom"
-            i18n-placeholder="@@editor.settings.auto"
+            i18n-placeholder="@@editor.settings.autoShort"
             placeholder="Auto"
           />
         </div>
-        <p class="settings-note" i18n="@@editor.settings.center.laneHint">
-          Empty = automatic. Middle photos are split left/right of the centre photo.
-        </p>
+        @if (centerLayout() === 'grid') {
+          <p class="settings-note" i18n="@@editor.settings.center.countsHintGrid">
+            Empty = automatic. Middle = both sides together; with rows per side, it is calculated:
+            rows × columns × 2.
+          </p>
+        } @else {
+          <p class="settings-note" i18n="@@editor.settings.center.countsHint">
+            Empty = automatic. Middle = both sides together.
+          </p>
+        }
         <div class="field-row">
           <app-length-field
             [control]="center.gapMm"

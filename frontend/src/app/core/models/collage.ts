@@ -132,6 +132,19 @@ export interface GridSettings {
   randomOrder: boolean;
 }
 
+/**
+ * How the center mode places the photos in the areas around the centre photo: `blocks` = areas cut
+ * into blocks that follow the image aspects, `masonry` = justified lines with an automatic line count
+ * and little crop, `grid` = a fixed number of lines per area.
+ */
+export type CenterLayout = 'blocks' | 'masonry' | 'grid';
+
+/** All center layouts. */
+export const CENTER_LAYOUTS: readonly CenterLayout[] = ['blocks', 'masonry', 'grid'];
+
+/** Layout of collages saved before `center.layout` existed (independent of the default layout). */
+const LEGACY_CENTER_LAYOUT: CenterLayout = 'grid';
+
 export interface CenterSettings {
   /** `null` = the first photo. The backend remaps it on duplicate (backend/internal/collage). */
   centerPhotoId: number | null;
@@ -144,6 +157,18 @@ export interface CenterSettings {
   middleCount: number | null;
   /** Photos in the bottom lane; `null` = auto. */
   bottomCount: number | null;
+  layout: CenterLayout;
+  /** Rows in the top area (only layout `grid`, as the other row and column counts). */
+  topLines: number;
+  /** Columns on each side of the centre photo. */
+  middleLines: number;
+  /**
+   * Rows on each side of the centre photo; if set, the photo count beside the centre photo is
+   * `middleRows` × `middleLines` × 2 instead of `middleCount`. `null` = auto (from the photo count).
+   */
+  middleRows: number | null;
+  /** Rows in the bottom area. */
+  bottomLines: number;
   /** Photos in random order instead of import order (the centre photo stays fixed). */
   randomOrder: boolean;
 }
@@ -479,7 +504,8 @@ export function defaultImageFill(): ImageFillSettings {
  * border values: 3 mm white; Polaroid: 600 format, white card; photo corners: black, 12 % of the
  * shorter frame side, fixed size 10 mm; corner radius relative, 0 % and 0 mm), shadow off
  * (black, 40 %, blur 3 mm, spread 0 mm, offset 1.5/1.5 mm), grid mode,
- * grid and center mode in import order (random order off), heap mode with the whole image,
+ * grid and center mode in import order (random order off), center mode with the blocks layout
+ * (grid layout: one line per area), heap mode with the whole image,
  * 120 % coverage, ±20 % size, ±15° rotation, masonry mode in rows with an automatic line count
  * (random order off), snap grid off (5 mm), lengths shown in mm.
  */
@@ -530,6 +556,11 @@ export function defaultCollageSettings(): CollageSettings {
       topCount: null,
       middleCount: null,
       bottomCount: null,
+      layout: 'blocks',
+      topLines: 1,
+      middleLines: 1,
+      middleRows: null,
+      bottomLines: 1,
       randomOrder: false,
     },
     heap: {
@@ -551,7 +582,8 @@ export function defaultCollageSettings(): CollageSettings {
  * counts, the heap, the masonry settings or the default shadow in collages saved before they existed), unknown fields are dropped. Only types are checked (a
  * finite number, a boolean, a string, one of the allowed ids, `null` where allowed); ranges are the job
  * of the users of the settings. Fields are merged one by one, so an invalid page size keeps the stored
- * preset. The legacy string `backgroundColor` (before `background` existed) becomes `background.color`
+ * preset. A missing center layout becomes `grid` (the only layout before `center.layout` existed), not the
+ * default. The legacy string `backgroundColor` (before `background` existed) becomes `background.color`
  * and is dropped.
  */
 export function normalizeSettings(raw: unknown): CollageSettings {
@@ -744,6 +776,12 @@ function normalizeCenter(raw: unknown, defaults: CenterSettings): CenterSettings
     topCount: nullableNumberOr(source['topCount'], defaults.topCount),
     middleCount: nullableNumberOr(source['middleCount'], defaults.middleCount),
     bottomCount: nullableNumberOr(source['bottomCount'], defaults.bottomCount),
+    // Not the default: a re-arrange of an old collage must give the same layout as before.
+    layout: oneOf(source['layout'], CENTER_LAYOUTS, LEGACY_CENTER_LAYOUT),
+    topLines: numberOr(source['topLines'], defaults.topLines),
+    middleLines: numberOr(source['middleLines'], defaults.middleLines),
+    middleRows: nullableNumberOr(source['middleRows'], defaults.middleRows),
+    bottomLines: numberOr(source['bottomLines'], defaults.bottomLines),
     randomOrder: booleanOr(source['randomOrder'], defaults.randomOrder),
   };
 }

@@ -1,5 +1,5 @@
 import { Component, inject } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import {
   FormControl,
   NonNullableFormBuilder,
@@ -12,6 +12,8 @@ import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/materia
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatSelectModule } from '@angular/material/select';
 import {
+  CENTER_LAYOUTS,
+  CenterLayout,
   CollageSettings,
   HEAP_ASPECTS,
   HeapAspect,
@@ -19,16 +21,20 @@ import {
   MasonryDirection,
 } from '../../../core/models/collage';
 import { limitValidators } from '../../../shared/number-limits';
+import { gridMiddleCount } from '../arrange/arrange';
 import { LengthField } from '../fields/length-field';
 import { NumberField } from '../fields/number-field';
 import { LengthUnit } from '../geometry/length-unit';
 import { SETTINGS_LIMITS } from './settings-limits';
 
-/** Rows and columns (grid) and the masonry line count: empty (`null`) = computed automatically. */
+/** Rows and columns (grid), rows per side (center) and the masonry line count: empty (`null`) = computed automatically. */
 const gridCountValidators = limitValidators(SETTINGS_LIMITS.gridCount, { optional: true });
 
 /** Photos per center lane: empty (`null`) = distributed automatically. */
 const laneCountValidators = limitValidators(SETTINGS_LIMITS.laneCount, { optional: true });
+
+/** Top rows, bottom rows and columns per side of the center layout "Grid" (required). */
+const lineCountValidators = limitValidators(SETTINGS_LIMITS.gridCount);
 
 /** The arrangement part of the collage settings: the mode and the parameters of all modes. */
 export type ArrangementSettings = Pick<
@@ -69,6 +75,8 @@ export type ArrangementSettingsDialogResult = ArrangementSettings;
   ],
   templateUrl: './arrangement-settings-dialog.html',
   styles: `
+    @use '../fields/panel-heading';
+
     .arrangement-fields {
       display: flex;
       flex-direction: column;
@@ -102,6 +110,7 @@ export class ArrangementSettingsDialog {
   protected readonly mode = this.data.mode;
   protected readonly lengthUnit = this.data.lengthUnit;
   protected readonly limits = SETTINGS_LIMITS;
+  protected readonly centerLayouts = CENTER_LAYOUTS;
   protected readonly heapAspects = HEAP_ASPECTS;
   protected readonly masonryDirections = MASONRY_DIRECTIONS;
 
@@ -114,6 +123,11 @@ export class ArrangementSettingsDialog {
       randomOrder: [this.data.grid.randomOrder],
     }),
     center: this.fb.group({
+      layout: this.fb.control<CenterLayout>(this.data.center.layout),
+      topLines: [this.data.center.topLines, lineCountValidators],
+      middleRows: this.autoCountControl(this.data.center.middleRows, gridCountValidators),
+      middleLines: [this.data.center.middleLines, lineCountValidators],
+      bottomLines: [this.data.center.bottomLines, lineCountValidators],
       sizePercent: [this.data.center.sizePercent, limitValidators(this.limits.sizePercent)],
       gapMm: [this.data.center.gapMm, limitValidators(this.limits.gapMm)],
       marginMm: [this.data.center.marginMm, limitValidators(this.limits.marginMm)],
@@ -144,11 +158,33 @@ export class ArrangementSettingsDialog {
     }),
   });
 
+  /**
+   * Shown instead of the user's own middle photo count while it is calculated (never saved; `null` =
+   * the rows or columns are invalid).
+   */
+  protected readonly calculatedMiddleCount = this.fb.control<number | null>({
+    value: null,
+    disabled: true,
+  });
+
+  /** Center layout shown in the select (the hints and the row and column fields follow it). */
+  protected readonly centerLayout = toSignal(
+    this.form.controls.center.controls.layout.valueChanges,
+    { initialValue: this.form.controls.center.controls.layout.value },
+  );
+
   /** Masonry direction shown in the select (the count label follows it: "Rows" / "Columns"). */
   protected readonly masonryDirection = toSignal(
     this.form.controls.masonry.controls.direction.valueChanges,
     { initialValue: this.form.controls.masonry.controls.direction.value },
   );
+
+  constructor() {
+    this.syncCenterFields();
+    this.form.controls.center.valueChanges
+      .pipe(takeUntilDestroyed())
+      .subscribe(() => this.syncCenterFields());
+  }
 
   /** The parameters of the edited mode are invalid (Re-arrange is disabled). */
   protected parametersInvalid(): boolean {
@@ -171,6 +207,52 @@ export class ArrangementSettingsDialog {
       heap: this.mode === 'heap' ? this.form.controls.heap.getRawValue() : heap,
       masonry: this.mode === 'masonry' ? this.form.controls.masonry.getRawValue() : masonry,
     });
+  }
+
+  /** The middle photo count is calculated from the rows and columns per side (layout "Grid"). */
+  protected middleCountIsCalculated(): boolean {
+    return gridMiddleCount(this.form.controls.center.getRawValue()) !== null;
+  }
+
+  /**
+   * Updates the center fields that depend on other center fields: the row and column fields are active
+   * only for the layout "Grid", the user's own middle photo count only if it is not calculated.
+   */
+  private syncCenterFields(): void {
+    const controls = this.form.controls.center.controls;
+    const saved = this.data.center;
+    const isGrid = controls.layout.value === 'grid';
+    this.setActive(controls.topLines, isGrid, saved.topLines);
+    this.setActive(controls.bottomLines, isGrid, saved.bottomLines);
+    this.setActive(controls.middleRows, isGrid, saved.middleRows);
+    this.setActive(controls.middleLines, isGrid, saved.middleLines);
+    this.setActive(controls.middleCount, !this.middleCountIsCalculated(), saved.middleCount);
+
+    const { middleRows, middleLines } = controls;
+    this.calculatedMiddleCount.setValue(
+      middleRows.valid && middleLines.valid
+        ? gridMiddleCount(this.form.controls.center.getRawValue())
+        : null,
+    );
+  }
+
+  /**
+   * Enables or disables a field that is hidden while it is not active. A field that is not active
+   * keeps its value, but an invalid value goes back to the saved value, so it is not saved and does
+   * not block the submit.
+   */
+  private setActive<T>(control: FormControl<T>, active: boolean, savedValue: T): void {
+    if (active === control.enabled) {
+      return;
+    }
+    if (active) {
+      control.enable({ emitEvent: false });
+      return;
+    }
+    if (control.invalid) {
+      control.setValue(savedValue, { emitEvent: false });
+    }
+    control.disable({ emitEvent: false });
   }
 
   /** Count field where empty (`null`) means "automatic". */

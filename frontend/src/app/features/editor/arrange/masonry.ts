@@ -6,15 +6,15 @@ import { contentRect } from '../geometry/rect';
 import type { Rect } from '../geometry/rect';
 import { photoAspect } from './frame';
 import { justifiedLineFrames } from './justified-line';
-import type { LineDirection } from './justified-line';
+import type { Line, LineDirection } from './justified-line';
 import { shuffle } from './shuffle';
 import type { ArrangePhoto, FrameMap } from './types';
 
 /** Largest line count tried by the automatic count (same as `SETTINGS_LIMITS.gridCount.max`). */
 const MAX_AUTO_LINES = 20;
 
-/** Maximum number of local search passes per split. */
-const MAX_SEARCH_PASSES = 50;
+/** Maximum number of passes of a local search. */
+export const MAX_SEARCH_PASSES = 50;
 
 /** Smallest fixed line count. */
 const MIN_FIXED_LINE_COUNT = 1;
@@ -23,7 +23,7 @@ const MIN_FIXED_LINE_COUNT = 1;
 const MIN_IMPROVEMENT = 1e-9;
 
 /** Size of the content area along and across the lines, and the gap between photos and lines. */
-interface LineGeometry {
+export interface LineGeometry {
   /** Length of one line (rows: content width; columns: content height). */
   length: number;
   /** Side across all lines (rows: content height; columns: content width). */
@@ -32,7 +32,7 @@ interface LineGeometry {
 }
 
 /** Random source for the random order, or `null` for the deterministic variant. */
-type OrderRandom = (() => number) | null;
+export type OrderRandom = (() => number) | null;
 
 /**
  * A split of the photos into lines. Photos are indices into the input array; `lineOf[i]` is the line
@@ -76,9 +76,8 @@ export function arrangeMasonry(
   masonry: MasonrySettings,
   random: () => number,
 ): FrameMap {
-  const frames: FrameMap = new Map();
   if (photos.length === 0) {
-    return frames;
+    return new Map();
   }
   const content = contentRect(page, masonry.marginMm);
   const direction: LineDirection = masonry.direction === 'columns' ? 'column' : 'row';
@@ -90,35 +89,51 @@ export function arrangeMasonry(
     fixedCount !== null
       ? { count: fixedCount, lines: splitLines(lengths, fixedCount, geometry, orderRandom) }
       : bestAutoSplit(lengths, geometry, orderRandom);
-  const thickness = lineThickness(count, geometry);
+  const linePhotos = orderedLines(lines, photos, orderRandom).map((line) =>
+    line.map((photoIndex) => photos[photoIndex]),
+  );
+  return parallelLineFrames({ rect: content, direction }, linePhotos, count, geometry.gap, 0);
+}
 
-  let z = 0;
-  orderedLines(lines, photos, orderRandom).forEach((line, index) => {
-    const linePhotos = line.map((photoIndex) => photos[photoIndex]);
-    const rect = lineRect(content, direction, thickness, geometry.gap, index);
-    justifiedLineFrames({ rect, direction }, linePhotos, geometry.gap, z).forEach((props, id) =>
-      frames.set(id, props),
-    );
-    z += linePhotos.length;
+/**
+ * Cover frames for `lines` in an area that is divided into `count` parallel justified lines of equal
+ * thickness with the gap between them (`count` ≥ `lines.length`; the last lines can stay empty). The
+ * lines have the direction of the area. z counts up from `zStart` over the lines.
+ */
+export function parallelLineFrames(
+  area: Line,
+  lines: readonly (readonly ArrangePhoto[])[],
+  count: number,
+  gap: number,
+  zStart: number,
+): FrameMap {
+  const { rect, direction } = area;
+  const frames: FrameMap = new Map();
+  const thickness = lineThickness(count, lineGeometry(rect, direction, gap));
+  let z = zStart;
+  lines.forEach((photos, index) => {
+    const line: Line = { rect: lineRect(rect, direction, thickness, gap, index), direction };
+    justifiedLineFrames(line, photos, gap, z).forEach((props, id) => frames.set(id, props));
+    z += photos.length;
   });
   return frames;
 }
 
 /** Relative size of the photo along the line (image height = 1); same as in `justified-line.ts`. */
-function naturalLength(photo: ArrangePhoto, direction: LineDirection): number {
+export function naturalLength(photo: ArrangePhoto, direction: LineDirection): number {
   const aspect = photoAspect(photo);
   return direction === 'row' ? aspect : 1 / aspect;
 }
 
-/** Line length and side of the content area for the direction. */
-function lineGeometry(content: Rect, direction: LineDirection, gap: number): LineGeometry {
+/** Line length and side of an area (e.g. the content area) for the direction. */
+export function lineGeometry(area: Rect, direction: LineDirection, gap: number): LineGeometry {
   return direction === 'row'
-    ? { length: content.width, side: content.height, gap }
-    : { length: content.height, side: content.width, gap };
+    ? { length: area.width, side: area.height, gap }
+    : { length: area.height, side: area.width, gap };
 }
 
 /** Thickness of each of `count` lines: the side minus the gaps between the lines, divided equally. */
-function lineThickness(count: number, geometry: LineGeometry): number {
+export function lineThickness(count: number, geometry: LineGeometry): number {
   return (geometry.side - (count - 1) * geometry.gap) / count;
 }
 
@@ -126,7 +141,7 @@ function lineThickness(count: number, geometry: LineGeometry): number {
  * The auto count: the split with the smallest crop cost for `1..min(n, MAX_AUTO_LINES)` lines
  * (ties: the smaller count; all costs `Infinity` gives 1 line).
  */
-function bestAutoSplit(
+export function bestAutoSplit(
   lengths: readonly number[],
   geometry: LineGeometry,
   random: OrderRandom,
@@ -281,7 +296,7 @@ function improveSplit(
 }
 
 /** True if `after` is lower than `before` by more than `MIN_IMPROVEMENT` (never if both are `Infinity`). */
-function isImprovement(before: number, after: number): boolean {
+export function isImprovement(before: number, after: number): boolean {
   return after < before - MIN_IMPROVEMENT;
 }
 
@@ -291,7 +306,7 @@ function isImprovement(before: number, after: number): boolean {
  * `s = (line length − (count − 1) × gap) / (thickness × lengthSum)`. 0 for an empty line; `Infinity`
  * if the thickness or the available length is not positive.
  */
-function lineCost(
+export function lineCost(
   lengthSum: number,
   count: number,
   thickness: number,
@@ -334,7 +349,7 @@ function linesOf(split: Split, count: number): number[][] {
  * `random`, the photos in each line and the line order are shuffled. Empty lines are not returned
  * (they are always the last lines).
  */
-function orderedLines(
+export function orderedLines(
   lines: readonly number[][],
   photos: readonly ArrangePhoto[],
   random: OrderRandom,
@@ -351,7 +366,7 @@ function orderedLines(
 
 /** Rectangle of line `index`: rows from the top, columns from the left, each `thickness` thick. */
 function lineRect(
-  content: Rect,
+  area: Rect,
   direction: LineDirection,
   thickness: number,
   gap: number,
@@ -359,6 +374,6 @@ function lineRect(
 ): Rect {
   const offset = index * (thickness + gap);
   return direction === 'row'
-    ? { x: content.x, y: content.y + offset, width: content.width, height: thickness }
-    : { x: content.x + offset, y: content.y, width: thickness, height: content.height };
+    ? { x: area.x, y: area.y + offset, width: area.width, height: thickness }
+    : { x: area.x + offset, y: area.y, width: thickness, height: area.height };
 }
