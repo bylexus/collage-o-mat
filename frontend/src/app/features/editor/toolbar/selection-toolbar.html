@@ -11,6 +11,19 @@
   >
     <mat-icon>swap_horiz</mat-icon>
   </button>
+} @else if (kind() === 'text' && picking()) {
+  <!-- Pick mode: only the active button; a click ends the mode. -->
+  <button
+    matIconButton
+    type="button"
+    class="toolbar-active"
+    [attr.aria-pressed]="true"
+    (click)="pickPhoto.emit()"
+    [attr.aria-label]="pickPhotoLabel"
+    [matTooltip]="pickPhotoHint"
+  >
+    <mat-icon>image</mat-icon>
+  </button>
 } @else {
   @if (kind() === 'photo') {
     <button
@@ -257,8 +270,11 @@
             class="popover-body"
             [text]="text"
             [lengthUnit]="lengthUnit()"
+            [collageId]="collageId()"
+            [photos]="collagePhotos()"
             (preview)="textPreview.emit($event)"
             (propsChange)="textChange.emit($event)"
+            (pickPhoto)="pickPhoto.emit()"
           />
         }
       }

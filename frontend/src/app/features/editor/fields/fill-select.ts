@@ -1,7 +1,7 @@
 import { Component, computed, input, output } from '@angular/core';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatSelectModule } from '@angular/material/select';
-import type { FillType, GradientKind } from '../../../core/models/collage';
+import type { GradientKind, TextFillType } from '../../../core/models/collage';
 
 /** Options of the fill select: a solid colour, a gradient of a kind, or an image. */
 export type FillOption = 'color' | 'linear' | 'radial' | 'image';
@@ -15,8 +15,8 @@ const FILL_OPTIONS: readonly { value: FillOption; label: string }[] = [
 ];
 
 /** The option of a fill type: a gradient is shown by its kind. */
-export function fillOption(fillType: FillType, kind: GradientKind): FillOption {
-  return fillType === 'gradient' ? kind : 'color';
+export function fillOption(fillType: TextFillType, kind: GradientKind): FillOption {
+  return fillType === 'gradient' ? kind : fillType;
 }
 
 /**

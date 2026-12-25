@@ -8,6 +8,7 @@ import {
   CollageSettings,
   DisplayUnit,
   normalizeSettings,
+  defaultImageFill,
 } from '../../core/models/collage';
 import { SaveLayoutRequest } from '../../core/models/layout';
 import {
@@ -36,7 +37,12 @@ import { coverCrop, imageAspect } from './geometry/crop';
 import { turnedImageSize } from './geometry/image-orientation';
 import { PreloadedImages, renderThumbnail } from './canvas/page-image-renderer';
 import { ThumbnailUpdater } from './thumbnail-updater';
-import { LayoutSnapshot, restoreSnapshot, takeSnapshot } from './layout-snapshot';
+import {
+  LayoutSnapshot,
+  restoreSnapshot,
+  takeSnapshot,
+  withoutMissingFillPhotos,
+} from './layout-snapshot';
 import { isNeutralAdjust } from './canvas/adjusted-image';
 import { hasBorderOverride, ownBorder, sameOptionalBorder } from './photo-border';
 import { hasShadowOverride } from './photo-shadow';
@@ -480,6 +486,28 @@ export class EditorStore {
     this.editText(id, (current) => (sameTextProps(current, props) ? null : props));
   }
 
+  /**
+   * Fills the letters of a text with a photo (fill type `image`). Another photo starts with the
+   * default zoom and position; the opacity stays. One undo step.
+   */
+  setTextFillPhoto(id: string, photoId: number): void {
+    this.editText(id, (props) => {
+      const { imageFill, fillType } = props;
+      const samePhoto = imageFill.photoId === photoId;
+      if (samePhoto && fillType === 'image') {
+        return null;
+      }
+      const { opacityPercent, blurMm } = imageFill;
+      return {
+        ...props,
+        fillType: 'image',
+        imageFill: samePhoto
+          ? imageFill
+          : { ...defaultImageFill(), photoId, opacityPercent, blurMm },
+      };
+    });
+  }
+
   /** Deletes a text (no confirm; one undo step). */
   deleteText(id: string): void {
     if (!this.textsSignal().some((text) => text.id === id)) {
@@ -641,6 +669,12 @@ export class EditorStore {
     if (resetSettings !== settings) {
       // Part of the delete, so no undo step: only saved.
       this.settingsSignal.set(resetSettings);
+      this.autoSaver.schedule();
+    }
+    const texts = this.textsSignal();
+    const resetTexts = withoutMissingFillPhotos(texts, this.photosSignal());
+    if (resetTexts !== texts) {
+      this.textsSignal.set(resetTexts);
       this.autoSaver.schedule();
     }
     this.notification.success($localize`:@@editor.deletePhoto.done:Photo deleted`);

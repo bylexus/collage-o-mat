@@ -1,4 +1,4 @@
-// Blurred copy of the bg photo for the page background. Plain module without Angular.
+// Blurred copy of a photo for the page background and the image fill of texts. Plain module without Angular.
 import { Blur } from 'konva/lib/filters/Blur';
 import type { FilterFunction } from 'konva/lib/Node';
 import type { PageSize } from '../../../core/models/collage';
@@ -22,7 +22,8 @@ const MAX_BLUR_RADIUS_PX = 180;
  * crop) blurred by `blurMm` in page space. The working resolution (px per mm) comes from the
  * radius (aim: `TARGET_RADIUS_PX`), capped by `MAX_LONG_SIDE_PX` and the source crop resolution;
  * so the blur looks the same at each zoom and export DPI. The stack blur clamps the edge pixels:
- * the copy has no transparent border. Draw it scaled to the page size, without a crop.
+ * the copy has no transparent border. Draw it scaled to the page size, without a crop. `page` is the
+ * area the crop covers: the page, or the visible text of an image fill.
  */
 export function blurredImage(
   image: HTMLImageElement,

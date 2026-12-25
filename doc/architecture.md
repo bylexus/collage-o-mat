@@ -525,7 +525,7 @@ Angular i18n (`i18n="@@<feature>.<key>"`, `$localize`). One bundle; the translat
 | `src/app/features/editor/` | Editor page and store (`editor.store.ts`), undo history, auto save, thumbnail job (`thumbnail-updater.ts`) and leave guard (`editor-leave.guard.ts`) |
 | `features/editor/canvas/` | Konva rendering, transformers, crop mode, viewport, export renderer, adjusted/blurred image copies, `backdrop-blur.ts` (frosted glass, see [Backdrop blur](#data-model)) |
 | `features/editor/arrange/` | Pure arrangement functions (grid, center, random heap, masonry, lanes, justified lines) |
-| `features/editor/toolbar/` | `SelectionToolbar`: floating toolbar below the selected photo or text (anchor from `CollageRenderer`, hidden during gestures and crop mode, only the Swap button in swap mode); actions and movable CDK overlay popovers |
+| `features/editor/toolbar/` | `SelectionToolbar`: floating toolbar below the selected photo or text (anchor from `CollageRenderer`, hidden during gestures and crop mode, only the Swap button in swap mode); actions and movable CDK overlay popovers; the text popover starts the photo pick mode (see Image fill) |
 | `features/editor/photo-panel/`, `text-panel/` | Popover sections of the selection toolbar (photo: border, shadow, adjustments; text: edit, outline, shadow) |
 | `features/editor/settings-panel/` | Collage settings in the right panel (the only content of the right panel) |
 | `features/editor/fields/` | Shared form fields (colour, opacity, `FillSelect`, `GradientFields`, backdrop blur (`BackdropBlurField` + `BACKDROP_BLUR_LIMITS`), number, `BorderFields` + `borderFormGroup`, `ShadowFields` + `SHADOW_LIMITS`) |
@@ -560,7 +560,7 @@ All tables have `created_at`, `updated_at` (except `passkeys`: `created_at` only
 | `passkeys` | `id`, `user_id` FK (`ON DELETE CASCADE`, index), `credential_id` unique (WebAuthn credential ID, base64url without padding), `credential` JSON (`webauthn.Credential`: public key, sign counter, flags, transports), `name` (max. 64), `created_at`, `last_used_at` (nullable; last login with the passkey). No `updated_at` |
 | `user_avatars` | `user_id` PK + FK (`ON DELETE CASCADE`), `data` BLOB (JPEG, square, ≤ 500×500 px), `mime_type`. Own table, because `RequireAuth` loads the `users` row on each request |
 | `collages` | `id`, `user_id` FK, `name`, `settings` JSON, `thumbnail_updated_at` (nullable; version of the file `<DATA_DIR>/thumbs/<id>.jpg`, null = no thumbnail; set by the thumbnail upload without a change of `updated_at`) |
-| `collage_texts` | `id` (UUID from frontend), `collage_id` FK, `props` JSON |
+| `collage_texts` | `id` (UUID from frontend), `collage_id` FK, `props` JSON (`TextProps`; `imageFill.photoId` refers to a photo of the collage, no FK) |
 | `connectors` | `id`, `user_id` FK, `type` (`immich`, `synology`, `googlephotos`), `name`, `config` (encrypted JSON) |
 | `photos` | `id`, `collage_id` FK, `connector_id` (NULL for uploads), `source_asset_id` (Immich id, Synology item id, `s:<albumId>:<itemId>` for a Synology shared album photo, `t:<itemId>` for a Synology Shared Space photo, Google media item id, or `sha256:<hex>`), `file_name`, `size_bytes` (bytes of the stored file, default 0), `mime_type`, `width_px`, `height_px`, `props` JSON |
 
@@ -621,6 +621,7 @@ Fills (solid colour or gradient): the colour border, the Polaroid card and the t
 in use are kept. Missing values = solid colour and the default gradient (linear, white to black, 180°), set
 by `normalizeFill` (from `normalizeBorder`, `ownBorder` and `normalizeText`): no migration, no backend
 change. The page background has the same `gradient`, but its own `type` (`color`/`gradient`/`image`).
+Text letters can also show a photo: `TextProps` has a `TextFillSettings` (see Image fill); borders cannot.
 
 - **Drawing:** `geometry/gradient.ts` gives the gradient line or circle of a rect, `canvas/fill-attrs.ts`
   (`fillAttrs`) the Konva fill attributes; used by `PageBackgroundView`, `PhotoView` and `TextView`.
@@ -636,8 +637,36 @@ change. The page background has the same `gradient`, but its own `type` (`color`
   letters.
 - **UI:** `FillSelect` (Colour / Linear gradient / Radial gradient, page background also Image) and
   `GradientFields` (From, To, angle for linear, optional opacity sliders) in `fields/`. An invalid angle
-  blocks a border or text edit only while a linear gradient is in use.
+  blocks a border or text edit only while a linear gradient is in use. Texts also have Image.
 - **Not covered:** text outline and photo corners (solid colour only).
+
+Image fill (text letters as a mask): `TextFillSettings` is a `FillSettings` whose `fillType` can also be
+`image`, plus `imageFill` (`ImageFillSettings`: `photoId` (number or `null`), `zoom` 1..5, `xPercent` /
+`yPercent` 0..100 of the free image space (50 = centre), `opacityPercent` 0..100,
+`blurMm` 0..10). The values of all types are kept. Missing values = no photo, centred, zoom 1, opaque, no blur (`normalizeText`): no migration.
+
+- **Image:** a photo of the collage (it stays on the page): the original, without adjustments, rotation and
+  mirror, as the page background.
+- **Drawing:** `TextView` fills the `Konva.Text` with a pattern (`fillPriority: 'pattern'`). The image
+  covers the visible text area (all lines together, as a gradient); `geometry/image-fill.ts` gives the
+  visible part from zoom and position. Konva patterns have no opacity, so the image opacity is the node
+  opacity of `text`: it changes the fill and its shadow. With an opacity below 100 % and an outline, the
+  `ring` draws the outline (see Transparent text with an outline), which keeps its own opacity. The same
+  code draws the editor, the export and the thumbnail; without photo blur there is no image copy.
+- **Photo blur (`blurMm`):** the pattern is a blurred copy of the visible part (`blurredImage`, as for the
+  page background), with a border of 2 px in the edge colours, so the outermost letters do not fade out.
+  `TextView` keeps the last copy until the photo, visible part, text area or blur changes. The letter edges
+  stay sharp. It is not the blur behind the letters (`backdropBlurMm`, see Backdrop blur); the text popover
+  names the sliders "Photo blur" and "Blur behind the letters".
+- **No image** (none selected, deleted, still loading): the letters show the solid `color`; `fillType`
+  stays `image`.
+- **Image cache:** one `ImageCache` (`canvas/image-cache.ts`) for photo views, page background and texts.
+- **Photo selection:** "Select photo" in the text edit popover starts a pick mode (structure as the swap
+  mode): a click on a photo sets it and opens the popover again; texts do not block the click. Esc or the
+  active toolbar button cancels. A new photo resets zoom and position (opacity and photo blur stay).
+- **Export:** loads the fill images; a fill image that cannot load stops the export (`imageLoad` error).
+- **Delete photo:** `imageFill.photoId` of the texts that use it becomes `null` (no undo step), as for the
+  page background.
 
 Colour transparency: these colours can be semi-transparent: the solid and the gradient colours of the
 colour border, the Polaroid card and the text, and the text outline colour. They are stored as one string: `#rrggbb` (opaque,
@@ -663,7 +692,7 @@ only that).
   every model-to-view update) and sets the signal, independent of change detection of the owner.
 - **Transparent text with an outline:** the single `Konva.Text` draws the outline with double width
   under the fill and the fill hides the inner half. With a transparent fill that half would show
-  through. So when a colour of the text fill is below 100 % and the outline is on, `TextView`
+  through. So when a colour of the text fill (or the opacity of its image) is below 100 % and the outline is on, `TextView`
   (`canvas/text-view.ts`) draws the outline in the `ring`, a `Konva.Group` with `isolated: true`:
   an outline text (stroke) and an eraser text (`destination-out`, same layout) in an own buffer;
   `text` draws only the fill on top. `isolated` redraws the buffer on every draw at the pixel ratio of
@@ -716,7 +745,7 @@ opaque (all colours in use of the border/card fill, or of the text fill and the 
   after the glass.
 - **UI:** `BackdropBlurField` (`fields/backdrop-blur-field.ts`, slider "Blur: N mm" in the display unit,
   0–10 mm, step 0.5, `BACKDROP_BLUR_LIMITS`) below the opacity slider; visible only while a colour in use
-  is not opaque (text: text fill or an enabled outline colour). With a gradient of two different opacities the blur
+  is not opaque (text: text fill, incl. the image opacity, or an enabled outline colour). With a gradient of two different opacities the blur
   fades with the colour (`glassFade` in `fill.ts`): full strength at the more opaque colour, at the other one
   the ratio of both opacities, so 0 % is not visible. `PhotoView` and `TextView` draw it with a gradient mask
   (`drawMasked`); below a text outline the blur keeps its full strength. Where the glass of a border fades,
@@ -803,7 +832,7 @@ The desktop mode does not register the login, logout, passkey, password, admin a
 | GET, PATCH, DELETE | `/api/collages/{id}` | Load full collage (also `updatedAt` and `thumbnailUpdatedAt`, for the stale check of the thumbnail), rename, delete (rows + photo dir + thumbnail file) |
 | PUT | `/api/collages/{id}/thumbnail` | Set the thumbnail (raw image body `image/jpeg\|png\|webp`, max. 1 MB; re-encoded to JPEG ≤ 512 px) → 204; sets `thumbnailUpdatedAt`, not `updatedAt`; foreign or unknown collage → 404; > 1 MB → 413 |
 | GET | `/api/collages/{id}/thumbnail?v=<unix ms of thumbnailUpdatedAt>` | Thumbnail JPEG (`Cache-Control: private, max-age=31536000, immutable`); foreign collage or no thumbnail → 404 |
-| POST | `/api/collages/{id}/duplicate` | Copy the collage (settings with remapped photo ids, photo rows + files, texts with new ids, thumbnail file + `thumbnailUpdatedAt`) in one transaction; skips photos with a missing file (`skippedPhotos`); over the storage limit → 409 |
+| POST | `/api/collages/{id}/duplicate` | Copy the collage (settings and text props with remapped photo ids, photo rows + files, texts with new ids, thumbnail file + `thumbnailUpdatedAt`) in one transaction; skips photos with a missing file (`skippedPhotos`); over the storage limit → 409 |
 | PUT | `/api/collages/{id}/layout` | Save settings + photo props + texts in one transaction |
 | POST | `/api/collages/{id}/import` | Import connector assets (Immich, Synology or Google Photos; `connectorId`, `assetIds`, `size` = `"preview"` (default) or `"original"`) → `photos`, `skipped`, `previewFallbacks` (original requests that were answered with the preview); over the storage limit → 409 (photos imported before stay) |
 | POST | `/api/collages/{id}/uploads` | Upload one local image (raw body); over the storage limit → 409 |

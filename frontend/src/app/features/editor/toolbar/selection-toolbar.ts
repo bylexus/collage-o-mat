@@ -40,6 +40,13 @@ import { TextShadowSection } from '../text-panel/text-shadow-section';
 /** Kind of the selected element the toolbar is for. */
 export type SelectionToolbarKind = 'photo' | 'text';
 
+/** Request to open the "Edit text" popover of a text. */
+export interface TextEditRequest {
+  id: string;
+  /** The text area gets the focus and its text is selected ("Add text", double-click). */
+  focus: boolean;
+}
+
 /** Popover of a toolbar button. */
 type ToolbarPopoverId =
   'photoBorder' | 'photoShadow' | 'photoAdjust' | 'textEdit' | 'textOutline' | 'textShadow';
@@ -76,14 +83,14 @@ const POPOVER_POSITIONS: ConnectedPosition[] = [
  * anchor reported by the canvas. Direct actions are outputs; the popover buttons open the section
  * of the element in a CDK overlay connected to the button (one popover at a time) and forward its
  * outputs. The owner can request the "Edit text" popover for a text (`openTextEditFor`): it opens
- * as soon as the toolbar shows that text, and its text area gets the focus.
+ * as soon as the toolbar shows that text, if requested with the focus in its text area.
  *
  * The grip bar at the top of a popover moves it inside the window (`cdkDrag`); each open starts at
  * the default place.
  *
  * A popover closes on its button, Escape, a click outside it (the click itself works as usual), a
- * change of the selected element, when the swap mode starts (the toolbar then shows only the
- * Swap button), and when the toolbar is removed (the owner hides it during a gesture and in crop
+ * change of the selected element, when the swap or pick mode starts (the toolbar then shows only
+ * the button of the mode), and when the toolbar is removed (the owner hides it during a gesture and in crop
  * mode).
  */
 @Component({
@@ -121,10 +128,19 @@ export class SelectionToolbar {
   /** Text only: the selected text with its committed props (input of the text popovers). */
   readonly text = input<CollageText | null>(null);
   /**
-   * Text only: id of a text whose "Edit text" popover must open (with the focus in its text area)
-   * as soon as the toolbar shows that text; `textEditOpened` reports that it is open.
+   * Text only: request to open the "Edit text" popover of a text as soon as the toolbar shows that
+   * text; `textEditOpened` reports that it is open.
    */
-  readonly openTextEditFor = input<string | null>(null);
+  readonly openTextEditFor = input<TextEditRequest | null>(null);
+  /** Text only: id of the collage (input of the "Edit text" popover). */
+  readonly collageId = input(0);
+  /** Text only: photos of the collage (image fill in the "Edit text" popover). */
+  readonly collagePhotos = input<readonly Photo[]>([]);
+  /**
+   * Text only: pick mode (selection of the fill photo) is on. The toolbar then shows only the
+   * active button of the mode (a click ends it); an open popover closes.
+   */
+  readonly picking = input(false);
   /** Display unit of the lengths with the collage DPI. */
   readonly lengthUnit = input.required<LengthUnit>();
   /** Photo only: the photo is the background image (the "Use as background" action is off). */
@@ -169,6 +185,8 @@ export class SelectionToolbar {
   readonly textChange = output<TextProps>();
   /** Text only: full props while a text popover field is edited (not committed). */
   readonly textPreview = output<TextProps>();
+  /** Text only: start the pick mode for the fill photo, or end it in pick mode. */
+  readonly pickPhoto = output<void>();
   /** Text only: the popover requested with `openTextEditFor` is open. */
   readonly textEditOpened = output<void>();
 
@@ -204,12 +222,13 @@ export class SelectionToolbar {
     effect(() => {
       const text = this.text();
       const origin = this.editTextOrigin();
-      if (this.kind() !== 'text' || !text || !origin || this.openTextEditFor() !== text.id) {
+      const request = this.openTextEditFor();
+      if (this.kind() !== 'text' || !text || !origin || request?.id !== text.id) {
         return;
       }
       untracked(() => {
         this.openPopover.set({ id: 'textEdit', origin });
-        this.focusTextPending.set(true);
+        this.focusTextPending.set(request.focus);
         this.textEditOpened.emit();
       });
     });
@@ -222,9 +241,9 @@ export class SelectionToolbar {
       this.focusTextPending.set(false);
       afterNextRender(() => section.focusText(), { injector: this.injector });
     });
-    // Swap mode shows only the Swap button: the open popover closes when the mode starts.
+    // Swap and pick mode show only their button: the open popover closes when the mode starts.
     effect(() => {
-      if (this.swapping()) {
+      if (this.swapping() || this.picking()) {
         untracked(() => this.closePopover());
       }
     });
@@ -358,5 +377,7 @@ export class SelectionToolbar {
   protected readonly editTextLabel = $localize`:@@editor.toolbar.editText:Edit text`;
   protected readonly outlineLabel = $localize`:@@editor.toolbar.outline:Outline`;
   protected readonly movePopoverLabel = $localize`:@@editor.toolbar.movePopover:Move`;
+  protected readonly pickPhotoLabel = $localize`:@@editor.imageFill.pickLabel:Select photo`;
+  protected readonly pickPhotoHint = $localize`:@@editor.imageFill.pickActiveHint:Click the photo for the letters (Esc to cancel)`;
   protected readonly deleteTextLabel = $localize`:@@editor.toolbar.deleteText:Delete text`;
 }

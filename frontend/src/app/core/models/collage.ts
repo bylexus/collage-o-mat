@@ -238,6 +238,40 @@ export interface FillSettings {
   gradient: GradientSettings;
 }
 
+/** What fills the letters of a text: a `FillType`, or a photo of the collage. */
+export type TextFillType = FillType | 'image';
+
+/** All fill types of a text. */
+export const TEXT_FILL_TYPES: readonly TextFillType[] = [...FILL_TYPES, 'image'];
+
+/**
+ * Image fill: a collage photo (original image, without its adjustments) covers the filled area and
+ * is visible only inside the shape (mask).
+ */
+export interface ImageFillSettings {
+  /** Id of the photo (a photo of the collage); `null` = no image. The backend remaps it on duplicate (backend/internal/collage). */
+  photoId: number | null;
+  /** 1 = the image just covers the area; 2 = twice as large. */
+  zoom: number;
+  /** Visible part, 0..100 % of the free image space: 0 = left edge, 50 = centre, 100 = right edge. */
+  xPercent: number;
+  /** As `xPercent`, from the top edge to the bottom edge. */
+  yPercent: number;
+  /** Opacity of the image, 0..100. */
+  opacityPercent: number;
+  /** Blur radius of the image itself in mm; 0 = no blur. The edges of the letters stay sharp. */
+  blurMm: number;
+}
+
+/**
+ * Fill of the letters of a text: a `FillSettings` that can also be an image. The values of all types
+ * are kept. Without an image (none selected, still loading) the solid `color` is drawn.
+ */
+export interface TextFillSettings extends Omit<FillSettings, 'fillType'> {
+  fillType: TextFillType;
+  imageFill: ImageFillSettings;
+}
+
 /** Image background: a collage photo covers the page, dimmed by an overlay colour. */
 export interface ImageBackgroundSettings {
   /** Id of the background photo (a photo of the collage); `null` = no image. The backend remaps it on duplicate (backend/internal/collage). */
@@ -434,6 +468,11 @@ export function defaultGradient(): GradientSettings {
   return { kind: 'linear', from: '#ffffff', to: '#000000', angleDeg: 180 };
 }
 
+/** Start value of an image fill: no photo, centred cover, opaque. */
+export function defaultImageFill(): ImageFillSettings {
+  return { photoId: null, zoom: 1, xPercent: 50, yPercent: 50, opacityPercent: 100, blurMm: 0 };
+}
+
 /**
  * Settings of a new collage: A4 landscape, 300 DPI, white colour background (gradient white to
  * black at 180°, image without photo and with a transparent black overlay), no border (colour
@@ -584,6 +623,25 @@ export function normalizeFill(raw: unknown, defaults: FillSettings): FillSetting
     fillType: oneOf(source['fillType'], FILL_TYPES, defaults.fillType),
     color: stringOr(source['color'], defaults.color),
     gradient: normalizeGradient(source['gradient'], defaults.gradient),
+  };
+}
+
+/** Text fill merged field by field: a missing or wrongly typed value comes from `defaults`. */
+export function normalizeTextFill(raw: unknown, defaults: TextFillSettings): TextFillSettings {
+  const source = asRecord(raw);
+  const image = asRecord(source['imageFill']);
+  return {
+    fillType: oneOf(source['fillType'], TEXT_FILL_TYPES, defaults.fillType),
+    color: stringOr(source['color'], defaults.color),
+    gradient: normalizeGradient(source['gradient'], defaults.gradient),
+    imageFill: {
+      photoId: nullableNumberOr(image['photoId'], defaults.imageFill.photoId),
+      zoom: numberOr(image['zoom'], defaults.imageFill.zoom),
+      xPercent: numberOr(image['xPercent'], defaults.imageFill.xPercent),
+      yPercent: numberOr(image['yPercent'], defaults.imageFill.yPercent),
+      opacityPercent: numberOr(image['opacityPercent'], defaults.imageFill.opacityPercent),
+      blurMm: numberOr(image['blurMm'], defaults.imageFill.blurMm),
+    },
   };
 }
 

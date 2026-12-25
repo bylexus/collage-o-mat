@@ -21,7 +21,7 @@ import type { CollageText, TextProps } from '../../../core/models/text';
 import type { EditorSelection } from '../selection';
 import { CollageRenderer, CropModeState, Scene } from './collage-renderer';
 import type { MirrorAxis } from './crop-mode';
-import { sceneBackground, scenePhotos } from './scene';
+import { sceneBackground, scenePhotos, sceneTexts } from './scene';
 import { snapGridOf } from '../geometry/snap-grid';
 import { CropModeControls } from './crop-mode-controls';
 import type { Point } from './viewport';
@@ -44,7 +44,7 @@ export interface TextChange {
  * Konva canvas of the editor (presentational): draws the page, the placed photos and the overlay
  * texts, reports the selection, committed photo edits (move, rotate, resize, crop), committed text
  * edits (move, rotate, box width), text edit requests (double-click) and the target photo of the
- * swap mode, reports the anchor of the selection toolbar, and shows the zoom controls and the crop
+ * swap mode and the photo of the pick mode, reports the anchor of the selection toolbar, and shows the zoom controls and the crop
  * mode panel (zoom, rotation, mirror). Fills its container. The view is zoomed to fit on the first render and when the
  * page size or orientation changes. All canvas input is handled by the renderer (see
  * `CollageRenderer`).
@@ -186,6 +186,13 @@ export class EditorCanvas {
   /** Swap mode: click on a photo other than the selected one (its id). */
   readonly swapTarget = output<number>();
   /**
+   * Pick mode (select a photo, e.g. as image of a text): no canvas edits, texts do not block the
+   * pointer and a click on a photo emits `pickTarget`. Pan and zoom stay.
+   */
+  readonly pickMode = input(false);
+  /** Pick mode: click on a photo (its id). */
+  readonly pickTarget = output<number>();
+  /**
    * Position of the selection toolbar in px of this component (bottom centre of the selected
    * element), or `null` when it must be hidden (no selection, gesture, crop mode). In swap mode
    * it is the anchor of the source photo.
@@ -222,7 +229,7 @@ export class EditorCanvas {
       defaultBorder: settings.defaultBorder,
       defaultShadow: settings.defaultShadow,
       photos: scenePhotos(this.photos(), collageId),
-      texts: this.texts(),
+      texts: sceneTexts(this.texts(), this.photos(), collageId),
       selection: this.selection(),
       snapGrid: snapGridOf(settings),
     };
@@ -232,6 +239,7 @@ export class EditorCanvas {
     afterNextRender(() => this.createRenderer());
     effect(() => this.renderScene());
     effect(() => this.renderer()?.setSwapMode(this.swapMode()));
+    effect(() => this.renderer()?.setPickMode(this.pickMode()));
   }
 
   /** Shows the page and all elements as large as possible. */
@@ -327,6 +335,7 @@ export class EditorCanvas {
       onTextEditRequest: (id) => this.textEditRequest.emit(id),
       onCropModeChange: (state) => this.cropMode.set(state),
       onSwapTarget: (id) => this.swapTarget.emit(id),
+      onPickTarget: (id) => this.pickTarget.emit(id),
       onToolbarAnchorChange: (anchor) => this.toolbarAnchorChange.emit(anchor),
       onImagesSettled: () => this.imagesSettled.emit(),
     });

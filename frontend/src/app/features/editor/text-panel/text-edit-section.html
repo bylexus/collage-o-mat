@@ -33,11 +33,23 @@
 
 <app-fill-select
   [value]="selectedFill()"
+  [withImage]="true"
   i18n-label="@@editor.fill.label"
   label="Fill"
   (selected)="selectFill($event)"
 />
-@if (selectedFill() === 'color') {
+@if (selectedFill() === 'image') {
+  <app-image-fill-fields
+    [group]="form.controls.imageFill"
+    [imageUrl]="fillPhotoUrl()"
+    [canPick]="canPickPhoto()"
+    [canMove]="canMoveImage()"
+    [lengthUnit]="lengthUnit()"
+    (pick)="startPickPhoto()"
+    (committed)="commit()"
+  />
+}
+@if (showsColor()) {
   <app-color-field
     [control]="form.controls.color"
     i18n-label="@@editor.text.color"
@@ -45,7 +57,7 @@
     (committed)="commit()"
   />
   <app-opacity-field [control]="form.controls.color" (committed)="commit()" />
-} @else {
+} @else if (selectedFill() !== 'image') {
   <app-gradient-fields
     [group]="form.controls.gradient"
     [withOpacity]="true"
@@ -54,6 +66,7 @@
 }
 @if (seeThrough()) {
   <app-backdrop-blur-field
+    behindLetters
     [control]="form.controls.backdropBlurMm"
     [lengthUnit]="lengthUnit()"
     (committed)="commit()"

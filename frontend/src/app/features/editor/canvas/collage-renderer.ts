@@ -48,6 +48,8 @@ export interface RendererCallbacks {
   onCropModeChange: (state: CropModeState | null) => void;
   /** Swap mode: click on a photo other than the selected one (its id). */
   onSwapTarget: (photoId: number) => void;
+  /** Pick mode: click on a photo (its id). */
+  onPickTarget: (photoId: number) => void;
   /**
    * New position of the selection toolbar (container px, bottom centre of the selected element's
    * bounding box), or `null` when it must be hidden: no selection, a drag/rotate/resize gesture
@@ -65,8 +67,8 @@ export interface RendererCallbacks {
 /**
  * Owns a Konva stage in a container element and draws a `Scene`: page background
  * (`PageBackgroundView`, at the bottom), photos (`PhotoView`, matched by photo id, images loaded
- * once) and texts (`TextView`, matched by text id, web fonts loaded by `FontLoader`), stacked
- * together by `props.z`. The stage scale is px per mm.
+ * once) and texts (`TextView`, matched by text id, web fonts loaded by `FontLoader`, images of
+ * image fills from the same cache as the photos), stacked together by `props.z`. The stage scale is px per mm.
  * This class is the only entry point for the owning component; the interactions are delegated:
  *
  * - `StageNavigator`: pan and zoom of the view.
@@ -79,6 +81,9 @@ export interface RendererCallbacks {
  * - Double-click a text: `onTextEditRequest`.
  * - Swap mode (`setSwapMode`): no edits; the selected photo shows its frame without handles and a
  *   click on another photo reports `onSwapTarget`. Pan and zoom stay.
+ * - Pick mode (`setPickMode`): no edits; texts do not listen (a photo below a text can be clicked),
+ *   the selected element shows its frame without handles and a click on a photo reports
+ *   `onPickTarget`. Pan and zoom stay.
  * - Selection toolbar anchor: reported with `onToolbarAnchorChange` on render, pan/zoom, gesture
  *   start/end and mode changes.
  *
@@ -106,11 +111,15 @@ export class CollageRenderer {
   private scene: Scene | null = null;
   /**
    * Photo id of the bg photo drawn by the background view (`null`: none). Its image shares the
-   * `images` entry of the photo view (same file, same key); the entry is kept while either uses it.
+   * `images` entry of the photo view (same file, same key), as the images of text fills do.
    */
   private backgroundPhotoId: number | null = null;
+  /** Photo ids with an `images` entry after the last render (see `releaseUnusedImages`). */
+  private imageIds: ReadonlySet<number> = new Set();
   /** Swap mode is on (see `setSwapMode`). */
   private swapMode = false;
+  /** Pick mode is on (see `setPickMode`). */
+  private pickMode = false;
   /** A drag, rotate or resize of the selected element runs (the toolbar is hidden). */
   private elementGesture = false;
   /** Last reported toolbar anchor. */
@@ -176,6 +185,7 @@ export class CollageRenderer {
     this.transformer.setSnapGrid(scene.snapGrid);
     this.syncPhotos(scene);
     this.syncTexts(scene);
+    this.releaseUnusedImages(scene);
     this.orderByZ();
     this.syncCropMode(scene, previousPhotoId);
     this.applyInteractionState();
@@ -223,13 +233,31 @@ export class CollageRenderer {
   }
 
   /**
+   * Pick mode on/off: no element can be moved, the selected element keeps its selection frame
+   * without handles, texts do not listen (a photo below a text gets the click), double-click does
+   * nothing and only a click on a photo reports `onPickTarget`. Starting it ends a running crop
+   * mode (pending change committed).
+   */
+  setPickMode(on: boolean): void {
+    if (this.pickMode === on) {
+      return;
+    }
+    this.pickMode = on;
+    if (on) {
+      this.cropMode.end(true);
+    }
+    this.applyInteractionState();
+    this.updateToolbarAnchor();
+  }
+
+  /**
    * Starts crop mode for a placed photo and selects it (same as a double-click on it). Nothing in
-   * swap mode or when the photo is already in crop mode.
+   * swap mode, pick mode or when the photo is already in crop mode.
    */
   startCropMode(photoId: number): void {
     const view = this.views.get(photoId);
     const photo = this.scenePhoto(photoId);
-    if (this.swapMode || !view || !photo || this.cropMode.photoId === photoId) {
+    if (this.editsLocked || !view || !photo || this.cropMode.photoId === photoId) {
       return;
     }
     this.cropMode.start(view, photo);
@@ -273,8 +301,8 @@ export class CollageRenderer {
   }
 
   /**
-   * The source images that are loaded now (photo id → element; includes the bg photo, which uses
-   * the same entry as its photo). A snapshot; the elements stay owned by the renderer, so only
+   * The source images that are loaded now (photo id → element; includes the bg photo and the
+   * images of text fills, which use the same entry as their photo). A snapshot; the elements stay owned by the renderer, so only
    * read them (e.g. draw them), do not keep them after `destroy`.
    */
   loadedImages(): ReadonlyMap<number, HTMLImageElement> {
@@ -297,6 +325,11 @@ export class CollageRenderer {
     this.textViews.clear();
     this.navigator.destroy();
     this.stage.destroy();
+  }
+
+  /** Swap or pick mode: no element can be moved or edited on the canvas. */
+  private get editsLocked(): boolean {
+    return this.swapMode || this.pickMode;
   }
 
   /** Page, all placed photos and all texts (world mm); `null` before the first scene. */
@@ -349,16 +382,11 @@ export class CollageRenderer {
 
   /**
    * Updates the background view and requests the image of the bg photo from the cache (the bg photo
-   * may be not placed, so it has no photo view that would load it). The image of a former bg photo
-   * is forgotten unless its photo view still uses it.
+   * may be not placed, so it has no photo view that would load it).
    */
   private syncBackground(scene: Scene): void {
     const file = scene.background.imageFile;
     const photoId = file ? scene.background.image.photoId : null;
-    const previousId = this.backgroundPhotoId;
-    if (previousId !== null && previousId !== photoId && !this.views.has(previousId)) {
-      this.images.delete(previousId);
-    }
     this.backgroundPhotoId = photoId;
     this.background.setImage(file && photoId !== null ? this.images.get(photoId, file.url) : null);
     this.background.update(scene.page, scene.background);
@@ -378,7 +406,10 @@ export class CollageRenderer {
     }
   }
 
-  /** Removes views of texts that are gone, updates or creates the others and requests their fonts. */
+  /**
+   * Removes views of texts that are gone, updates or creates the others and requests their fonts
+   * and the images of their image fills.
+   */
   private syncTexts(scene: Scene): void {
     const ids = new Set(scene.texts.map((text) => text.id));
     for (const [id, view] of this.textViews) {
@@ -389,9 +420,33 @@ export class CollageRenderer {
     }
     for (const text of scene.texts) {
       const view = this.textViews.get(text.id) ?? this.createText(text);
+      const file = text.imageFile;
+      view.setImage(file ? this.images.get(file.photoId, file.url) : null);
       view.update(text.props, scene.page);
       this.fonts.request(view.fontFace);
     }
+  }
+
+  /**
+   * Forgets the images that no photo view, background or text uses any more (the three share one
+   * cache entry per photo).
+   */
+  private releaseUnusedImages(scene: Scene): void {
+    const used = new Set(scene.photos.map((photo) => photo.id));
+    if (this.backgroundPhotoId !== null) {
+      used.add(this.backgroundPhotoId);
+    }
+    for (const { imageFile } of scene.texts) {
+      if (imageFile) {
+        used.add(imageFile.photoId);
+      }
+    }
+    for (const photoId of this.imageIds) {
+      if (!used.has(photoId)) {
+        this.images.delete(photoId);
+      }
+    }
+    this.imageIds = used;
   }
 
   /**
@@ -433,17 +488,24 @@ export class CollageRenderer {
   /**
    * Handles and dragging follow the mode: in crop mode no element can be moved and the handles are
    * hidden; in swap mode no element can be moved and the selected photo shows only its selection
-   * frame; otherwise the selected photo or text has its handles. Also restores the overlay order.
+   * frame; in pick mode no element can be moved, the selected element shows only its frame and
+   * texts do not listen; otherwise the selected photo or text has its handles. Also restores the
+   * overlay order.
    */
   private applyInteractionState(): void {
     const cropping = this.cropMode.photoId !== null;
     for (const view of [...this.views.values(), ...this.textViews.values()]) {
-      view.setDraggable(!cropping && !this.swapMode);
+      view.setDraggable(!cropping && !this.editsLocked);
+    }
+    // In the pick mode the pointer goes through the texts to the photos below.
+    for (const view of this.textViews.values()) {
+      view.group.listening(!this.pickMode);
     }
     const selection = cropping ? null : (this.scene?.selection ?? null);
     const photo = selection?.kind === 'photo' ? this.views.get(selection.id) : undefined;
     const text = selection?.kind === 'text' ? this.textViews.get(selection.id) : undefined;
-    this.transformer.setHandlesEnabled(!this.swapMode);
+    this.transformer.setHandlesEnabled(!this.editsLocked);
+    this.textTransformer.setHandlesEnabled(!this.editsLocked);
     this.transformer.attach(photo ?? null);
     this.textTransformer.attach(this.swapMode ? null : (text ?? null));
     this.cropMode.raise();
@@ -468,10 +530,6 @@ export class CollageRenderer {
   private removePhoto(id: number): void {
     this.views.get(id)?.destroy();
     this.views.delete(id);
-    // The background view may still draw this image (see `backgroundPhotoId`).
-    if (id !== this.backgroundPhotoId) {
-      this.images.delete(id);
-    }
   }
 
   private createText(text: SceneText): TextView {
@@ -497,7 +555,14 @@ export class CollageRenderer {
     if (isBackground) {
       this.background.setImage(image);
     }
-    if (view || isBackground) {
+    let inText = false;
+    for (const text of this.scene?.texts ?? []) {
+      if (text.imageFile?.photoId === photoId) {
+        this.textViews.get(text.id)?.setImage(image);
+        inText = true;
+      }
+    }
+    if (view || isBackground || inText) {
       this.layer.batchDraw();
     }
   }
@@ -531,6 +596,10 @@ export class CollageRenderer {
       this.onSwapClick(target);
       return;
     }
+    if (this.pickMode) {
+      this.onPickClick(target);
+      return;
+    }
     if (this.cropMode.photoId !== null) {
       // In crop mode a click outside the frame only ends crop mode.
       if (!this.cropMode.contains(target)) {
@@ -549,12 +618,20 @@ export class CollageRenderer {
     }
   }
 
+  /** Pick mode: a click on a photo reports it; other clicks do nothing. */
+  private onPickClick(target: Konva.Node): void {
+    const view = this.viewOf(target);
+    if (view) {
+      this.callbacks.onPickTarget(view.id);
+    }
+  }
+
   /**
    * Double-click on a photo starts crop mode for it; on a text it requests text editing. Nothing in
-   * swap mode.
+   * swap and pick mode.
    */
   private onDoubleClick(target: Konva.Node): void {
-    if (this.swapMode) {
+    if (this.editsLocked) {
       return;
     }
     const textView = this.textViewOf(target);

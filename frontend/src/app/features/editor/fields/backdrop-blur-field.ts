@@ -1,4 +1,4 @@
-import { Component, computed, input, output } from '@angular/core';
+import { booleanAttribute, Component, computed, input, output } from '@angular/core';
 import { FormControl } from '@angular/forms';
 import { MatSliderModule } from '@angular/material/slider';
 import type { NumberLimits } from '../../../shared/number-limits';
@@ -21,9 +21,15 @@ export const BACKDROP_BLUR_LIMITS = { min: 0, max: 10, step: 0.5 } as const sati
   selector: 'app-backdrop-blur-field',
   imports: [MatSliderModule],
   template: `
-    <span class="slider-label" i18n="@@editor.color.backdropBlur">
-      Blur: {{ display() }} {{ lengthUnit().unit }}
-    </span>
+    @if (behindLetters()) {
+      <span class="slider-label" i18n="@@editor.text.backdropBlur">
+        Blur behind the letters: {{ display() }} {{ lengthUnit().unit }}
+      </span>
+    } @else {
+      <span class="slider-label" i18n="@@editor.color.backdropBlur">
+        Blur: {{ display() }} {{ lengthUnit().unit }}
+      </span>
+    }
     <mat-slider
       [min]="limits.min"
       [max]="limits.max"
@@ -59,6 +65,8 @@ export class BackdropBlurField {
   readonly control = input.required<FormControl<number>>();
   /** Display unit of the label with the collage DPI. */
   readonly lengthUnit = input.required<LengthUnit>();
+  /** For a text: the label says "Blur behind the letters" (an image fill has its own photo blur). */
+  readonly behindLetters = input(false, { transform: booleanAttribute });
   /** The blur in mm while the slider moves (not committed yet). */
   readonly previewed = output<number>();
   readonly committed = output<void>();

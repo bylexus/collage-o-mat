@@ -26,6 +26,7 @@ A Photo collage web app inspired by CollageIt! Pro, in Go / Angular.
 * Display lengths in mm or px
 * **Snap grid** to align photos and texts
 * **Text elements** with 16 bundled fonts
+* **Photo-filled text**: the letters show a photo of the collage (text as a mask), with zoom, position, opacity and photo blur
 * Undo/redo and auto-save
 * **Collage list with thumbnails**: card grid with a preview image per collage, updated automatically while you edit; sort by title or last change
 * Duplicate a collage (full, independent copy with all photos and texts)

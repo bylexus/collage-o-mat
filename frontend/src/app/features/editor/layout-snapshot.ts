@@ -39,7 +39,7 @@ export function takeSnapshot(
  * - the props of the snapshot for each current photo that is in it; photos deleted since are
  *   skipped (not restored), photos not in the snapshot (imported later) keep their props;
  * - the full text list of the snapshot (texts live only in the layout, so added and deleted
- *   texts are undone too).
+ *   texts are undone too); a fill photo of a text that was deleted since becomes `null`.
  *
  * Photos whose props do not change keep their object; the photo order stays.
  */
@@ -53,8 +53,27 @@ export function restoreSnapshot(
       const props = snapshot.props.get(photo.id);
       return props === undefined || props === photo.props ? photo : { ...photo, props };
     }),
-    texts: snapshot.texts,
+    texts: withoutMissingFillPhotos(snapshot.texts, photos),
   };
+}
+
+/**
+ * The texts without references to photos that are not in `photos`: the photo of such an image fill
+ * becomes `null`. Unchanged texts keep their object; returns `texts` itself if all are unchanged.
+ */
+export function withoutMissingFillPhotos(
+  texts: readonly CollageText[],
+  photos: readonly Photo[],
+): readonly CollageText[] {
+  const ids = new Set(photos.map((photo) => photo.id));
+  const result = texts.map((text) => {
+    const { imageFill } = text.props;
+    if (imageFill.photoId === null || ids.has(imageFill.photoId)) {
+      return text;
+    }
+    return { ...text, props: { ...text.props, imageFill: { ...imageFill, photoId: null } } };
+  });
+  return result.some((text, index) => text !== texts[index]) ? result : texts;
 }
 
 function withoutDeletedCentrePhoto(

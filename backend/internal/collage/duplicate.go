@@ -27,8 +27,8 @@ type DuplicateResult struct {
 // Duplicate copies the collage id of the user into a new collage of the
 // same user with the given name (validated like Rename). The copy gets the
 // settings, all photos (rows with props and a copy of each file) and all
-// texts (with new text ids). The photo ids in the settings are changed to
-// the ids of the copied photos (see remapSettingsPhotoIDs).
+// texts (with new text ids). The photo ids in the settings and in the text
+// props are changed to the ids of the copied photos (see remapPhotoIDs).
 //
 // A photo whose file is missing is skipped and counted in SkippedPhotos.
 // All other errors fail the whole copy: the database changes are rolled
@@ -72,7 +72,7 @@ func (s *Service) Duplicate(ctx context.Context, userID, id uint, name string) (
 		if err != nil {
 			return fmt.Errorf("copy photos of collage %d to collage %d: %w", src.ID, c.ID, err)
 		}
-		settings, changed, err := remapSettingsPhotoIDs(src.Settings, idMap)
+		settings, changed, err := remapPhotoIDs(src.Settings, settingsPhotoIDPaths, idMap)
 		if err != nil {
 			return fmt.Errorf("remap photo ids in settings of collage %d: %w", src.ID, err)
 		}
@@ -81,7 +81,7 @@ func (s *Service) Duplicate(ctx context.Context, userID, id uint, name string) (
 				return err
 			}
 		}
-		if err := s.copyTexts(ctx, src.ID, c.ID); err != nil {
+		if err := s.copyTexts(ctx, src.ID, c.ID, idMap); err != nil {
 			return err
 		}
 		if err := s.copyThumbnail(ctx, src, c.ID); err != nil {
@@ -164,8 +164,9 @@ func (s *Service) copyThumbnail(ctx context.Context, src *Collage, dstID uint) e
 }
 
 // copyTexts copies the texts of collage srcID into collage dstID with new
-// text ids and the same props.
-func (s *Service) copyTexts(ctx context.Context, srcID, dstID uint) error {
+// text ids. The props are the same, except for the photo ids at
+// textPhotoIDPaths, which are changed by idMap (see remapPhotoIDs).
+func (s *Service) copyTexts(ctx context.Context, srcID, dstID uint, idMap map[uint]uint) error {
 	texts, err := s.store.ListTexts(ctx, srcID)
 	if err != nil {
 		return err
@@ -176,34 +177,44 @@ func (s *Service) copyTexts(ctx context.Context, srcID, dstID uint) error {
 		if err != nil {
 			return err
 		}
-		rows[i] = CollageText{ID: textID, CollageID: dstID, Props: t.Props}
+		props, _, err := remapPhotoIDs(t.Props, textPhotoIDPaths, idMap)
+		if err != nil {
+			return fmt.Errorf("remap photo ids in text %s of collage %d: %w", t.ID, srcID, err)
+		}
+		rows[i] = CollageText{ID: textID, CollageID: dstID, Props: props}
 	}
 	return s.store.ReplaceTexts(ctx, dstID, rows)
 }
 
-// settingsPhotoIDPaths are the paths of the photo ids in the collage
-// settings. They mirror the settings model of the frontend
-// (frontend/src/app/core/models/collage.ts: CenterSettings.centerPhotoId
-// and ImageBackgroundSettings.photoId); a new photo id field there must be
-// added here too, else a duplicate keeps the id of the source collage.
-var settingsPhotoIDPaths = [][]string{
-	{"center", "centerPhotoId"},
-	{"background", "image", "photoId"},
-}
+// settingsPhotoIDPaths and textPhotoIDPaths are the paths of the photo ids
+// in the collage settings and in the props of an overlay text. They mirror
+// the models of the frontend (frontend/src/app/core/models/collage.ts:
+// CenterSettings.centerPhotoId, ImageBackgroundSettings.photoId and
+// ImageFillSettings.photoId, the imageFill of a text); a new photo id field
+// there must be added here too, else a duplicate keeps the id of the source
+// collage.
+var (
+	settingsPhotoIDPaths = [][]string{
+		{"center", "centerPhotoId"},
+		{"background", "image", "photoId"},
+	}
+	textPhotoIDPaths = [][]string{
+		{"imageFill", "photoId"},
+	}
+)
 
-// remapSettingsPhotoIDs returns settings with the photo ids at
-// settingsPhotoIDPaths changed by idMap (old id -> new id). A number that
-// is not in idMap becomes null; null stays null; a missing path, or a path
-// through a value that is not an object, stays as it is. All other values
-// are kept. changed reports whether a value was changed; if not, settings
-// is returned as is. settings must be a JSON object.
-func remapSettingsPhotoIDs(settings jsoncol.JSON, idMap map[uint]uint) (jsoncol.JSON, bool, error) {
+// remapPhotoIDs returns doc with the photo ids at paths changed by idMap
+// (old id -> new id). A number that is not in idMap becomes null; null stays
+// null; a missing path, or a path through a value that is not an object,
+// stays as it is. All other values are kept. changed reports whether a value
+// was changed; if not, doc is returned as is. doc must be a JSON object.
+func remapPhotoIDs(doc jsoncol.JSON, paths [][]string, idMap map[uint]uint) (jsoncol.JSON, bool, error) {
 	var root map[string]json.RawMessage
-	if err := json.Unmarshal(settings, &root); err != nil {
-		return nil, false, fmt.Errorf("decode settings: %w", err)
+	if err := json.Unmarshal(doc, &root); err != nil {
+		return nil, false, fmt.Errorf("decode json: %w", err)
 	}
 	changed := false
-	for _, p := range settingsPhotoIDPaths {
+	for _, p := range paths {
 		c, err := remapPath(root, p, idMap)
 		if err != nil {
 			return nil, false, err
@@ -211,7 +222,7 @@ func remapSettingsPhotoIDs(settings jsoncol.JSON, idMap map[uint]uint) (jsoncol.
 		changed = changed || c
 	}
 	if !changed {
-		return settings, false, nil
+		return doc, false, nil
 	}
 	out, err := jsoncol.From(root)
 	if err != nil {
@@ -220,7 +231,7 @@ func remapSettingsPhotoIDs(settings jsoncol.JSON, idMap map[uint]uint) (jsoncol.
 	return out, true, nil
 }
 
-// remapPath remaps the photo id at path in obj (see remapSettingsPhotoIDs)
+// remapPath remaps the photo id at path in obj (see remapPhotoIDs)
 // and reports whether it changed obj.
 func remapPath(obj map[string]json.RawMessage, path []string, idMap map[uint]uint) (bool, error) {
 	raw, ok := obj[path[0]]
@@ -238,7 +249,7 @@ func remapPath(obj map[string]json.RawMessage, path []string, idMap map[uint]uin
 		}
 		b, err := json.Marshal(child)
 		if err != nil {
-			return false, fmt.Errorf("encode settings %q: %w", path[0], err)
+			return false, fmt.Errorf("encode json %q: %w", path[0], err)
 		}
 		obj[path[0]] = b
 		return true, nil

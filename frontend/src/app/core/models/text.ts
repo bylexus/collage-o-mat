@@ -1,5 +1,5 @@
 /** Overlay text DTOs of a collage (table `collage_texts`, JSON `props`). */
-import type { FillSettings } from './collage';
+import type { TextFillSettings } from './collage';
 import type { Shadow } from './shadow';
 
 /** Fonts bundled with the app (self-hosted `@fontsource` packages). Value = CSS font family. */
@@ -36,10 +36,10 @@ export interface TextOutline {
 
 /**
  * The `props` JSON document of an overlay text. All lengths in mm, page origin top-left. The fill of
- * the letters is a `FillSettings` (solid colour or gradient); texts saved before `fillType` and
- * `gradient` existed get a solid colour on load (`normalizeText`).
+ * the letters is a `TextFillSettings` (solid colour, gradient or image); texts saved before a fill
+ * value existed get its default on load (`normalizeText`).
  */
-export interface TextProps extends FillSettings {
+export interface TextProps extends TextFillSettings {
   /** Multi-line text (`\n` separates lines); never empty in a saved layout. */
   text: string;
   fontFamily: TextFontFamily;

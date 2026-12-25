@@ -22,6 +22,7 @@ import {
   ScenePhoto,
   scenePhotos,
   SceneText,
+  sceneTexts,
 } from './scene';
 import { textFontFace, TextView } from './text-view';
 import { frameBounds, rectsOverlap } from './viewport';
@@ -45,7 +46,7 @@ function loadedOrLoad(
 /** Photo id → loaded source image. */
 type LoadedImages = ReadonlyMap<number, HTMLImageElement>;
 
-/** The loaded source images of the scene: the photos and the bg photo (`null`: none). */
+/** The loaded source images of the scene: photos (also of text fills) and bg photo (`null`: none). */
 interface SceneImages {
   photos: LoadedImages;
   background: HTMLImageElement | null;
@@ -55,7 +56,8 @@ interface SceneImages {
  * Renders the page (only the page area, no selection, no workspace) at `options.dpi` and encodes it
  * as PNG or JPG. Rejects with `ExportError` (`tooLarge`, `browserLimit`, `imageLoad`).
  *
- * Steps: size check → load the photo images, the bg photo image and the text fonts → draw the scene with the editor's
+ * Steps: size check → load the photo images (also of text fills), the bg photo image and the text
+ * fonts → draw the scene with the editor's
  * views (`PhotoView`, `TextView`) on an offscreen Konva stage of exactly the image size → encode.
  * Elements beside the page are outside the canvas and so not in the image; photos that do not
  * touch the page are not even loaded.
@@ -112,7 +114,7 @@ async function renderScene(
   const scene = exportScene(content);
   // Load first, then allocate the (large) canvas: it is not held while the loads run.
   const [photos, background] = await Promise.all([
-    loadPhotoImages(scene.photos, preloaded),
+    loadPhotoImages(photoFiles(scene), preloaded),
     loadBackgroundImage(scene.background, preloaded),
   ]);
   const images: SceneImages = { photos, background };
@@ -141,15 +143,29 @@ function exportScene(content: ExportContent): Scene {
     photos: scenePhotos(content.photos, content.collageId).filter((photo) =>
       rectsOverlap(frameBounds(photo.props), page),
     ),
-    texts: content.texts,
+    texts: sceneTexts(content.texts, content.photos, content.collageId),
     selection: null,
     snapGrid: null,
   };
 }
 
-/** Loads the source images of all photos; rejects with `ExportError('imageLoad')` on the first failure. */
+/** A photo source file to load. */
+type PhotoFile = Pick<ScenePhoto, 'id' | 'url'>;
+
+/** The source files of the drawn photos and of the text image fills, each photo once. */
+function photoFiles(scene: Scene): PhotoFile[] {
+  const urls = new Map(scene.photos.map((photo) => [photo.id, photo.url]));
+  for (const { imageFile } of scene.texts) {
+    if (imageFile) {
+      urls.set(imageFile.photoId, imageFile.url);
+    }
+  }
+  return [...urls].map(([id, url]) => ({ id, url }));
+}
+
+/** Loads the source images of the photos; rejects with `ExportError('imageLoad')` on the first failure. */
 async function loadPhotoImages(
-  photos: readonly ScenePhoto[],
+  photos: readonly PhotoFile[],
   preloaded?: PreloadedImages,
 ): Promise<LoadedImages> {
   const entries = await Promise.all(
@@ -244,7 +260,7 @@ function drawScene(layer: Konva.Layer, scene: Scene, images: SceneImages, size: 
     layer.add(
       element.kind === 'photo'
         ? photoGroup(element.photo, scene, images.photos)
-        : textGroup(element.text, scene),
+        : textGroup(element.text, scene, images.photos),
     );
   }
   layer.draw();
@@ -270,12 +286,14 @@ function photoGroup(photo: ScenePhoto, scene: Scene, images: LoadedImages): Konv
 }
 
 /**
- * A static text view. The fonts are loaded before the views are created, so Konva measures and
+ * A static text view with the loaded image of its image fill. The fonts are loaded before the views are created, so Konva measures and
  * wraps the text with the real font metrics; `relayout` makes sure of it anyway.
  */
-function textGroup(text: SceneText, scene: Scene): Konva.Group {
+function textGroup(text: SceneText, scene: Scene, images: LoadedImages): Konva.Group {
   const view = new TextView(text.id);
   view.update(text.props, scene.page);
+  const image = text.imageFile ? images.get(text.imageFile.photoId) : undefined;
+  view.setImage(image ?? null);
   view.relayout();
   return view.group;
 }

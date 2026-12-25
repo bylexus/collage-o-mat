@@ -53,7 +53,7 @@ import { SaveStatusIndicator } from './save-status-indicator';
 import { ArrangementSettingsDialogService } from './settings-panel/arrangement-settings-dialog.service';
 import { CollageSettingsPanel } from './settings-panel/collage-settings-panel';
 import { SnapGridPopover } from './snap-grid/snap-grid-popover';
-import { SelectionToolbar } from './toolbar/selection-toolbar';
+import { SelectionToolbar, TextEditRequest } from './toolbar/selection-toolbar';
 import { undoRedoCommand, undoRedoShortcutLabels } from './undo-shortcut';
 import { UPLOAD_MIME_TYPES, uploadBatch, UploadBatchState } from './upload/upload-batch';
 import { uploadFailureMessage } from './upload/upload-failure-message';
@@ -90,7 +90,7 @@ const LEAVE_TIMEOUT_MS = 5000;
   host: {
     '(window:beforeunload)': 'warnIfUnsaved($event)',
     '(window:keydown)': 'handleUndoRedoKey($event)',
-    '(window:keydown.escape)': 'endSwapOnEscape($event)',
+    '(window:keydown.escape)': 'endModeOnEscape($event)',
     '(document:visibilitychange)': 'updateThumbnailIfHidden()',
   },
 })
@@ -118,11 +118,11 @@ export class EditorPage {
   protected readonly toolbarAnchor = signal<Point | null>(null);
 
   /**
-   * Id of the text whose "Edit text" popover the selection toolbar opens as soon as it shows the
-   * text ("Add text", double-click); `null` if none. Cleared when the popover is open or another
-   * element is selected.
+   * Text whose "Edit text" popover the selection toolbar opens as soon as it shows the text ("Add
+   * text", double-click, end of the pick mode); `null` if none. Cleared when the popover is open or
+   * another element is selected.
    */
-  protected readonly pendingTextEdit = signal<string | null>(null);
+  protected readonly pendingTextEdit = signal<TextEditRequest | null>(null);
 
   protected readonly pageLabel = computed(() => {
     const settings = this.store.settings();
@@ -258,11 +258,24 @@ export class EditorPage {
     return $localize`:@@editor.swapHint:Swap the selected photo with another photo`;
   });
 
+  /**
+   * Id of the text of the pick mode (the selected text when the mode started), or `null`. Reset by
+   * the auto-end effect (see constructor), so the mode cannot come back. Swap and pick mode need a
+   * different selection (photo / text), so they are never on together.
+   */
+  private readonly pickTextId = signal<string | null>(null);
+
+  /** Pick mode (click on a photo sets the fill photo) is on: its text is still selected. */
+  protected readonly picking = computed(() => {
+    const textId = this.pickTextId();
+    return textId !== null && this.store.selectedText()?.id === textId;
+  });
+
   constructor() {
     // A pending "Edit text" request ends when its text is no longer selected.
     effect(() => {
       const pending = this.pendingTextEdit();
-      if (pending !== null && this.store.selectedText()?.id !== pending) {
+      if (pending !== null && this.store.selectedText()?.id !== pending.id) {
         this.pendingTextEdit.set(null);
       }
     });
@@ -271,6 +284,12 @@ export class EditorPage {
     effect(() => {
       if (this.swapSourceId() !== null && !this.swapping()) {
         this.swapSourceId.set(null);
+      }
+    });
+    // Auto-end of the pick mode: the text is no longer selected (e.g. "Add text", undo/redo).
+    effect(() => {
+      if (this.pickTextId() !== null && !this.picking()) {
+        this.pickTextId.set(null);
       }
     });
     // The thumbnail job draws the images that the canvas has loaded already.
@@ -516,15 +535,45 @@ export class EditorPage {
   }
 
   /**
-   * Esc ends the swap mode; not while a dialog is open or when another element has already used
-   * the key (e.g. the snap grid popover closes).
+   * Starts the pick mode for the selected text, or ends it. The text can be gone already: the
+   * commit before the start deletes a text without visible characters.
    */
-  protected endSwapOnEscape(event: Event): void {
-    if (!this.swapping() || event.defaultPrevented || this.dialog.openDialogs.length > 0) {
+  protected togglePickPhoto(): void {
+    if (this.picking()) {
+      this.endPick();
+      return;
+    }
+    const text = this.store.selectedText();
+    if (text) {
+      this.pendingTextEdit.set(null);
+      this.pickTextId.set(text.id);
+    }
+  }
+
+  /** Pick mode: a photo was clicked; it becomes the fill photo of the text and the mode ends. */
+  protected pickFillPhoto(photoId: number): void {
+    const textId = this.pickTextId();
+    if (textId !== null && this.picking()) {
+      this.store.setTextFillPhoto(textId, photoId);
+      this.endPick();
+    }
+  }
+
+  /**
+   * Esc ends the swap or pick mode; not while a dialog is open or when another element has already
+   * used the key (e.g. the snap grid popover closes).
+   */
+  protected endModeOnEscape(event: Event): void {
+    const active = this.swapping() || this.picking();
+    if (!active || event.defaultPrevented || this.dialog.openDialogs.length > 0) {
       return;
     }
     event.preventDefault();
-    this.swapSourceId.set(null);
+    if (this.picking()) {
+      this.endPick();
+    } else {
+      this.swapSourceId.set(null);
+    }
   }
 
   /** Crop button of the selection toolbar: same as a double-click on the photo. */
@@ -534,13 +583,13 @@ export class EditorPage {
 
   /** Adds a text and opens its "Edit text" popover with the focus in the text area. */
   protected addText(): void {
-    this.pendingTextEdit.set(this.store.addText());
+    this.pendingTextEdit.set({ id: this.store.addText(), focus: true });
   }
 
   /** Double-click on a text: selects it and opens its "Edit text" popover (focus in the text). */
   protected editText(id: string): void {
     this.store.select({ kind: 'text', id });
-    this.pendingTextEdit.set(id);
+    this.pendingTextEdit.set({ id, focus: true });
   }
 
   /** Undo/redo shortcuts; not while a dialog is open or a form field has the focus. */
@@ -596,6 +645,15 @@ export class EditorPage {
   protected updateThumbnailIfHidden(): void {
     if (document.visibilityState === 'hidden') {
       this.store.updateThumbnailOnHide();
+    }
+  }
+
+  /** Ends the pick mode and opens the "Edit text" popover again, without the focus in the text. */
+  private endPick(): void {
+    const id = this.pickTextId();
+    this.pickTextId.set(null);
+    if (id !== null) {
+      this.pendingTextEdit.set({ id, focus: false });
     }
   }
 

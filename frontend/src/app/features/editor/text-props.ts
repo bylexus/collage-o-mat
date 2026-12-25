@@ -1,7 +1,12 @@
 // Overlay text props: defaults of a new text and comparisons. Pure functions: no Angular, no DOM.
-import { defaultGradient, normalizeFill, PageSize } from '../../core/models/collage';
+import {
+  defaultGradient,
+  defaultImageFill,
+  normalizeTextFill,
+  PageSize,
+} from '../../core/models/collage';
 import type { CollageText, TextOutline, TextProps } from '../../core/models/text';
-import { sameFill } from './fill';
+import { sameTextFill } from './fill';
 import { sameShadow } from './shadow';
 
 /** Width of the text box of a new text as part of the page width. */
@@ -20,6 +25,7 @@ export function newTextProps(text: string, page: PageSize, z: number): TextProps
     fillType: 'color',
     color: '#000000',
     gradient: defaultGradient(),
+    imageFill: defaultImageFill(),
     bold: false,
     italic: false,
     align: 'center',
@@ -44,18 +50,19 @@ export function newTextProps(text: string, page: PageSize, z: number): TextProps
 /**
  * The text as loaded, with the values that older saved texts do not have: a missing or invalid
  * `backdropBlurMm` is 0 (no blur), a missing or invalid fill value gives a solid black fill or the
- * default gradient value. Returns the same object if nothing is missing.
+ * default gradient or image fill value. Returns the same object if nothing is missing.
  */
 export function normalizeText(text: CollageText): CollageText {
   const { props } = text;
   const blurMm: unknown = props.backdropBlurMm;
   const hasBlur = typeof blurMm === 'number' && Number.isFinite(blurMm);
-  const fill = normalizeFill(props, {
+  const fill = normalizeTextFill(props, {
     fillType: 'color',
     color: '#000000',
     gradient: defaultGradient(),
+    imageFill: defaultImageFill(),
   });
-  if (hasBlur && props.gradient && sameFill(fill, props)) {
+  if (hasBlur && props.gradient && props.imageFill && sameTextFill(fill, props)) {
     return text;
   }
   return { ...text, props: { ...props, ...fill, backdropBlurMm: hasBlur ? blurMm : 0 } };
@@ -73,7 +80,7 @@ export function sameTextProps(a: TextProps, b: TextProps): boolean {
     (a.text === b.text &&
       a.fontFamily === b.fontFamily &&
       a.fontSizePt === b.fontSizePt &&
-      sameFill(a, b) &&
+      sameTextFill(a, b) &&
       a.bold === b.bold &&
       a.italic === b.italic &&
       a.align === b.align &&

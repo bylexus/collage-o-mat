@@ -8,7 +8,8 @@ import type {
   PhotoProps,
 } from '../../../core/models/photo';
 import type { Shadow } from '../../../core/models/shadow';
-import type { TextProps } from '../../../core/models/text';
+import type { CollageText, TextProps } from '../../../core/models/text';
+import { hasImageFill } from '../fill';
 import type { EditorSelection } from '../selection';
 import { finiteOr } from '../geometry/numbers';
 import type { SnapGrid } from '../geometry/snap-grid';
@@ -29,6 +30,10 @@ export interface ScenePhoto {
 export interface SceneText {
   id: string;
   props: TextProps;
+  /**
+   * Photo and file URL of the image fill; set only when the type is `image` and the photo exists.
+   */
+  imageFile?: { photoId: number; url: string };
 }
 
 /** The page background as the renderer needs it. */
@@ -96,6 +101,24 @@ export function sceneBackground(
       image: { widthPx: photo.widthPx, heightPx: photo.heightPx },
     },
   };
+}
+
+/**
+ * The texts as scene texts: with an image fill whose photo is in `photos` (placed or not),
+ * `imageFile` is that photo and its file URL.
+ */
+export function sceneTexts(
+  texts: readonly CollageText[],
+  photos: readonly Photo[],
+  collageId: number,
+): SceneText[] {
+  return texts.map(({ id, props }): SceneText => {
+    const photoId = hasImageFill(props) ? props.imageFill.photoId : null;
+    if (photoId === null || !photos.some((photo) => photo.id === photoId)) {
+      return { id, props };
+    }
+    return { id, props, imageFile: { photoId, url: photoFileUrl(collageId, photoId) } };
+  });
 }
 
 /** A photo or a text of the scene (photos and texts share one z scale). */

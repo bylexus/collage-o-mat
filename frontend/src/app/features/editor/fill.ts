@@ -1,5 +1,10 @@
-// Comparisons and colours of a fill (solid colour or gradient). Pure functions: no Angular, no Konva.
-import type { FillSettings, GradientSettings } from '../../core/models/collage';
+// Comparisons and colours of a fill (solid colour, gradient or image). Pure functions: no Angular, no Konva.
+import type {
+  FillSettings,
+  GradientSettings,
+  ImageFillSettings,
+  TextFillSettings,
+} from '../../core/models/collage';
 import { colorOpacityPercent, joinColorAlpha } from './fields/color-alpha';
 
 /** The colours in use: the solid colour, or From and To of the gradient. */
@@ -44,4 +49,50 @@ export function sameGradient(a: GradientSettings, b: GradientSettings): boolean 
 /** True if type, colour and gradient are equal (also the values that are not in use). */
 export function sameFill(a: FillSettings, b: FillSettings): boolean {
   return a.fillType === b.fillType && a.color === b.color && sameGradient(a.gradient, b.gradient);
+}
+
+/**
+ * The fill of a text without its image: the colour or gradient in use, or the solid colour for the
+ * type `image` (drawn while there is no image).
+ */
+export function fillWithoutImage(fill: TextFillSettings): FillSettings {
+  const { fillType, color, gradient } = fill;
+  return { fillType: fillType === 'image' ? 'color' : fillType, color, gradient };
+}
+
+/** True if the type is `image` and a photo is selected. */
+export function hasImageFill(fill: TextFillSettings): boolean {
+  return fill.fillType === 'image' && fill.imageFill.photoId !== null;
+}
+
+/**
+ * True if something shows through the letters: the image in use, or without an image a colour in
+ * use, is not opaque.
+ */
+export function isTextFillTransparent(fill: TextFillSettings): boolean {
+  return hasImageFill(fill)
+    ? fill.imageFill.opacityPercent < 100
+    : isFillTransparent(fillWithoutImage(fill));
+}
+
+/** True if all values of the image fills are equal. */
+export function sameImageFill(a: ImageFillSettings, b: ImageFillSettings): boolean {
+  return (
+    a.photoId === b.photoId &&
+    a.zoom === b.zoom &&
+    a.xPercent === b.xPercent &&
+    a.yPercent === b.yPercent &&
+    a.opacityPercent === b.opacityPercent &&
+    a.blurMm === b.blurMm
+  );
+}
+
+/** True if all values of the text fills are equal (also the values that are not in use). */
+export function sameTextFill(a: TextFillSettings, b: TextFillSettings): boolean {
+  return (
+    a.fillType === b.fillType &&
+    a.color === b.color &&
+    sameGradient(a.gradient, b.gradient) &&
+    sameImageFill(a.imageFill, b.imageFill)
+  );
 }
