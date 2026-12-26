@@ -192,6 +192,7 @@
     "editor.zoom.out": "Verkleinern",
     "editor.zoom.in": "Vergrössern",
     "editor.zoom.fit": "Einpassen",
+    "editor.canvas.panHint": "{$key}+Ziehen verschiebt die Ansicht",
     "editor.back": "Zurück zu den Collagen",
     "editor.photoCount": " {$ICU} ",
     "7249985366903119493": "{VAR_PLURAL, plural, =0 {keine Fotos} =1 {1 Foto} other {{INTERPOLATION} Fotos}}",

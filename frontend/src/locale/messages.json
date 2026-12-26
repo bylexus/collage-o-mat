@@ -192,6 +192,7 @@
     "editor.zoom.out": "Zoom out",
     "editor.zoom.in": "Zoom in",
     "editor.zoom.fit": "Zoom to fit",
+    "editor.canvas.panHint": "{$key}+drag to move canvas",
     "editor.back": "Back to collages",
     "editor.photoCount": " {$ICU} ",
     "7249985366903119493": "{VAR_PLURAL, plural, =0 {no photos} =1 {1 photo} other {{INTERPOLATION} photos}}",

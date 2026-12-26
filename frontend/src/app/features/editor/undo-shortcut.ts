@@ -1,4 +1,5 @@
 // Keyboard shortcuts of undo/redo. Pure functions on DOM events: no Angular.
+import { isApplePlatform } from './platform';
 
 export type UndoRedoCommand = 'undo' | 'redo';
 
@@ -31,8 +32,4 @@ function isEditable(target: EventTarget | null): boolean {
     target instanceof HTMLElement &&
     (target.isContentEditable || target.matches('input, textarea, select'))
   );
-}
-
-function isApplePlatform(): boolean {
-  return /Mac|iPhone|iPad/.test(navigator.userAgent);
 }

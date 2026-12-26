@@ -1,6 +1,7 @@
 // Pan and zoom of the editor stage. Plain class without Angular; owned by `CollageRenderer`.
 import type Konva from 'konva/lib/Core';
 import type { KonvaEventObject } from 'konva/lib/Node';
+import { isApplePlatform } from '../platform';
 import { pointInElement } from './pointer';
 import type { PressGestureTracker } from './press-gesture';
 import {
@@ -23,7 +24,7 @@ const EVENT_NAMESPACE = '.navigator';
 const FIT_MARGIN_PX = 24;
 /** Zoom factor of one zoom button step. */
 const ZOOM_BUTTON_STEP = 1.25;
-/** Pointer movement (screen px) after which a press on the empty workspace becomes a pan. */
+/** Pointer movement (screen px) after which a press becomes a pan. */
 const PAN_THRESHOLD_PX = 4;
 /** `MouseEvent.button` of the primary (left) button. */
 const PRIMARY_BUTTON = 0;
@@ -48,7 +49,7 @@ export interface StageNavigatorOptions {
   interceptWheel?: (pointer: Point, deltaYPx: number) => boolean;
 }
 
-/** A press of the primary button on the empty workspace. */
+/** A press of the primary button that can become a pan (empty workspace, or pan key held). */
 interface PressGesture {
   pointerId: number;
   /** Client px of the press. */
@@ -67,6 +68,9 @@ interface PressGesture {
  * - Plain wheel events go to `interceptWheel` first (crop mode zooms the crop over the frame).
  * - Dragging the empty workspace (page included, photos excluded) pans; the cursor shows grab /
  *   grabbing. A press without movement stays a click (a pan is marked in `PressGestureTracker`).
+ * - Dragging with the pan key held (Cmd on Apple platforms, else Ctrl) pans from everywhere, also over
+ *   photos, texts, handles and in crop mode. Konva does not get such a press, so it selects and moves
+ *   nothing; without movement it does nothing.
  * - Zoom buttons zoom around the view centre.
  * - Resize: until the user moves the view (and again after each "zoom to fit") the content is
  *   fitted again; after a manual pan or zoom, the zoom stays and the view centre stays in place.
@@ -83,8 +87,15 @@ export class StageNavigator {
     private readonly options: StageNavigatorOptions,
   ) {
     this.container.addEventListener('wheel', this.onWheel, { passive: false });
+    // Capture phase on the container: runs before the Konva listeners on the stage content. Konva
+    // starts element drags and transforms on mousedown / touchstart, so these are kept from it too.
+    this.container.addEventListener('pointerdown', this.onPanKeyPointerDown, true);
+    this.container.addEventListener('mousedown', this.onPanKeyPress, true);
+    this.container.addEventListener('touchstart', this.onPanKeyPress, true);
     stage.on(`pointerdown${EVENT_NAMESPACE}`, (event) => this.onPointerDown(event));
-    stage.on(`pointermove${EVENT_NAMESPACE}`, (event) => this.updateHoverCursor(event.target));
+    stage.on(`pointermove${EVENT_NAMESPACE}`, (event) =>
+      this.updateHoverCursor(event.target, isPanKeyHeld(event.evt)),
+    );
     stage.on(`pointerleave${EVENT_NAMESPACE}`, () => this.updateHoverCursor(null));
   }
 
@@ -132,6 +143,9 @@ export class StageNavigator {
   /** Removes the DOM listeners (the Konva listeners go with the stage). */
   destroy(): void {
     this.container.removeEventListener('wheel', this.onWheel);
+    this.container.removeEventListener('pointerdown', this.onPanKeyPointerDown, true);
+    this.container.removeEventListener('mousedown', this.onPanKeyPress, true);
+    this.container.removeEventListener('touchstart', this.onPanKeyPress, true);
     this.stopTrackingPress();
   }
 
@@ -179,13 +193,35 @@ export class StageNavigator {
     }
   };
 
+  /** A press with the pan key held: pans, whatever is below the pointer. */
+  private readonly onPanKeyPointerDown = (event: PointerEvent): void => {
+    if (event.button === PRIMARY_BUTTON && isPanKeyHeld(event)) {
+      event.stopPropagation();
+      this.startPress(event);
+    }
+  };
+
+  /** Keeps the mouse / touch event of a press with the pan key from Konva (no drag, no click). */
+  private readonly onPanKeyPress = (event: MouseEvent | TouchEvent): void => {
+    const primary = !('button' in event) || event.button === PRIMARY_BUTTON;
+    if (primary && isPanKeyHeld(event)) {
+      event.stopPropagation();
+    }
+  };
+
   private onPointerDown(event: KonvaEventObject<PointerEvent>): void {
-    const evt = event.evt;
-    if (event.target !== this.stage || evt.button !== PRIMARY_BUTTON || this.press) {
+    if (event.target === this.stage && event.evt.button === PRIMARY_BUTTON) {
+      this.startPress(event.evt);
+    }
+  }
+
+  /** Tracks a press that becomes a pan when the pointer moves; ignored while another one runs. */
+  private startPress(event: PointerEvent): void {
+    if (this.press) {
       return;
     }
-    const point = clientPoint(evt);
-    this.press = { pointerId: evt.pointerId, start: point, last: point, panning: false };
+    const point = clientPoint(event);
+    this.press = { pointerId: event.pointerId, start: point, last: point, panning: false };
     // On the window: the pan goes on when the pointer leaves the canvas.
     window.addEventListener('pointermove', this.onPressMove);
     window.addEventListener('pointerup', this.onPressEnd);
@@ -228,12 +264,15 @@ export class StageNavigator {
     window.removeEventListener('pointercancel', this.onPressEnd);
   }
 
-  /** Grab cursor over the empty workspace, default over photos and outside; kept while panning. */
-  private updateHoverCursor(target: Konva.Node | null): void {
+  /**
+   * Grab cursor over the empty workspace (with the pan key held: everywhere), default over photos
+   * and outside; kept while panning.
+   */
+  private updateHoverCursor(target: Konva.Node | null, panKeyHeld = false): void {
     if (this.press?.panning) {
       return;
     }
-    this.setCursor(target === this.stage ? CURSOR_GRAB : CURSOR_DEFAULT);
+    this.setCursor(panKeyHeld || target === this.stage ? CURSOR_GRAB : CURSOR_DEFAULT);
   }
 
   private setCursor(cursor: string): void {
@@ -253,6 +292,11 @@ function wheelDeltaPx(delta: number, deltaMode: number, pagePx: number): number 
     default:
       return delta;
   }
+}
+
+/** True if the key that pans from everywhere is held: Cmd on Apple platforms, Ctrl on others. */
+function isPanKeyHeld(event: MouseEvent | TouchEvent): boolean {
+  return isApplePlatform() ? event.metaKey : event.ctrlKey;
 }
 
 function clientPoint(event: MouseEvent): Point {

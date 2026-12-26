@@ -18,6 +18,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { CollageSettings, PageSize } from '../../../core/models/collage';
 import type { Photo, PhotoProps } from '../../../core/models/photo';
 import type { CollageText, TextProps } from '../../../core/models/text';
+import { isApplePlatform } from '../platform';
 import type { EditorSelection } from '../selection';
 import { CollageRenderer, CropModeState, Scene } from './collage-renderer';
 import type { MirrorAxis } from './crop-mode';
@@ -44,7 +45,7 @@ export interface TextChange {
  * Konva canvas of the editor (presentational): draws the page, the placed photos and the overlay
  * texts, reports the selection, committed photo edits (move, rotate, resize, crop), committed text
  * edits (move, rotate, box width), text edit requests (double-click) and the target photo of the
- * swap mode and the photo of the pick mode, reports the anchor of the selection toolbar, and shows the zoom controls and the crop
+ * swap mode and the photo of the pick mode, reports the anchor of the selection toolbar, and shows the zoom controls with a pan hint and the crop
  * mode panel (zoom, rotation, mirror). Fills its container. The view is zoomed to fit on the first render and when the
  * page size or orientation changes. All canvas input is handled by the renderer (see
  * `CollageRenderer`).
@@ -72,49 +73,52 @@ export interface TextChange {
         (resetOrientation)="resetCropOrientation()"
       />
     }
-    <div
-      class="zoom-controls"
-      role="toolbar"
-      i18n-aria-label="@@editor.zoom.controls"
-      aria-label="Zoom"
-    >
-      <button
-        matIconButton
-        type="button"
-        (click)="zoomOut()"
-        i18n-aria-label="@@editor.zoom.out"
-        aria-label="Zoom out"
-        i18n-matTooltip="@@editor.zoom.out"
-        matTooltip="Zoom out"
-        matTooltipPosition="above"
+    <div class="canvas-footer">
+      <span class="pan-hint">{{ panHint }}</span>
+      <div
+        class="zoom-controls"
+        role="toolbar"
+        i18n-aria-label="@@editor.zoom.controls"
+        aria-label="Zoom"
       >
-        <mat-icon>remove</mat-icon>
-      </button>
-      <span class="zoom-level">{{ zoom() | percent: '1.0-0' }}</span>
-      <button
-        matIconButton
-        type="button"
-        (click)="zoomIn()"
-        i18n-aria-label="@@editor.zoom.in"
-        aria-label="Zoom in"
-        i18n-matTooltip="@@editor.zoom.in"
-        matTooltip="Zoom in"
-        matTooltipPosition="above"
-      >
-        <mat-icon>add</mat-icon>
-      </button>
-      <button
-        matIconButton
-        type="button"
-        (click)="zoomToFit()"
-        i18n-aria-label="@@editor.zoom.fit"
-        aria-label="Zoom to fit"
-        i18n-matTooltip="@@editor.zoom.fit"
-        matTooltip="Zoom to fit"
-        matTooltipPosition="above"
-      >
-        <mat-icon>fit_screen</mat-icon>
-      </button>
+        <button
+          matIconButton
+          type="button"
+          (click)="zoomOut()"
+          i18n-aria-label="@@editor.zoom.out"
+          aria-label="Zoom out"
+          i18n-matTooltip="@@editor.zoom.out"
+          matTooltip="Zoom out"
+          matTooltipPosition="above"
+        >
+          <mat-icon>remove</mat-icon>
+        </button>
+        <span class="zoom-level">{{ zoom() | percent: '1.0-0' }}</span>
+        <button
+          matIconButton
+          type="button"
+          (click)="zoomIn()"
+          i18n-aria-label="@@editor.zoom.in"
+          aria-label="Zoom in"
+          i18n-matTooltip="@@editor.zoom.in"
+          matTooltip="Zoom in"
+          matTooltipPosition="above"
+        >
+          <mat-icon>add</mat-icon>
+        </button>
+        <button
+          matIconButton
+          type="button"
+          (click)="zoomToFit()"
+          i18n-aria-label="@@editor.zoom.fit"
+          aria-label="Zoom to fit"
+          i18n-matTooltip="@@editor.zoom.fit"
+          matTooltip="Zoom to fit"
+          matTooltipPosition="above"
+        >
+          <mat-icon>fit_screen</mat-icon>
+        </button>
+      </div>
     </div>
   `,
   styles: `
@@ -141,10 +145,36 @@ export interface TextChange {
       transform: translateX(-50%);
     }
 
-    .zoom-controls {
+    .canvas-footer {
       position: absolute;
       right: 12px;
       bottom: 12px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      /* Presses beside the controls go to the canvas. */
+      pointer-events: none;
+    }
+
+    /* Translucent background: readable over photos too. */
+    .pan-hint {
+      padding: 2px 8px;
+      border-radius: var(--mat-sys-corner-full);
+      background-color: color-mix(in srgb, var(--mat-sys-surface-container) 70%, transparent);
+      color: var(--mat-sys-on-surface-variant);
+      font: var(--mat-sys-label-small);
+      white-space: nowrap;
+    }
+
+    /* Touch devices have no modifier key. */
+    @media (hover: none) {
+      .pan-hint {
+        display: none;
+      }
+    }
+
+    .zoom-controls {
+      pointer-events: auto;
       display: flex;
       align-items: center;
       padding: 0 4px;
@@ -207,6 +237,9 @@ export class EditorCanvas {
   private readonly destroyRef = inject(DestroyRef);
   private readonly host = viewChild.required<ElementRef<HTMLDivElement>>('host');
   private readonly renderer = signal<CollageRenderer | null>(null);
+  private readonly panKey = isApplePlatform() ? 'Cmd' : 'Ctrl';
+  /** Hint beside the zoom controls (see `StageNavigator`: pan with the pan key held). */
+  protected readonly panHint = $localize`:@@editor.canvas.panHint:${this.panKey}:key:+drag to move canvas`;
   /** Current zoom (1 = real size), reported by the renderer. */
   protected readonly zoom = signal(1);
   /** Crop mode of the renderer (`null` when off). */
