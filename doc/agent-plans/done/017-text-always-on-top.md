@@ -2,7 +2,15 @@
 
 **Ticket/Source:** none (rough idea of the developer, 2026-12-26)
 **Branch:** none
-**Status:** idea (not planned yet)
+**Status:** done (tested by the developer, 2026-12-26)
+
+## Decision (2026-12-26, replaces the idea below)
+
+- Text behind photos stays possible ("Send to back"). The real problem: a re-arrangement can hide a text.
+- Solution: each re-arrangement puts all texts in front of all photos; the order of the texts stays.
+  Code: `raiseTextsAbovePhotos` in `editor.store.ts` (called by `arrangeAll`), `shiftToFront` in `z-order.ts`.
+- Accepted: texts that are behind photos on purpose also come to the front on a re-arrangement.
+- Rejected: texts always on top (removes a useful feature); a setting per text (not necessary now).
 
 ## Goal
 
@@ -52,9 +60,5 @@ Paths are below `frontend/src/app/features/editor/`.
 
 ## Related
 
-- [007-transparency-blur.md](done/007-transparency-blur.md): frosted glass and the one-layer rule.
-- [selection-toolbar.md](done/selection-toolbar.md): "Bring to front" and "Send to back".
-
-## Next step
-
-Answer the open questions with the developer (feature-workflow), then write the detailed plan.
+- [007-transparency-blur.md](007-transparency-blur.md): frosted glass and the one-layer rule.
+- [selection-toolbar.md](selection-toolbar.md): "Bring to front" and "Send to back".

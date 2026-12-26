@@ -30,6 +30,17 @@ export function backZ(z: number, others: readonly number[]): number | null {
   return z < bottom ? null : bottom - 1;
 }
 
+/**
+ * Shift to add to each of `zs` so that all of them are in front of all `others` (their own order
+ * stays); 0 if they already are, or if one of the lists is empty.
+ */
+export function shiftToFront(zs: readonly number[], others: readonly number[]): number {
+  if (zs.length === 0 || others.length === 0) {
+    return 0;
+  }
+  return Math.max(0, highest(others) + 1 - lowest(zs));
+}
+
 function highest(zs: readonly number[]): number {
   return zs.reduce((max, z) => Math.max(max, z), -Infinity);
 }

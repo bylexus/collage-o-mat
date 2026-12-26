@@ -52,7 +52,7 @@ import { swapFrames } from './swap-frames';
 import { sameShadow } from './shadow';
 import { isBlankText, newTextProps, normalizeText, sameTextProps } from './text-props';
 import { UndoHistory } from './undo-history';
-import { backZ, frontZ, nextFrontZ } from './z-order';
+import { backZ, frontZ, nextFrontZ, shiftToFront } from './z-order';
 
 /** Identity of the edited collage. */
 export interface EditorCollage {
@@ -517,7 +517,7 @@ export class EditorStore {
   /**
    * Replaces the props of a text (committed panel edit, move, rotation or width change). A text
    * without visible characters is deleted instead. Not a manual change of the frames (an
-   * arrangement does not touch texts).
+   * arrangement changes only the `z` of texts).
    */
   updateTextProps(id: string, props: TextProps): void {
     this.textPreviewSignal.set(null);
@@ -788,12 +788,29 @@ export class EditorStore {
    * Arranges all photos with the current settings (not committed). Placed photos keep their own
    * border, shadow, adjustment, image rotation and mirror (look, not layout); not placed photos get
    * the collage defaults. A turned photo is arranged with its turned image size (see `asTurned`).
+   * All texts come in front of the photos, so the new layout hides no text.
    */
   private arrangeAll(): void {
     const photos = this.photosSignal();
     const frames = arrangePhotos(photos.map(asTurned), this.requireSettings());
     this.applyFrames(keepLook(frames, photos));
+    this.raiseTextsAbovePhotos();
     this.layoutIsArrangement = true;
+  }
+
+  /** Puts all texts in front of all placed photos; the order of the texts stays (not committed). */
+  private raiseTextsAbovePhotos(): void {
+    const texts = this.textsSignal();
+    const photoZs = this.photosSignal().flatMap(({ props }) => (isPlaced(props) ? [props.z] : []));
+    const shift = shiftToFront(
+      texts.map((text) => text.props.z),
+      photoZs,
+    );
+    if (shift > 0) {
+      this.textsSignal.set(
+        texts.map((text) => ({ ...text, props: { ...text.props, z: text.props.z + shift } })),
+      );
+    }
   }
 
   private placeBesidePage(photos: readonly Photo[]): void {

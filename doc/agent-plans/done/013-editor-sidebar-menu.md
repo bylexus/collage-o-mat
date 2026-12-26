@@ -1,8 +1,8 @@
 # Editor sidebar menu
 
 **Ticket/Source:** none (rough idea of the developer, 2026-12-25)
-**Branch:** none
-**Status:** idea (not planned yet)
+**Branch:** none (work on `main`, commit 892a5de)
+**Status:** done (2026-12-26)
 
 ## Goal
 
@@ -15,7 +15,7 @@ The sidebar menu of the editor is easier to use:
 Developer's original wording: "optimize sidebar menu: better on the left side (for large screens); group
 functions in accordions; top toolbar: to the left, too, or inside the menubar"
 
-## Facts from the code (2026-12-25)
+## Facts from the code (2026-12-25, before the change)
 
 - `frontend/src/app/features/editor/editor.page.html` contains the toolbar (`.editor-toolbar`, full width at the
   top) and below it the canvas and the sidebar (`.editor-panel`).
@@ -31,20 +31,19 @@ functions in accordions; top toolbar: to the left, too, or inside the menubar"
 
 ## Related
 
-- [012-frame-ratio.md](done/012-frame-ratio.md): adds a part "Frame ratio" to the sidebar, below "Arrangement".
+- [012-frame-ratio.md](012-frame-ratio.md): adds a part "Frame ratio" to the sidebar, below "Arrangement".
 
-## Open questions (for the grilling)
+## Result (answers to the open questions)
 
-1. Top toolbar: a vertical icon bar at the left edge, or its functions inside the sidebar menu?
-2. Where do the collage name, the save status and undo / redo go?
-3. From which width is a screen "large"? What is the layout on smaller screens (sidebar on the right as today,
-   at the bottom, or as a drawer)?
-4. Which accordion groups are necessary, and in which order? Is "Appearance" split into Background, Border and
-   Shadow?
-5. Can more than one group be open at the same time? Which groups are open at the start, and does the app
-   remember the state?
-6. Can the user collapse the full sidebar to get more space for the canvas?
-
-## Next step
-
-Answer the open questions with the developer (feature-workflow), then write the detailed plan.
+1. **Top toolbar:** it stays a horizontal bar above the side panel and the canvas. The tool buttons are on the
+   left. Upload and import are grouped in a pill.
+2. **Collage name, save status, undo / redo:** the back button and the collage name with the page info are in the
+   main toolbar (template slots in `frontend/src/app/layout/toolbar-slots.ts`). Undo / redo are at the left of the
+   editor toolbar, the save status is at the right.
+3. **Screen sizes:** the side panel is on the left at all widths (320 px). There is no separate layout for small
+   screens.
+4. **Accordion groups, in this order:** Page, Arrangement, Background, Border, Shadow, Frame ratio. "Appearance" is
+   split into Background, Border and Shadow (one section component each).
+5. **Open groups:** more than one group can be open. Page and Arrangement are open at the start. The app does not
+   remember the state.
+6. **Collapse the full sidebar:** not implemented.

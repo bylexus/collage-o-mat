@@ -572,6 +572,7 @@ All tables have `created_at`, `updated_at` (except `passkeys`: `created_at` only
 
 Units: page and element geometry in mm (frame centre `cxMm/cyMm`, rotation around the centre), font size
 in pt, crop as normalized rectangle (0..1) of the source image. `z` is shared between photos and texts.
+A re-arrangement puts all texts in front of the photos (their own order stays).
 The centre of a crop is the image point at the frame centre. `width * widthPx` and `height * heightPx` are
 the visible frame sides in source px along the frame axes. With an image rotation the rectangle is turned
 around its centre, so `x` / `y` can be negative and `width` / `height` greater than 1.
