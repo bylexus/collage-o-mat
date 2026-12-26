@@ -1,6 +1,14 @@
 <mat-toolbar class="app-toolbar">
-  <span i18n="@@appName">Collage-o-mat</span>
+  <ng-container [ngTemplateOutlet]="slots.start()" />
+  <div class="toolbar-title">
+    <span class="app-title" i18n="@@appName">Collage-o-mat</span>
+    @if (slots.title(); as template) {
+      <mat-divider vertical class="title-separator" />
+      <ng-container [ngTemplateOutlet]="template" />
+    }
+  </div>
   @if (auth.currentUser(); as user) {
+    <span class="toolbar-spacer"></span>
     <nav class="toolbar-nav">
       <a matButton routerLink="/collages" routerLinkActive="active-link" i18n="@@toolbar.collages">
         Collages
@@ -14,7 +22,7 @@
         Connectors
       </a>
     </nav>
-    <span class="toolbar-spacer"></span>
+    <mat-divider vertical class="toolbar-separator" />
     @if (user.isAdmin) {
       <a
         matIconButton

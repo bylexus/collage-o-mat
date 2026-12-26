@@ -1,26 +1,32 @@
 import { Component, input, output } from '@angular/core';
+import { MatExpansionModule } from '@angular/material/expansion';
 import { ArrangementMode, CollageSettings, DisplayUnit } from '../../../core/models/collage';
 import { FrameRatio } from '../geometry/frame-ratio';
 import { LengthUnit } from '../geometry/length-unit';
-import { AppearanceSettingsSection } from './appearance-settings-section';
 import { ArrangementSettingsSection } from './arrangement-settings-section';
+import { BackgroundSettingsSection } from './background-settings-section';
+import { BorderSettingsSection } from './border-settings-section';
 import { FrameRatioSettingsSection } from './frame-ratio-settings-section';
 import { PageSettingsSection } from './page-settings-section';
+import { ShadowSettingsSection } from './shadow-settings-section';
 
 /**
- * Side panel with the collage settings (presentational). Emits a new settings object on each
- * committed, valid change (`settingsChange`) and while a colour is changed in a picker
- * (`settingsPreview`, not committed); changes do not re-arrange the photos. The arrangement
- * parameters are edited in a dialog ("Re-arrange…", `openArrangement`). Actions on the photos
- * ("Apply to all photos") are separate outputs.
+ * Side panel with the collage settings, grouped in an accordion (presentational). Emits a new
+ * settings object on each committed, valid change (`settingsChange`) and while a colour is changed
+ * in a picker (`settingsPreview`, not committed); changes do not re-arrange the photos. The
+ * arrangement parameters are edited in a dialog ("Re-arrange…", `openArrangement`). Actions on the
+ * photos ("Apply to all photos") are separate outputs.
  */
 @Component({
   selector: 'app-collage-settings-panel',
   imports: [
-    AppearanceSettingsSection,
+    MatExpansionModule,
     ArrangementSettingsSection,
+    BackgroundSettingsSection,
+    BorderSettingsSection,
     FrameRatioSettingsSection,
     PageSettingsSection,
+    ShadowSettingsSection,
   ],
   templateUrl: './collage-settings-panel.html',
   styleUrl: './collage-settings-panel.scss',
@@ -30,7 +36,7 @@ export class CollageSettingsPanel {
   /** Display unit of the lengths with the collage DPI. */
   readonly lengthUnit = input.required<LengthUnit>();
   readonly photoCount = input<number>(0);
-  /** File URL of the bg photo (Appearance thumbnail); `null` without a bg photo. */
+  /** File URL of the bg photo (Background thumbnail); `null` without a bg photo. */
   readonly backgroundImageUrl = input<string | null>(null);
   /** True if at least one photo has an own border (enables "Apply to all photos"). */
   readonly hasBorderOverrides = input(false);

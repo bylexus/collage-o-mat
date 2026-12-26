@@ -1,6 +1,7 @@
 @if (store.collage(); as collage) {
-  <header class="editor-toolbar">
+  <ng-template appToolbarContent="start">
     <a
+      class="editor-back"
       matIconButton
       routerLink="/collages"
       i18n-aria-label="@@editor.back"
@@ -10,8 +11,10 @@
     >
       <mat-icon>arrow_back</mat-icon>
     </a>
+  </ng-template>
+  <ng-template appToolbarContent="title">
     <div class="editor-heading">
-      <h1 class="editor-title">{{ collage.name }}</h1>
+      <h1 class="editor-title" [title]="collage.name">{{ collage.name }}</h1>
       <p class="editor-subtitle">
         {{ pageLabel() }} ·
         <span i18n="@@editor.photoCount">
@@ -23,7 +26,9 @@
         </span>
       </p>
     </div>
-    <app-save-status-indicator [status]="store.saveStatus()" />
+  </ng-template>
+
+  <header class="editor-toolbar">
     <div class="toolbar-group">
       <button
         matIconButton
@@ -46,7 +51,6 @@
         <mat-icon>redo</mat-icon>
       </button>
     </div>
-    <span class="toolbar-spacer"></span>
     <button
       matIconButton
       type="button"
@@ -103,12 +107,6 @@
     >
       <mat-icon>text_fields</mat-icon>
     </button>
-    @if (uploadProgress() !== null) {
-      <span class="upload-progress" role="status">
-        <mat-spinner diameter="18" />
-        {{ uploadProgressLabel() }}
-      </span>
-    }
     <input
       #fileInput
       class="upload-input"
@@ -117,28 +115,29 @@
       [accept]="uploadAccept"
       (change)="uploadFiles(fileInput)"
     />
-    <button
-      matIconButton
-      type="button"
-      [disabled]="uploadProgress() !== null"
-      (click)="fileInput.click()"
-      [attr.aria-label]="uploadLabel"
-      [matTooltip]="uploadLabel"
-    >
-      <mat-icon>upload_file</mat-icon>
-    </button>
-    <button
-      matIconButton
-      class="toolbar-primary"
-      type="button"
-      [matMenuTriggerFor]="importMenu"
-      (menuOpened)="loadImportConnectors()"
-      [attr.aria-label]="importLabel"
-      [matTooltip]="importLabel"
-    >
-      <mat-icon>add_photo_alternate</mat-icon>
-    </button>
-    <mat-menu #importMenu="matMenu" xPosition="before">
+    <div class="toolbar-pill">
+      <button
+        matIconButton
+        type="button"
+        [disabled]="uploadProgress() !== null"
+        (click)="fileInput.click()"
+        [attr.aria-label]="uploadLabel"
+        [matTooltip]="uploadLabel"
+      >
+        <mat-icon>upload_file</mat-icon>
+      </button>
+      <button
+        matIconButton
+        type="button"
+        [matMenuTriggerFor]="importMenu"
+        (menuOpened)="loadImportConnectors()"
+        [attr.aria-label]="importLabel"
+        [matTooltip]="importLabel"
+      >
+        <mat-icon>add_photo_alternate</mat-icon>
+      </button>
+    </div>
+    <mat-menu #importMenu="matMenu">
       @if (importConnectorsError(); as message) {
         <button mat-menu-item type="button" disabled>
           <mat-icon>error</mat-icon>
@@ -162,10 +161,37 @@
         </button>
       }
     </mat-menu>
+    @if (uploadProgress() !== null) {
+      <span class="upload-progress" role="status">
+        <mat-spinner diameter="18" />
+        {{ uploadProgressLabel() }}
+      </span>
+    }
+    <span class="toolbar-spacer"></span>
+    <app-save-status-indicator [status]="store.saveStatus()" />
   </header>
 
   @if (store.settings(); as settings) {
     <div class="editor-body">
+      <aside class="editor-panel">
+        <app-collage-settings-panel
+          [settings]="settings"
+          [lengthUnit]="lengthUnit()"
+          [photoCount]="store.photos().length"
+          [backgroundImageUrl]="backgroundImageUrl()"
+          [hasBorderOverrides]="store.hasBorderOverrides()"
+          [hasShadowOverrides]="store.hasShadowOverrides()"
+          [hasPlacedPhotos]="store.hasPlacedPhotos()"
+          (settingsChange)="store.updateSettings($event)"
+          (settingsPreview)="store.previewSettings($event)"
+          (openArrangement)="openArrangement($event)"
+          (rearrangeAgain)="store.rearrange()"
+          (applyBorderToAll)="store.applyDefaultBorderToAll()"
+          (applyShadowToAll)="store.applyDefaultShadowToAll()"
+          (applyFrameRatioToAll)="store.applyFrameRatioToAll($event)"
+          (displayUnitChange)="store.setDisplayUnit($event)"
+        />
+      </aside>
       <div class="editor-canvas-area">
         <app-editor-canvas
           class="editor-canvas"
@@ -248,25 +274,6 @@
           </p>
         }
       </div>
-      <aside class="editor-panel">
-        <app-collage-settings-panel
-          [settings]="settings"
-          [lengthUnit]="lengthUnit()"
-          [photoCount]="store.photos().length"
-          [backgroundImageUrl]="backgroundImageUrl()"
-          [hasBorderOverrides]="store.hasBorderOverrides()"
-          [hasShadowOverrides]="store.hasShadowOverrides()"
-          [hasPlacedPhotos]="store.hasPlacedPhotos()"
-          (settingsChange)="store.updateSettings($event)"
-          (settingsPreview)="store.previewSettings($event)"
-          (openArrangement)="openArrangement($event)"
-          (rearrangeAgain)="store.rearrange()"
-          (applyBorderToAll)="store.applyDefaultBorderToAll()"
-          (applyShadowToAll)="store.applyDefaultShadowToAll()"
-          (applyFrameRatioToAll)="store.applyFrameRatioToAll($event)"
-          (displayUnitChange)="store.setDisplayUnit($event)"
-        />
-      </aside>
     </div>
   }
 } @else if (store.loadError(); as message) {

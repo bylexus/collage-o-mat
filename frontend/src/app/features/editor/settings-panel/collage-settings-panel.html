@@ -1,48 +1,82 @@
-<section class="panel-section">
-  <h3 class="panel-heading" i18n="@@editor.settings.pageHeading">Page</h3>
-  <app-page-settings-section
-    [page]="settings().page"
-    [lengthUnit]="lengthUnit()"
-    (pageChange)="update({ page: $event })"
-    (displayUnitChange)="displayUnitChange.emit($event)"
-  />
-</section>
+<mat-accordion multi displayMode="flat">
+  <mat-expansion-panel expanded>
+    <mat-expansion-panel-header>
+      <mat-panel-title i18n="@@editor.settings.pageHeading">Page</mat-panel-title>
+    </mat-expansion-panel-header>
+    <app-page-settings-section
+      class="panel-content"
+      [page]="settings().page"
+      [lengthUnit]="lengthUnit()"
+      (pageChange)="update({ page: $event })"
+      (displayUnitChange)="displayUnitChange.emit($event)"
+    />
+  </mat-expansion-panel>
 
-<section class="panel-section">
-  <h3 class="panel-heading" i18n="@@editor.settings.appearanceHeading">Appearance</h3>
-  <app-appearance-settings-section
-    [background]="settings().background"
-    [backgroundImageUrl]="backgroundImageUrl()"
-    [defaultBorder]="settings().defaultBorder"
-    [defaultShadow]="settings().defaultShadow"
-    [lengthUnit]="lengthUnit()"
-    [hasBorderOverrides]="hasBorderOverrides()"
-    [hasShadowOverrides]="hasShadowOverrides()"
-    (backgroundChange)="update({ background: $event })"
-    (backgroundPreview)="preview({ background: $event })"
-    (defaultBorderChange)="update({ defaultBorder: $event })"
-    (defaultBorderPreview)="preview({ defaultBorder: $event })"
-    (defaultShadowChange)="update({ defaultShadow: $event })"
-    (defaultShadowPreview)="preview({ defaultShadow: $event })"
-    (applyBorderToAll)="applyBorderToAll.emit()"
-    (applyShadowToAll)="applyShadowToAll.emit()"
-  />
-</section>
+  <mat-expansion-panel expanded>
+    <mat-expansion-panel-header>
+      <mat-panel-title i18n="@@editor.settings.arrangementHeading">Arrangement</mat-panel-title>
+    </mat-expansion-panel-header>
+    <app-arrangement-settings-section
+      class="panel-content"
+      [mode]="settings().mode"
+      [photoCount]="photoCount()"
+      (openArrangement)="openArrangement.emit($event)"
+      (rearrangeAgain)="rearrangeAgain.emit()"
+    />
+  </mat-expansion-panel>
 
-<section class="panel-section">
-  <h3 class="panel-heading" i18n="@@editor.settings.arrangementHeading">Arrangement</h3>
-  <app-arrangement-settings-section
-    [mode]="settings().mode"
-    [photoCount]="photoCount()"
-    (openArrangement)="openArrangement.emit($event)"
-    (rearrangeAgain)="rearrangeAgain.emit()"
-  />
-</section>
+  <mat-expansion-panel>
+    <mat-expansion-panel-header>
+      <mat-panel-title i18n="@@editor.settings.backgroundHeading">Background</mat-panel-title>
+    </mat-expansion-panel-header>
+    <app-background-settings-section
+      class="panel-content"
+      [background]="settings().background"
+      [backgroundImageUrl]="backgroundImageUrl()"
+      [lengthUnit]="lengthUnit()"
+      (backgroundChange)="update({ background: $event })"
+      (backgroundPreview)="preview({ background: $event })"
+    />
+  </mat-expansion-panel>
 
-<section class="panel-section">
-  <h3 class="panel-heading" i18n="@@editor.frameRatio.heading">Frame ratio</h3>
-  <app-frame-ratio-settings-section
-    [hasPlacedPhotos]="hasPlacedPhotos()"
-    (applyToAll)="applyFrameRatioToAll.emit($event)"
-  />
-</section>
+  <mat-expansion-panel>
+    <mat-expansion-panel-header>
+      <mat-panel-title i18n="@@editor.settings.borderHeading">Border</mat-panel-title>
+    </mat-expansion-panel-header>
+    <app-border-settings-section
+      class="panel-content"
+      [border]="settings().defaultBorder"
+      [lengthUnit]="lengthUnit()"
+      [hasOverrides]="hasBorderOverrides()"
+      (borderChange)="update({ defaultBorder: $event })"
+      (borderPreview)="preview({ defaultBorder: $event })"
+      (applyToAll)="applyBorderToAll.emit()"
+    />
+  </mat-expansion-panel>
+
+  <mat-expansion-panel>
+    <mat-expansion-panel-header>
+      <mat-panel-title i18n="@@editor.settings.shadowHeading">Shadow</mat-panel-title>
+    </mat-expansion-panel-header>
+    <app-shadow-settings-section
+      class="panel-content"
+      [shadow]="settings().defaultShadow"
+      [lengthUnit]="lengthUnit()"
+      [hasOverrides]="hasShadowOverrides()"
+      (shadowChange)="update({ defaultShadow: $event })"
+      (shadowPreview)="preview({ defaultShadow: $event })"
+      (applyToAll)="applyShadowToAll.emit()"
+    />
+  </mat-expansion-panel>
+
+  <mat-expansion-panel>
+    <mat-expansion-panel-header>
+      <mat-panel-title i18n="@@editor.frameRatio.heading">Frame ratio</mat-panel-title>
+    </mat-expansion-panel-header>
+    <app-frame-ratio-settings-section
+      class="panel-content"
+      [hasPlacedPhotos]="hasPlacedPhotos()"
+      (applyToAll)="applyFrameRatioToAll.emit($event)"
+    />
+  </mat-expansion-panel>
+</mat-accordion>

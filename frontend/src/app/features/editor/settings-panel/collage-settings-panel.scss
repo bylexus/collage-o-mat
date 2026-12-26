@@ -1,13 +1,33 @@
-@use '../fields/panel-heading';
+@use '@angular/material' as mat;
 
 :host {
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
+  display: block;
+
+  @include mat.expansion-overrides(
+    (
+      container-shape: 0,
+      container-elevation-shadow: none,
+      header-text-font: var(--mat-sys-title-small-font),
+      header-text-line-height: var(--mat-sys-title-small-line-height),
+      header-text-size: var(--mat-sys-title-small-size),
+      header-text-tracking: var(--mat-sys-title-small-tracking),
+      header-text-weight: var(--mat-sys-title-small-weight),
+      header-expanded-state-height: 48px,
+    )
+  );
 }
 
-.panel-section {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+mat-expansion-panel {
+  border-bottom: 1px solid var(--mat-sys-outline-variant);
+}
+
+mat-expansion-panel-header {
+  padding: 0 16px;
+}
+
+.panel-content {
+  /* 16px side padding, not the 24px of the expansion panel body. */
+  margin: 0 -8px;
+  /* The panel body clips its content: keep the floating label of the first field visible. */
+  padding-top: 8px;
 }

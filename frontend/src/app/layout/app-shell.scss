@@ -10,8 +10,33 @@
 
 .toolbar-nav {
   display: flex;
+  flex: none;
   gap: 4px;
-  margin-left: 24px;
+}
+
+/* App title and page title: the first text lines are top-aligned (same font). */
+.toolbar-title {
+  display: flex;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.app-title {
+  flex: none;
+  font: var(--mat-sys-title-large);
+}
+
+.title-separator {
+  flex: none;
+  align-self: stretch;
+  height: auto;
+  margin: 0 12px;
+}
+
+.toolbar-separator {
+  flex: none;
+  height: 24px;
+  margin: 0 12px;
 }
 
 .active-link {

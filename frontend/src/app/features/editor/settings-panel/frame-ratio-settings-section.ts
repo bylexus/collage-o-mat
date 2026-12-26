@@ -36,11 +36,6 @@ import { defaultFrameRatio, FrameRatio } from '../geometry/frame-ratio';
     </p>
   `,
   styleUrl: '../fields/panel-section.scss',
-  styles: `
-    .apply-to-all-button {
-      align-self: flex-start;
-    }
-  `,
 })
 export class FrameRatioSettingsSection {
   /** True if at least one photo has a frame on the page (enables "Apply to all photos"). */

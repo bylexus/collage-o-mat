@@ -34,6 +34,7 @@ import {
 } from '../../core/models/collage';
 import { ConnectorSummary } from '../../core/models/connector';
 import { ImportResult, isPlaced, photoFileUrl } from '../../core/models/photo';
+import { ToolbarContent } from '../../layout/toolbar-slots';
 import { errorMessage } from '../../shared/error-message';
 import { NotificationService } from '../../shared/notification.service';
 import { connectorTypeAvailable, connectorTypeLabel } from '../connectors/connector-types';
@@ -83,6 +84,7 @@ const LEAVE_TIMEOUT_MS = 5000;
     SaveStatusIndicator,
     SnapGridPopover,
     SelectionToolbar,
+    ToolbarContent,
   ],
   providers: [EditorStore],
   templateUrl: './editor.page.html',
@@ -139,7 +141,7 @@ export class EditorPage {
   );
 
   /**
-   * File URL of the bg photo for the Appearance thumbnail; `null` if no photo is set or the photo
+   * File URL of the bg photo for the Background thumbnail; `null` if no photo is set or the photo
    * is not in the collage (any more).
    */
   protected readonly backgroundImageUrl = computed(() => {
@@ -184,11 +186,11 @@ export class EditorPage {
   protected readonly snapGridEnabled = computed(
     () => this.store.settings()?.snapGrid.enabled ?? false,
   );
-  /** Below the button, right-aligned to it; left-aligned or above it if there is no space. */
+  /** Below the button, left-aligned to it; right-aligned or above it if there is no space. */
   protected readonly snapGridPositions: ConnectedPosition[] = [
-    { originX: 'end', originY: 'bottom', overlayX: 'end', overlayY: 'top' },
     { originX: 'start', originY: 'bottom', overlayX: 'start', overlayY: 'top' },
-    { originX: 'end', originY: 'top', overlayX: 'end', overlayY: 'bottom' },
+    { originX: 'end', originY: 'bottom', overlayX: 'end', overlayY: 'top' },
+    { originX: 'start', originY: 'top', overlayX: 'start', overlayY: 'bottom' },
   ];
 
   protected readonly isCenterMode = computed(() => this.store.settings()?.mode === 'center');
