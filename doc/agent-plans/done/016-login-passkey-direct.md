@@ -2,7 +2,8 @@
 
 **Ticket/Source:** none (rough idea of the developer, 2026-12-25)
 **Branch:** none
-**Status:** idea (not planned yet)
+**Status:** closed (obsolete, 2026-12-26): no code change. The login page already has "Sign in with passkey" on
+step 1 without a username, as the developer wants it. The 2-step login stays (see [passkeys.md](passkeys.md)).
 
 ## Goal
 
@@ -36,7 +37,7 @@ as it is.
 
 ## Related
 
-- [passkeys.md](done/passkeys.md): passkey plan with the decision for the 2-step login. This idea replaces that
+- [passkeys.md](passkeys.md): passkey plan with the decision for the 2-step login. This idea replaces that
   decision. Conditional UI (passkey autofill) was rejected there because of the extra complexity.
 
 ## Open questions (for the grilling)
@@ -58,4 +59,4 @@ as it is.
 
 ## Next step
 
-Answer the open questions with the developer (feature-workflow), then write the detailed plan.
+None. The plan is closed; the open questions above are not relevant anymore.
