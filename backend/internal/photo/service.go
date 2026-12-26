@@ -431,7 +431,7 @@ func assetError(assetID string, err error) error {
 	return fmt.Errorf("import asset %q: %w", assetID, err)
 }
 
-// Delete deletes a photo of a collage of the user (row and file).
+// Delete deletes a photo of a collage of the user (row, file and thumb).
 func (s *Service) Delete(ctx context.Context, userID, collageID, photoID uint) error {
 	p, err := s.find(ctx, userID, collageID, photoID)
 	if err != nil {
@@ -443,6 +443,7 @@ func (s *Service) Delete(ctx context.Context, userID, collageID, photoID uint) e
 	// The row is gone, so a retry would give 404; a left-over file is
 	// harmless and only logged.
 	s.removeFile(p.FileName)
+	s.removeFile(thumbName(p.FileName))
 	return nil
 }
 

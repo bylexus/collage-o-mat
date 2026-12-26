@@ -19,6 +19,7 @@ import { MatDialog } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { MatMenuModule } from '@angular/material/menu';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
+import { MatTabsModule } from '@angular/material/tabs';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { firstValueFrom, Subscription } from 'rxjs';
@@ -50,9 +51,12 @@ import { ImportDialog, ImportDialogData } from './import/import-dialog';
 import { GooglePhotosImportDialog } from './import/google-photos-import-dialog';
 import { SynologyImportDialog } from './import/synology-import-dialog';
 import { importResultMessage } from './import/import-result-message';
+import { PhotoStash, StashDrop } from './photo-stash/photo-stash';
 import { SaveStatusIndicator } from './save-status-indicator';
 import { ArrangementSettingsDialogService } from './settings-panel/arrangement-settings-dialog.service';
 import { CollageSettingsPanel } from './settings-panel/collage-settings-panel';
+import { SidebarResizeHandle } from './sidebar/sidebar-resize-handle';
+import { readStoredSidebarWidth, storeSidebarWidth } from './sidebar/sidebar-width';
 import { SnapGridPopover } from './snap-grid/snap-grid-popover';
 import { SelectionToolbar, TextEditRequest } from './toolbar/selection-toolbar';
 import { undoRedoCommand, undoRedoShortcutLabels } from './undo-shortcut';
@@ -62,10 +66,14 @@ import { uploadFailureMessage } from './upload/upload-failure-message';
 /** Maximum time the leave guard waits for the save and the thumbnail update. */
 const LEAVE_TIMEOUT_MS = 5000;
 
+/** Tab of the side panel. */
+type SidebarTab = 'settings' | 'photos';
+
 /**
  * Editor of one collage (container): toolbar, Konva canvas with the selection toolbar below the
- * selected element (photo and text properties in its popovers), and side panel (collage
- * settings). The state lives in the page-scoped `EditorStore`.
+ * selected element (photo and text properties in its popovers), and resizable side panel with the
+ * tabs "Settings" (collage settings) and "Photos" (photo stash). The state lives in the page-scoped
+ * `EditorStore`.
  */
 @Component({
   selector: 'app-editor-page',
@@ -75,13 +83,16 @@ const LEAVE_TIMEOUT_MS = 5000;
     MatIconModule,
     MatMenuModule,
     MatProgressSpinnerModule,
+    MatTabsModule,
     MatTooltipModule,
     CdkOverlayOrigin,
     CdkConnectedOverlay,
     CdkTrapFocus,
     EditorCanvas,
     CollageSettingsPanel,
+    PhotoStash,
     SaveStatusIndicator,
+    SidebarResizeHandle,
     SnapGridPopover,
     SelectionToolbar,
     ToolbarContent,
@@ -115,6 +126,14 @@ export class EditorPage {
   protected readonly leaving = signal(false);
   /** The thumbnail check of the editor open has not run yet. */
   private thumbnailOpenCheckPending = true;
+
+  /** Active tab of the side panel (not remembered). */
+  protected readonly sidebarTab = signal<SidebarTab>('settings');
+  /** A photo is dragged from the stash (the canvas is marked as the drop target). */
+  protected readonly stashDragging = signal(false);
+  /** Width of the side panel in px; saved in the browser at the end of a change. */
+  protected readonly sidebarWidth = signal(readStoredSidebarWidth());
+  protected readonly storeSidebarWidth = storeSidebarWidth;
 
   /** Position of the selection toolbar in canvas area px; `null`: hidden (see `EditorCanvas`). */
   protected readonly toolbarAnchor = signal<Point | null>(null);
@@ -197,10 +216,13 @@ export class EditorPage {
 
   /**
    * Photo the center arrangement puts in the middle (same rule as the arrangement): the configured
-   * photo if it is still in the collage, else the first photo; `null` without photos.
+   * photo if it is on the canvas, else the first photo on the canvas; `null` if there is none.
    */
   private readonly centrePhotoId = computed(() =>
-    resolveCentrePhotoId(this.store.photos(), this.store.settings()?.center.centerPhotoId ?? null),
+    resolveCentrePhotoId(
+      this.store.placedPhotos(),
+      this.store.settings()?.center.centerPhotoId ?? null,
+    ),
   );
 
   protected readonly selectedIsCentrePhoto = computed(() => {
@@ -232,9 +254,7 @@ export class EditorPage {
   });
 
   /** Number of photos on the page. */
-  private readonly placedPhotoCount = computed(
-    () => this.store.photos().filter((photo) => isPlaced(photo.props)).length,
-  );
+  private readonly placedPhotoCount = computed(() => this.store.placedPhotos().length);
 
   private readonly selectedPhotoPlaced = computed(() => {
     const photo = this.store.selectedPhoto();
@@ -357,7 +377,7 @@ export class EditorPage {
 
   /**
    * Opens an import dialog for `connector` (all take `ImportDialogData` and close with the
-   * `ImportResult`); on success shows the result message and applies the new photos.
+   * `ImportResult`); on success shows the result message and the new photos in the stash.
    */
   private openImportDialog(
     component: ComponentType<ImportDialog | SynologyImportDialog | GooglePhotosImportDialog>,
@@ -384,14 +404,14 @@ export class EditorPage {
     ref.afterClosed().subscribe((result) => {
       if (result) {
         this.notification.success(importResultMessage(result));
-        void this.store.applyImport(result);
+        this.showInStash(result);
       }
     });
   }
 
   /**
    * Uploads the files chosen in the file input (at most 3 at the same time). At the end: one
-   * success snackbar and one `applyImport` for all new photos, one error snackbar for the failed
+   * success snackbar and all new photos in the stash, one error snackbar for the failed
    * files. Leaving the page cancels open requests; then nothing is applied or shown.
    */
   protected uploadFiles(input: HTMLInputElement): void {
@@ -424,7 +444,7 @@ export class EditorPage {
   }
 
   /**
-   * Shows the result and arranges the new photos. Only one snackbar is visible at a time, so with
+   * Shows the result and the new photos in the stash. Only one snackbar is visible at a time, so with
    * failed files the error snackbar also holds the success text.
    */
   private finishUpload({ result, failures }: UploadBatchState): void {
@@ -440,8 +460,18 @@ export class EditorPage {
     } else if (hasResult) {
       this.notification.success(importResultMessage(result));
     }
-    // Does nothing for an empty photo list (e.g. only skipped files).
-    void this.store.applyImport(result);
+    this.showInStash(result);
+  }
+
+  /**
+   * Adds the new photos to the stash and opens its tab; the user places them. Does nothing without new
+   * photos (e.g. only skipped files).
+   */
+  private showInStash({ photos }: ImportResult): void {
+    if (photos.length > 0) {
+      this.store.addToStash(photos);
+      this.sidebarTab.set('photos');
+    }
   }
 
   /** Opens the export dialog; it renders the committed layout and downloads the image. */
@@ -474,7 +504,7 @@ export class EditorPage {
 
   /**
    * Opens the arrangement settings dialog for `mode`; on "Re-arrange" saves the settings and
-   * arranges all photos (one undo step).
+   * arranges the photos (one undo step). The stash option of the dialog is not saved.
    */
   protected async openArrangement(mode: ArrangementMode): Promise<void> {
     const settings = this.store.settings();
@@ -489,10 +519,20 @@ export class EditorPage {
       masonry: settings.masonry,
       blocks: settings.blocks,
       lengthUnit: this.lengthUnit(),
+      hasPlacedPhotos: this.store.hasPlacedPhotos(),
+      hasUnplacedPhotos: this.store.placedPhotos().length < this.store.photos().length,
     });
     const current = this.store.settings();
     if (result && current) {
-      this.store.rearrangeWith({ ...current, ...result });
+      this.store.rearrangeWith({ ...current, ...result.settings }, result.includeStash);
+    }
+  }
+
+  /** End of a drag from the stash: puts the photo on the canvas; nothing if it is not above it. */
+  protected dropStashPhoto({ id, point }: StashDrop): void {
+    const centre = this.canvas()?.clientToPage(point);
+    if (centre) {
+      this.store.placeOnCanvas(id, centre);
     }
   }
 

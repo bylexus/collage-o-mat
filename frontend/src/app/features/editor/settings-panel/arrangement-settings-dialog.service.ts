@@ -12,7 +12,7 @@ import {
 export class ArrangementSettingsDialogService {
   private readonly dialog = inject(MatDialog);
 
-  /** Resolves the new settings if the user clicks "Re-arrange", else `undefined`. */
+  /** Resolves the new settings and the stash option if the user clicks "Re-arrange", else `undefined`. */
   async open(
     data: ArrangementSettingsDialogData,
   ): Promise<ArrangementSettingsDialogResult | undefined> {

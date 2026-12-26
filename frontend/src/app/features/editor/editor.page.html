@@ -173,26 +173,73 @@
 
   @if (store.settings(); as settings) {
     <div class="editor-body">
-      <aside class="editor-panel">
-        <app-collage-settings-panel
-          [settings]="settings"
-          [lengthUnit]="lengthUnit()"
-          [photoCount]="store.photos().length"
-          [backgroundImageUrl]="backgroundImageUrl()"
-          [hasBorderOverrides]="store.hasBorderOverrides()"
-          [hasShadowOverrides]="store.hasShadowOverrides()"
-          [hasPlacedPhotos]="store.hasPlacedPhotos()"
-          (settingsChange)="store.updateSettings($event)"
-          (settingsPreview)="store.previewSettings($event)"
-          (openArrangement)="openArrangement($event)"
-          (rearrangeAgain)="store.rearrange()"
-          (applyBorderToAll)="store.applyDefaultBorderToAll()"
-          (applyShadowToAll)="store.applyDefaultShadowToAll()"
-          (applyFrameRatioToAll)="store.applyFrameRatioToAll($event)"
-          (displayUnitChange)="store.setDisplayUnit($event)"
-        />
+      <aside class="editor-panel" [style.width.px]="sidebarWidth()">
+        <nav
+          mat-tab-nav-bar
+          class="sidebar-tabs"
+          [tabPanel]="sidebarTabPanel"
+          i18n-aria-label="@@editor.sidebar.tabs.ariaLabel"
+          aria-label="Side panel"
+        >
+          <button
+            mat-tab-link
+            type="button"
+            [active]="sidebarTab() === 'settings'"
+            (click)="sidebarTab.set('settings')"
+            i18n="@@editor.sidebar.tabs.settings"
+          >
+            Settings
+          </button>
+          <button
+            mat-tab-link
+            type="button"
+            [active]="sidebarTab() === 'photos'"
+            (click)="sidebarTab.set('photos')"
+            i18n="@@editor.sidebar.tabs.photos"
+          >
+            Photos
+          </button>
+        </nav>
+        <!-- Both contents stay in the DOM, so that the accordion and form state survive a tab change. -->
+        <mat-tab-nav-panel #sidebarTabPanel class="sidebar-content">
+          <div class="sidebar-scroll" [hidden]="sidebarTab() !== 'settings'">
+            <app-collage-settings-panel
+              [settings]="settings"
+              [lengthUnit]="lengthUnit()"
+              [photoCount]="store.photos().length"
+              [backgroundImageUrl]="backgroundImageUrl()"
+              [hasBorderOverrides]="store.hasBorderOverrides()"
+              [hasShadowOverrides]="store.hasShadowOverrides()"
+              [hasPlacedPhotos]="store.hasPlacedPhotos()"
+              (settingsChange)="store.updateSettings($event)"
+              (settingsPreview)="store.previewSettings($event)"
+              (openArrangement)="openArrangement($event)"
+              (rearrangeAgain)="store.rearrange()"
+              (applyBorderToAll)="store.applyDefaultBorderToAll()"
+              (applyShadowToAll)="store.applyDefaultShadowToAll()"
+              (applyFrameRatioToAll)="store.applyFrameRatioToAll($event)"
+              (displayUnitChange)="store.setDisplayUnit($event)"
+            />
+          </div>
+          <div class="sidebar-scroll" [hidden]="sidebarTab() !== 'photos'">
+            <app-photo-stash
+              [photos]="store.photos()"
+              [collageId]="collage.id"
+              [selectedPhotoId]="store.selectedPhotoId()"
+              (selectPhoto)="store.select({ kind: 'photo', id: $event })"
+              (addPhoto)="store.addToCanvas($event)"
+              (deletePhoto)="store.deletePhoto($event)"
+              (dragActive)="stashDragging.set($event)"
+              (dropPhoto)="dropStashPhoto($event)"
+            />
+          </div>
+        </mat-tab-nav-panel>
       </aside>
-      <div class="editor-canvas-area">
+      <app-sidebar-resize-handle
+        [(width)]="sidebarWidth"
+        (widthCommit)="storeSidebarWidth($event)"
+      />
+      <div class="editor-canvas-area" [class.drop-target]="stashDragging()">
         <app-editor-canvas
           class="editor-canvas"
           [settings]="store.displayedSettings() ?? settings"
@@ -237,7 +284,7 @@
               (useAsBackground)="store.useAsBackground(photo.id)"
               (swap)="toggleSwap()"
               (setCentre)="setSelectedAsCentre()"
-              (delete)="store.deletePhoto(photo.id)"
+              (removeFromCanvas)="store.removeFromCanvas(photo.id)"
               (borderChange)="store.setPhotoBorder(photo.id, $event)"
               (borderPreview)="store.previewPhotoBorder(photo.id, $event)"
               (shadowChange)="store.setPhotoShadow(photo.id, $event)"

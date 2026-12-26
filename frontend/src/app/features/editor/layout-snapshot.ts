@@ -1,6 +1,6 @@
 // Undo/redo snapshots of the editable layout of a collage. Pure functions: no Angular, no DOM.
 import type { CollageSettings } from '../../core/models/collage';
-import type { Photo } from '../../core/models/photo';
+import { isPlaced, type Photo } from '../../core/models/photo';
 import type { CollageText } from '../../core/models/text';
 
 /** Props of one photo (placed or not placed yet). */
@@ -37,7 +37,7 @@ export function takeSnapshot(
  * Applies a snapshot to the current photos:
  * - the settings of the snapshot; a centre photo that was deleted since becomes `null`;
  * - the props of the snapshot for each current photo that is in it; photos deleted since are
- *   skipped (not restored), photos not in the snapshot (imported later) keep their props;
+ *   skipped (not restored), photos not in the snapshot (imported later) are not on the canvas;
  * - the full text list of the snapshot (texts live only in the layout, so added and deleted
  *   texts are undone too); a fill photo of a text that was deleted since becomes `null`.
  *
@@ -51,7 +51,10 @@ export function restoreSnapshot(
     settings: withoutDeletedCentrePhoto(snapshot.settings, photos),
     photos: photos.map((photo) => {
       const props = snapshot.props.get(photo.id);
-      return props === undefined || props === photo.props ? photo : { ...photo, props };
+      if (props === undefined) {
+        return isPlaced(photo.props) ? { ...photo, props: {} } : photo;
+      }
+      return props === photo.props ? photo : { ...photo, props };
     }),
     texts: withoutMissingFillPhotos(snapshot.texts, photos),
   };

@@ -32,7 +32,7 @@ import { defaultFrameRatio, FrameRatio } from '../geometry/frame-ratio';
       <span i18n="@@editor.frameRatio.applyToAll">Apply to all photos</span>
     </button>
     <p class="settings-note" i18n="@@editor.frameRatio.applyToAllHint">
-      Changes the frames of all photos once. Re-arranging sets the ratios again.
+      Changes the frames of all photos on the canvas once. Re-arranging sets the ratios again.
     </p>
   `,
   styleUrl: '../fields/panel-section.scss',

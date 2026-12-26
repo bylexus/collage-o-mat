@@ -180,6 +180,9 @@ export class SelectionToolbar {
   readonly swap = output<void>();
   /** Photo only: make the photo the centre photo of the center arrangement. */
   readonly setCentre = output<void>();
+  /** Photo only: take the photo off the canvas (it stays in the photo stash). */
+  readonly removeFromCanvas = output<void>();
+  /** Text only: delete the text. */
   readonly delete = output<void>();
   /** Photo only: see `PhotoFrameRatioSection`. */
   readonly frameRatioChange = output<FrameRatio>();
@@ -387,7 +390,7 @@ export class SelectionToolbar {
   protected readonly swapLabel = $localize`:@@editor.swap:Swap photos`;
   protected readonly setCentreLabel = $localize`:@@editor.setCentre:Set as centre`;
   protected readonly isBackgroundLabel = $localize`:@@editor.toolbar.isBackground:Background image`;
-  protected readonly deletePhotoLabel = $localize`:@@editor.toolbar.deletePhoto:Delete photo`;
+  protected readonly removeFromCanvasLabel = $localize`:@@editor.toolbar.removeFromCanvas:Remove from canvas`;
   protected readonly editTextLabel = $localize`:@@editor.toolbar.editText:Edit text`;
   protected readonly outlineLabel = $localize`:@@editor.toolbar.outline:Outline`;
   protected readonly movePopoverLabel = $localize`:@@editor.toolbar.movePopover:Move`;

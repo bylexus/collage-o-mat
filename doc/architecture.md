@@ -11,6 +11,7 @@ collageomat (server binary)  or  collageomat-desktop (Wails window, same handler
    ├─ /*         embedded SPA (internal/web, go:embed, fallback to index.html)
    ├─ SQLite     <DATA_DIR>/collageomat.db   (WAL, foreign keys on)
    ├─ files      <DATA_DIR>/photos/<collageId>/<random>.<ext>   (older files: <photoId>.<ext>)
+   ├─ files      <DATA_DIR>/photos/<collageId>/<random>_thumb.jpg   (photo thumb, made at the first request)
    ├─ files      <DATA_DIR>/thumbs/<collageId>.jpg   (collage thumbnail, made by the editor)
    └─ Immich, Synology Photos, Google Photos   server-side proxy (the browser never talks to Immich, the NAS
                  or the Google APIs directly; only Google's sign-in and picker pages open in a popup)
@@ -59,7 +60,7 @@ mutable state.
 | `auth` | Users (incl. the language setting: `language.go` with the allowed values and `ValidateLanguage`), sessions (cookie token, SHA-256 hash in DB), login rate limit (`LoginLimiter`), `RequireAuth` (rejects inactive users; updates `users.last_active_at` max. once per hour), `RequireAdmin` (403 for non-admins, used after `RequireAuth`), `auth.UserID(r)`, `auth.SessionID(r)`. `Handler.StartSession` (session start after a successful login: housekeeping, new session + cookie, last activity, limiter reset, 200 + user DTO; used by the password login and the passkey login), `BlockedLoginError` (429 `auth.loginBlocked`), `LoginUsernameTooLong`. `GormStore` (`store.go`: all queries on users and sessions; also used by `admin`). `CreateUser` (the one way to create a user: CLI, admin, local user) and `GormStore.SetPassword` (the one way to set a password: hash, `password_login_disabled = false`, deletes the sessions). `PasswordChanger` (implements `profile.Passwords` and `passkey.Passwords`: `ChangePassword`, `VerifyPassword`, `EnablePasswordLogin`; uses the same `LoginLimiter` instance as the login). Declares `AvatarVersions` (implemented by `profile.Service`) for the user DTO. `Mode` (`localuser.go`: `ModeServer`, `ModeDesktop`; given to `NewHandler` and `NewUserResponse`, sent as `appMode` in the user DTO; desktop: no login/logout routes). Desktop mode: `EnsureLocalUser` (at start: user `local` exists and is active; new user: random unusable password hash, `password_login_disabled = true`, not admin), `RequireLocalUser` (desktop auth middleware, see [Security](#security)). No `service.go`: the rules are in `users.go`, `password.go` and `passwordchange.go` |
 | `passkey` | Passkeys (WebAuthn, library `github.com/go-webauthn/webauthn`): registration, list and delete in the profile, passkey login (discoverable credentials), passkey-only mode. `NewWebAuthn(rpID, origins)` (RP display name `Collage-o-mat`, no attestation, resident key + user verification required, timeout 5 min), in-memory ceremony store (`ceremonies.go`, see [Passkeys](#passkeys)), user handle (`user.go`: `UserHandle` = user ID as 8-byte big-endian, `UserIDFromHandle`). Depends on `auth` (one direction only): `auth.User`, the shared `*auth.LoginLimiter`, `SessionStarter` (implemented by `*auth.Handler`), `Passwords` (implemented by `*auth.PasswordChanger`), `Transactor` (`db.Transactor`), `auth.AvatarVersions` (user DTO) |
 | `collage` | Collages, texts, layout save (one transaction), collage thumbnails (`ThumbnailFiles` interface, implemented by `*filestore.Store`; one JPEG per collage id in `<DATA_DIR>/thumbs/`). `Service.SetThumbnail` / `OpenThumbnail` check the owner; the upload is re-encoded with `imaging` (JPEG, long edge ≤ 512 px, quality 80) through the shared `*imaging.DecodeLimiter`. See [Collage thumbnails](#collage-thumbnails) |
-| `photo` | Photo rows and files, connector import (preview: stored as downloaded; original: `process.go` calls `imaging`, no scaling; `SourcesByType` in `sources.go` picks the `Sources` of the connector type), local upload (`process.go`: calls `imaging`, long edge ≤ 2560 px), file serving. Stores the file size in `photos.size_bytes` and checks the storage limit when a photo is stored (see [Storage quota](#storage-quota)); `RecalcSizes` (`recalc.go`) for the CLI `photos recalc-size` |
+| `photo` | Photo rows and files, connector import (preview: stored as downloaded; original: `process.go` calls `imaging`, no scaling; `SourcesByType` in `sources.go` picks the `Sources` of the connector type), local upload (`process.go`: calls `imaging`, long edge ≤ 2560 px), file serving, photo thumbs (`thumb.go`, see [Photo thumbs](#photo-thumbs)). Stores the file size in `photos.size_bytes` and checks the storage limit when a photo is stored (see [Storage quota](#storage-quota)); `RecalcSizes` (`recalc.go`) for the CLI `photos recalc-size` |
 | `connector` | Connectors per user, `Kind` registry (strategy per connector type), config encrypted with `secretbox`. `source.go`: helpers shared by the connector types (`Loader`, `LoadTyped`, `DecodeStored`, `DecodeInput`, `SameHostRedirects`, `PageParam`, `WriteThumbnail`, ...) |
 | `connector/immich` | Immich HTTP client, album/asset listing, thumbnail proxy |
 | `connector/synology` | Synology Photos (DSM 7) Web API client with session cache, album/folder/item listing (Personal Space, shared albums, Shared Space), thumbnail proxy, import source. See [Synology connector](#synology-connector) |
@@ -222,7 +223,7 @@ omitted when empty). The backend stays language-free; the frontend shows a trans
 ### Storage quota
 
 - Each user may store only a limited sum of photo file bytes (`photos.size_bytes` of all collages of the
-  user). Avatars and collage thumbnails do not count. Limit = `users.max_storage_bytes` if set, else the system setting
+  user). Avatars, photo thumbs and collage thumbnails do not count. Limit = `users.max_storage_bytes` if set, else the system setting
   `maxUserStorageBytes`; 0 = unlimited in both places. Sizes are decimal (1 GB = 10⁹ bytes).
 - `size_bytes` = bytes of the stored file: uploads and imports set the size of the written data, a collage
   duplicate sets the bytes really copied. Rows from before this column have 0 until
@@ -244,6 +245,18 @@ omitted when empty). The backend stays language-free; the frontend shows a trans
   2000000000, "neededBytes": 3100000}}` (keys `quota.full`, `quota.photo`, `quota.copy`). The frontend
   formats the byte params in the UI locale.
 - Lowering a limit below the used bytes keeps the existing photos; only new photos are refused.
+
+### Photo thumbs
+
+- **Storage:** file `<name>_thumb.jpg` beside the photo file `<name>.<ext>` in `<DATA_DIR>/photos/<collageId>/`.
+  No DB column, so old photos need no migration. Used by the [photo stash](#photo-stash-and-canvas).
+- **Create:** at the first `GET .../thumb` (owner check as for `/file`): JPEG, long edge ≤ 320 px, quality 80,
+  EXIF orientation applied, through the shared `*imaging.DecodeLimiter`. A failed store is only logged (the
+  thumb is still served). A photo file that cannot be processed gives a validation error.
+- **Serve:** `httpapi.ServeImmutable`, as the photo file.
+- **Delete:** removed with the photo (also a thumb that was created while the photo was deleted) and with the
+  directory of the collage. A collage duplicate does not copy thumbs.
+- **Quota:** thumbs do not count to the storage limit.
 
 ### Collage thumbnails
 
@@ -531,9 +544,11 @@ Angular i18n (`i18n="@@<feature>.<key>"`, `$localize`). One bundle; the translat
 | `src/app/features/editor/` | Editor page and store (`editor.store.ts`), undo history, auto save, thumbnail job (`thumbnail-updater.ts`) and leave guard (`editor-leave.guard.ts`) |
 | `features/editor/canvas/` | Konva rendering, transformers, crop mode, viewport, export renderer, adjusted/blurred image copies, `backdrop-blur.ts` (frosted glass, see [Backdrop blur](#data-model)) |
 | `features/editor/arrange/` | Pure arrangement functions (grid, center with its layouts blocks / masonry / grid, random heap, masonry, blocks, lanes, justified lines) |
-| `features/editor/toolbar/` | `SelectionToolbar`: floating toolbar below the selected photo or text (anchor from `CollageRenderer`, hidden during gestures and crop mode, only the Swap button in swap mode); actions and movable CDK overlay popovers; the text popover starts the photo pick mode (see Image fill) |
+| `features/editor/toolbar/` | `SelectionToolbar`: floating toolbar below the selected photo or text (anchor from `CollageRenderer`, hidden during gestures, crop mode and a drag from the photo stash, only the Swap button in swap mode); actions and movable CDK overlay popovers; the text popover starts the photo pick mode (see Image fill) |
 | `features/editor/photo-panel/`, `text-panel/` | Popover sections of the selection toolbar (photo: border, shadow, adjustments, frame ratio; text: edit, outline, shadow) |
-| `features/editor/settings-panel/` | Collage settings in the left panel, grouped in an accordion (the only content of the left panel) |
+| `features/editor/settings-panel/` | Collage settings in the left panel, grouped in an accordion (tab "Settings" of the side panel) |
+| `features/editor/sidebar/` | Resize handle and width of the side panel (see [Photo stash and canvas](#photo-stash-and-canvas)) |
+| `features/editor/photo-stash/` | `PhotoStash` (tab "Photos" of the side panel), see [Photo stash and canvas](#photo-stash-and-canvas) |
 | `features/editor/fields/` | Shared form fields (colour, opacity, `FillSelect`, `GradientFields`, backdrop blur (`BackdropBlurField` + `BACKDROP_BLUR_LIMITS`), number, `BorderFields` + `borderFormGroup`, `ShadowFields` + `SHADOW_LIMITS`) |
 | `features/editor/geometry/` | Pure math: crop, units (mm/pt/px), gradients, snap grid, frame ratio |
 | `features/editor/import/`, `upload/` | Connector import dialogs, local file upload. The editor toolbar "Import" button opens a `mat-menu` that lists the user's connectors (name + type; loaded with `ConnectorApi.list()` each time the menu opens; "Add a connector" links to the connector settings if there is none). An entry opens the dialog of the connector's type with that connector (`ImportDialogData.connector`): Immich (`import-dialog.*`: albums) or Synology (`synology-import-dialog.*`: tabs "Albums" / "Folders" / "Shared with me" / "Shared Space"; "Shared Space" is shown only if `SynologyApi.sharedSpace` returns `available: true` (checked when the dialog opens; on an error the tab is shown); folder navigation with breadcrumb, one trail per space (Personal Space, Shared Space)) or Google Photos (`google-photos-import-dialog.*`:
@@ -554,6 +569,44 @@ deletes all its picks). All dialogs share the generic presentational components 
 Rules: only `core/api` services use `HttpClient`. Page components load data and hold state; dialogs and
 presentational components use `input()`/`output()` and do no API calls.
 
+### Photo stash and canvas
+
+A photo of a collage is **placed** (on the canvas: on the page or beside it) or it is only in the **photo
+stash**. `isPlaced(photo.props)` (`core/models/photo.ts`) decides; a photo that is not placed has `props = {}`.
+No DB column. A photo is on the canvas at most once. The export draws placed photos only, and only the part on
+the page.
+
+- **Side panel:** tabs "Settings" (accordion) and "Photos" (stash). "Settings" is active when the editor opens.
+  Both contents stay in the DOM, each with its own scroll position. A handle at the right edge changes the
+  width (drag or arrow keys; 320 to 640 px; double-click resets to 400 px). The width is stored in
+  localStorage (`collageomat.sidebarWidth`, `sidebar/sidebar-width.ts`).
+- **Stash** (`PhotoStash`, presentational): thumbs of all photos of the collage in import order. A placed photo
+  is dimmed and marked; a click selects it on the canvas. Other photos have an "Add to canvas" button and can
+  be dragged. Each photo has a delete button.
+- **Import and upload:** new photos go to the stash only (`EditorStore.addToStash`), and the "Photos" tab opens. The
+  canvas does not change, and there is no undo step. The user places the photos (drag, "Add to canvas", or
+  re-arrange with "All photos from stash"). An import of the same photo again is skipped as already in the
+  collage. Undo / redo: a photo that is not in the snapshot (added later) is taken off the canvas.
+- **Remove from canvas** (selection toolbar): `props = {}`, so the look (border, shadow, adjustment, crop,
+  rotation, mirror) is lost; placed again, the photo has the collage defaults. No confirm, one undo step (undo
+  restores the look). It is no manual layout change (no additional re-arrange question). The page background,
+  text fills and the centre photo setting keep the photo.
+- **Delete** (stash only): permanent (row, file, thumb), not undoable, with confirm dialog; the text says so if
+  the photo is placed.
+- **Add to canvas** (stash button): beside the page (x = page width + 10 mm, width ¼ of the page width), and the
+  photo is selected. It continues the cascade 10 mm below the lowest photo that is still at a beside-page
+  position (`nextBesidePageIndex`). The overflow of an arrangement starts at the page top.
+- **Drag from the stash** (CDK drag and drop): a drop on the canvas (`EditorCanvas.clientToPage`) places the
+  photo centred at the pointer, ¼ of the page width, image ratio kept, in front, and selects it
+  (`arrange/place-at.ts`). A drop on another photo does not replace it; a drop outside the canvas and `Escape`
+  change nothing. It is a manual layout change. Touch: a long press (300 ms) starts the drag.
+- **Re-arrange** uses the placed photos; with an empty canvas all photos. The arrangement dialog has the
+  checkbox "All photos from stash": for this one time, off at each opening, not saved; with an empty canvas
+  checked and locked, locked too if all photos are placed. "Re-arrange again" never uses it. Photos that do not
+  fit in the layout go beside the page.
+- **Centre photo** (`center` mode, set as centre, swap): only placed photos count. The setting stays when the
+  photo is removed; until it is placed again, the first placed photo (smallest id) is the centre.
+
 ## Data model
 
 All tables have `created_at`, `updated_at` (except `passkeys`: `created_at` only). JSON columns are `TEXT`.
@@ -572,7 +625,7 @@ All tables have `created_at`, `updated_at` (except `passkeys`: `created_at` only
 
 Units: page and element geometry in mm (frame centre `cxMm/cyMm`, rotation around the centre), font size
 in pt, crop as normalized rectangle (0..1) of the source image. `z` is shared between photos and texts.
-A re-arrangement puts all texts in front of the photos (their own order stays).
+A re-arrangement (see [Photo stash and canvas](#photo-stash-and-canvas)) puts all texts in front of the photos (their own order stays).
 The centre of a crop is the image point at the frame centre. `width * widthPx` and `height * heightPx` are
 the visible frame sides in source px along the frame axes. With an image rotation the rectangle is turned
 around its centre, so `x` / `y` can be negative and `width` / `height` greater than 1.
@@ -666,7 +719,7 @@ Image fill (text letters as a mask): `TextFillSettings` is a `FillSettings` whos
 `yPercent` 0..100 of the free image space (50 = centre), `opacityPercent` 0..100,
 `blurMm` 0..10). The values of all types are kept. Missing values = no photo, centred, zoom 1, opaque, no blur (`normalizeText`): no migration.
 
-- **Image:** a photo of the collage (it stays on the page): the original, without adjustments, rotation and
+- **Image:** a photo of the collage (placed or only in the stash; using it does not change where it is): the original, without adjustments, rotation and
   mirror, as the page background.
 - **Drawing:** `TextView` fills the `Konva.Text` with a pattern (`fillPriority: 'pattern'`). The image
   covers the visible text area (all lines together, as a gradient); `geometry/image-fill.ts` gives the
@@ -858,7 +911,8 @@ The desktop mode does not register the login, logout, passkey, password, admin a
 | POST | `/api/collages/{id}/import` | Import connector assets (Immich, Synology or Google Photos; `connectorId`, `assetIds`, `size` = `"preview"` (default) or `"original"`) → `photos`, `skipped`, `previewFallbacks` (original requests that were answered with the preview); over the storage limit → 409 (photos imported before stay) |
 | POST | `/api/collages/{id}/uploads` | Upload one local image (raw body); over the storage limit → 409 |
 | GET | `/api/collages/{id}/photos/{photoId}/file` | Image bytes (immutable cache) |
-| DELETE | `/api/collages/{id}/photos/{photoId}` | Delete photo row and file |
+| GET | `/api/collages/{id}/photos/{photoId}/thumb` | Small JPEG of the photo, long edge ≤ 320 px, created at the first request (immutable cache); unknown or foreign photo → 404 |
+| DELETE | `/api/collages/{id}/photos/{photoId}` | Delete photo row, file and thumb |
 | GET, POST | `/api/connectors` | List, create |
 | PUT, DELETE | `/api/connectors/{id}` | Update, delete |
 | POST | `/api/connectors/{id}/test` | Test the connection → `{ok, serverVersion?, error?, errorKey?, params?}` (`error` English, `errorKey`/`params` as in the error body) |
@@ -893,7 +947,10 @@ Unknown `/api/...` paths always return a JSON 404 (`notFound`), never the SPA. A
   the frame axes (turned against the image if the photo is rotated in the frame).
 - **Cover:** crop with the frame aspect, as large as possible at the current image rotation (frame filled,
   image cut).
-- **Arrangement / mode:** algorithm that sets all frames at once (`grid`, `center`, `heap` = random heap,
+- **Placed / canvas:** a placed photo has a frame on the canvas, the editor workspace with the page and the
+  area beside it (not in the export).
+- **Photo stash:** the side panel view of all photos of a collage, placed or not.
+- **Arrangement / mode:** algorithm that sets the frames of the arranged photos at once (`grid`, `center`, `heap` = random heap,
   `masonry` = justified rows or columns, `blocks` = slicing tree on the full page, optionally with only the first
   n photos; free placement).
 - **Center layout:** how the `center` mode fills the areas around the centre photo (`center.layout`):

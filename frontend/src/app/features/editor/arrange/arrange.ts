@@ -10,9 +10,10 @@ import { shuffle } from './shuffle';
 import type { ArrangePhoto, FrameMap } from './types';
 
 export type { ArrangePhoto, FrameMap } from './types';
-export { placeBesidePage } from './beside-page';
+export { nextBesidePageIndex, placeBesidePage } from './beside-page';
 export { resolveCentrePhotoId } from './center';
 export { gridMiddleCount } from './center-grid';
+export { placeAt } from './place-at';
 
 /**
  * An arrangement mode: photos (sorted by id, or shuffled if the mode's random order is on) +

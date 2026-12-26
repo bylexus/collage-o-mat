@@ -199,6 +199,16 @@ export class CollageRenderer {
     this.updateToolbarAnchor();
   }
 
+  /** Page position (mm) of a point in client px (the view transform of the stage). */
+  clientToPage(client: Point): Point {
+    const bounds = this.stage.container().getBoundingClientRect();
+    const scale = this.stage.scaleX();
+    return {
+      x: (client.x - bounds.left - this.stage.x()) / scale,
+      y: (client.y - bounds.top - this.stage.y()) / scale,
+    };
+  }
+
   /** Shows the page and all elements as large as possible. Returns false if there is nothing to fit. */
   zoomToFit(): boolean {
     return this.navigator.zoomToFit();

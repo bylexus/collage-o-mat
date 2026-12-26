@@ -66,7 +66,7 @@ export function imageFillFormGroup(
     }
     @if (!canPick()) {
       <p class="settings-note" i18n="@@editor.imageFill.noPlacedPhoto">
-        To select a photo, the page must have at least one photo.
+        To select a photo, at least one photo must be on the canvas.
       </p>
     }
     @if (imageUrl()) {

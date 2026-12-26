@@ -13,7 +13,6 @@ import {
 import { SaveLayoutRequest } from '../../core/models/layout';
 import {
   imageOrientation,
-  ImportResult,
   isPlaced,
   Photo,
   PhotoAdjust,
@@ -28,6 +27,8 @@ import {
   ArrangePhoto,
   arrangePhotos,
   FrameMap,
+  nextBesidePageIndex,
+  placeAt,
   placeBesidePage,
   resolveCentrePhotoId,
 } from './arrange/arrange';
@@ -37,6 +38,7 @@ import { coverCrop, imageAspect } from './geometry/crop';
 import { FrameRatio, withFrameRatio } from './geometry/frame-ratio';
 import { turnedImageSize } from './geometry/image-orientation';
 import { PreloadedImages, renderThumbnail } from './canvas/page-image-renderer';
+import type { Point } from './canvas/viewport';
 import { ThumbnailUpdater } from './thumbnail-updater';
 import {
   LayoutSnapshot,
@@ -91,9 +93,10 @@ type RestackRule = (z: number, others: readonly number[]) => number | null;
  * State of the editor of one collage (provided by the editor page, lives as long as the page).
  * Holds settings, photos, overlay texts and the selection in signals. Every committed change goes
  * through `commit()`: it is recorded for undo/redo and saved by the auto-save (full layout).
- * Arrangements overwrite all photo frames (texts stay); they ask first if the current layout may
+ * A photo is on the canvas (placed) or only in the photo stash (`props` is `{}`). Arrangements
+ * overwrite the frames of all placed photos (texts stay); they ask first if the current layout may
  * contain work of the user (see `layoutIsArrangement`). Deleting a photo is not undoable (the file
- * is deleted at once); adding and deleting texts is.
+ * is deleted at once); removing it from the canvas, and adding and deleting texts is.
  */
 @Injectable()
 export class EditorStore {
@@ -172,10 +175,12 @@ export class EditorStore {
   readonly hasShadowOverrides = computed(() =>
     this.photosSignal().some((photo) => isPlaced(photo.props) && hasShadowOverride(photo.props)),
   );
-  /** True if at least one photo has a frame on the page. */
-  readonly hasPlacedPhotos = computed(() =>
-    this.photosSignal().some((photo) => isPlaced(photo.props)),
+  /** The photos on the canvas (on or beside the page) in import order. */
+  readonly placedPhotos = computed(() =>
+    this.photosSignal().filter((photo) => isPlaced(photo.props)),
   );
+  /** True if at least one photo is on the canvas. */
+  readonly hasPlacedPhotos = computed(() => this.placedPhotos().length > 0);
   /** Error text if loading failed for another reason than "not found". */
   readonly loadError = this.loadErrorSignal.asReadonly();
   /**
@@ -586,52 +591,95 @@ export class EditorStore {
     }
   }
 
-  /** Arranges all photos with the current settings; asks first if work could be lost. */
+  /**
+   * Arranges the photos on the canvas (all photos if the canvas is empty) with the current settings;
+   * asks first if work could be lost.
+   */
   async rearrange(): Promise<void> {
     if (this.photosSignal().length === 0 || !(await this.confirmRearrange())) {
       return;
     }
-    this.arrangeAll();
+    this.arrange(this.photosToRearrange());
     this.commit();
   }
 
   /**
-   * Replaces the collage settings and arranges all photos with them, as one undo step. Does not
+   * Replaces the collage settings and arranges the photos on the canvas with them, as one undo step.
+   * With `includeStash`, or if the canvas is empty, it arranges all photos of the collage. Does not
    * ask (the user chose the settings in the arrangement dialog).
    */
-  rearrangeWith(settings: CollageSettings): void {
+  rearrangeWith(settings: CollageSettings, includeStash: boolean): void {
     this.settingsSignal.set(settings);
-    this.arrangeAll();
+    this.arrange(includeStash ? this.photosSignal() : this.photosToRearrange());
     this.commit();
   }
 
   /**
-   * Adds imported photos and arranges all photos. If the current layout may contain work of the
-   * user and the user does not want to re-arrange, only the new photos are placed beside the page.
+   * Adds imported or uploaded photos to the stash only: the canvas does not change, the user places
+   * them. No undo step and no save (the server has the photos already).
    */
-  async applyImport(result: ImportResult): Promise<void> {
-    if (result.photos.length === 0) {
+  addToStash(newPhotos: readonly Photo[]): void {
+    this.photosSignal.update((photos) => [...photos, ...newPhotos]);
+  }
+
+  /**
+   * Puts a photo that is only in the stash beside the page (see `placeBesidePage`) and selects it.
+   * Unknown and placed photos change nothing. One undo step.
+   */
+  addToCanvas(id: number): void {
+    const photo = this.unplacedPhoto(id);
+    if (!photo) {
       return;
     }
-    const mustAsk = this.mustConfirmRearrange();
-    this.photosSignal.update((photos) => [...photos, ...result.photos]);
-    if (!mustAsk || (await this.confirmRearrangeAfterImport())) {
-      this.arrangeAll();
-    } else {
-      this.placeBesidePage(result.photos);
+    this.placeBesidePage([photo]);
+    this.select({ kind: 'photo', id });
+    this.commit();
+  }
+
+  /**
+   * Puts a photo that is only in the stash on the canvas, centred on `centre` (page mm) and in front
+   * of all elements (see `placeAt`), and selects it. A manual change of the layout. Unknown and
+   * placed photos change nothing. One undo step.
+   */
+  placeOnCanvas(id: number, centre: Point): void {
+    const photo = this.unplacedPhoto(id);
+    if (!photo) {
+      return;
+    }
+    const { page } = this.requireSettings();
+    this.applyFrames(new Map([[id, placeAt(photo, page, centre, nextFrontZ(this.zValues()))]]));
+    this.select({ kind: 'photo', id });
+    this.markManualChange();
+    this.commit();
+  }
+
+  /**
+   * Takes a placed photo off the canvas; it stays in the stash without its look (border, shadow,
+   * adjustment, crop, ...). The page background and text fills with this photo, and the centre photo
+   * setting stay. No confirm (undo brings it back). No manual change: the next arrangement does not
+   * ask because of it. One undo step.
+   */
+  removeFromCanvas(id: number): void {
+    if (!this.placedPhotos().some((photo) => photo.id === id)) {
+      return;
+    }
+    this.photosSignal.update((photos) =>
+      photos.map((photo) => (photo.id === id ? { ...photo, props: {} } : photo)),
+    );
+    if (this.selectedPhotoId() === id) {
+      this.selectionSignal.set(null);
     }
     this.commit();
   }
 
   /**
    * Makes the photo the centre photo of the `center` mode: it swaps its frame with the current
-   * centre photo (see `swapFrames`); all other photos stay. If one of the two photos is not placed,
-   * only the setting changes. No re-arrange, no confirm. One undo step.
+   * centre photo (see `swapFrames`; only photos on the canvas count); all other photos stay. If the
+   * photo is not placed, only the setting changes. No re-arrange, no confirm. One undo step.
    */
   setCenterPhoto(id: number): void {
     const settings = this.requireSettings();
-    const photos = this.photosSignal();
-    const currentId = resolveCentrePhotoId(photos, settings.center.centerPhotoId);
+    const currentId = resolveCentrePhotoId(this.placedPhotos(), settings.center.centerPhotoId);
     if (currentId === id) {
       return;
     }
@@ -660,13 +708,12 @@ export class EditorStore {
 
   /**
    * Swaps the places of two placed photos (see `swapFrames`); all other photos stay. If one of
-   * them is the centre photo, the other one becomes the centre photo. Unknown, not placed and
-   * equal photos change nothing. The selection stays. One undo step.
+   * them is the centre photo (only photos on the canvas count), the other one becomes the centre
+   * photo. Unknown, not placed and equal photos change nothing. The selection stays. One undo step.
    */
   swapPhotos(aId: number, bId: number): void {
     const settings = this.requireSettings();
-    const photos = this.photosSignal();
-    const centreId = resolveCentrePhotoId(photos, settings.center.centerPhotoId);
+    const centreId = resolveCentrePhotoId(this.placedPhotos(), settings.center.centerPhotoId);
     if (aId === bId || !this.swapPlacedFrames(aId, bId)) {
       return;
     }
@@ -683,9 +730,13 @@ export class EditorStore {
    * undoable, and the undo history stays (undo/redo skip deleted photos).
    */
   async deletePhoto(id: number): Promise<void> {
+    const photo = this.photosSignal().find((p) => p.id === id);
+    const onCanvas = photo !== undefined && isPlaced(photo.props);
     const confirmed = await this.confirm.confirm({
       title: $localize`:@@editor.deletePhoto.title:Delete photo?`,
-      message: $localize`:@@editor.deletePhoto.message:The photo will be removed from the collage and its file deleted. This cannot be undone.`,
+      message: onCanvas
+        ? $localize`:@@editor.deletePhoto.messageOnCanvas:The photo is on the canvas. It will be removed from the canvas and from the collage, and its file deleted. This cannot be undone.`
+        : $localize`:@@editor.deletePhoto.message:The photo will be removed from the collage and its file deleted. This cannot be undone.`,
       confirmLabel: $localize`:@@editor.deletePhoto.confirm:Delete`,
       destructive: true,
     });
@@ -784,14 +835,23 @@ export class EditorStore {
     return [...photoZs, ...textZs];
   }
 
+  /** The photo if it is in the collage but not on the canvas, else `undefined`. */
+  private unplacedPhoto(id: number): Photo | undefined {
+    return this.photosSignal().find((photo) => photo.id === id && !isPlaced(photo.props));
+  }
+
+  /** The photos of a re-arrangement: those on the canvas, or all photos if the canvas is empty. */
+  private photosToRearrange(): readonly Photo[] {
+    return this.hasPlacedPhotos() ? this.placedPhotos() : this.photosSignal();
+  }
+
   /**
-   * Arranges all photos with the current settings (not committed). Placed photos keep their own
-   * border, shadow, adjustment, image rotation and mirror (look, not layout); not placed photos get
-   * the collage defaults. A turned photo is arranged with its turned image size (see `asTurned`).
-   * All texts come in front of the photos, so the new layout hides no text.
+   * Arranges `photos` with the current settings (not committed); all other photos stay. Placed
+   * photos keep their own border, shadow, adjustment, image rotation and mirror (look, not layout);
+   * not placed photos get the collage defaults. A turned photo is arranged with its turned image size
+   * (see `asTurned`). All texts come in front of the photos, so the new layout hides no text.
    */
-  private arrangeAll(): void {
-    const photos = this.photosSignal();
+  private arrange(photos: readonly Photo[]): void {
     const frames = arrangePhotos(photos.map(asTurned), this.requireSettings());
     this.applyFrames(keepLook(frames, photos));
     this.raiseTextsAbovePhotos();
@@ -813,9 +873,17 @@ export class EditorStore {
     }
   }
 
+  /**
+   * Places not placed photos beside the page, below the last photo that is still there (not
+   * committed).
+   */
   private placeBesidePage(photos: readonly Photo[]): void {
     const page = this.requireSettings().page;
-    this.applyFrames(placeBesidePage(photos, page, nextFrontZ(this.zValues())));
+    const placedFrames = this.photosSignal().flatMap(({ props }) =>
+      isPlaced(props) ? [props] : [],
+    );
+    const startIndex = nextBesidePageIndex(placedFrames, page);
+    this.applyFrames(placeBesidePage(photos, page, nextFrontZ(this.zValues()), startIndex));
     this.layoutIsArrangement = false;
   }
 
@@ -851,7 +919,7 @@ export class EditorStore {
   }
 
   private mustConfirmRearrange(): boolean {
-    return !this.layoutIsArrangement && this.photosSignal().some((p) => isPlaced(p.props));
+    return !this.layoutIsArrangement && this.hasPlacedPhotos();
   }
 
   private async confirmRearrange(): Promise<boolean> {
@@ -859,19 +927,10 @@ export class EditorStore {
       !this.mustConfirmRearrange() ||
       this.confirm.confirm({
         title: $localize`:@@editor.rearrange.title:Re-arrange photos?`,
-        message: $localize`:@@editor.rearrange.message:All photos get new positions and sizes. Changes to the current layout are lost.`,
+        message: $localize`:@@editor.rearrange.message:The photos on the canvas get new positions and sizes. Changes to the current layout are lost.`,
         confirmLabel: $localize`:@@editor.rearrange.confirm:Re-arrange`,
       })
     );
-  }
-
-  private confirmRearrangeAfterImport(): Promise<boolean> {
-    return this.confirm.confirm({
-      title: $localize`:@@editor.rearrangeAfterImport.title:Re-arrange all photos?`,
-      message: $localize`:@@editor.rearrangeAfterImport.message:Re-arrange gives all photos new positions and sizes. Changes to the current layout are lost. Keep layout puts the new photos beside the page.`,
-      confirmLabel: $localize`:@@editor.rearrange.confirm:Re-arrange`,
-      cancelLabel: $localize`:@@editor.rearrangeAfterImport.keep:Keep layout`,
-    });
   }
 
   /**
@@ -900,6 +959,10 @@ export class EditorStore {
     this.textsSignal.set(texts);
     const selectedTextId = selectedTextIdOf(this.selectionSignal());
     if (selectedTextId !== null && !texts.some((text) => text.id === selectedTextId)) {
+      this.selectionSignal.set(null);
+    }
+    const selectedPhoto = this.selectedPhoto();
+    if (selectedPhoto && !isPlaced(selectedPhoto.props)) {
       this.selectionSignal.set(null);
     }
     // The restored layout can contain manual changes.

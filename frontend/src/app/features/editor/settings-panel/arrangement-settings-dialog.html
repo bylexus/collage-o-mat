@@ -349,8 +349,11 @@
         </mat-checkbox>
       }
     }
+    <mat-checkbox [formControl]="includeStash" i18n="@@editor.arrangementDialog.includeStash">
+      All photos from stash
+    </mat-checkbox>
     <p class="settings-note" i18n="@@editor.arrangementDialog.hint">
-      Re-arranging places all photos again and overwrites manual changes.
+      Re-arranging places the photos again and overwrites manual changes.
     </p>
   </mat-dialog-content>
 

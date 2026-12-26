@@ -132,6 +132,21 @@
   transform: translateX(-50%);
 }
 
+/* Drag from the photo stash: marks the canvas; the toolbar must not take the drop. */
+.drop-target {
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border: 3px solid var(--mat-sys-primary);
+    pointer-events: none;
+  }
+
+  .selection-toolbar {
+    visibility: hidden;
+  }
+}
+
 .editor-hint {
   position: absolute;
   top: 16px;
@@ -145,12 +160,35 @@
   pointer-events: none;
 }
 
+/* The width is set by the page; the border to the canvas is the resize handle. */
 .editor-panel {
-  flex: 0 0 320px;
+  display: flex;
+  flex: none;
+  flex-direction: column;
   box-sizing: border-box;
-  overflow-y: auto;
-  border-right: 1px solid var(--mat-sys-outline-variant);
+  /* Narrow window: the resize handle stays reachable. */
+  max-width: calc(100% - 40px);
   background-color: var(--mat-sys-surface);
+}
+
+.sidebar-tabs {
+  flex: none;
+}
+
+.sidebar-content {
+  flex: 1;
+  min-height: 0;
+}
+
+/* One scroll container per tab: each tab keeps its scroll position. */
+.sidebar-scroll {
+  box-sizing: border-box;
+  height: 100%;
+  overflow-y: auto;
+}
+
+.sidebar-scroll[hidden] {
+  display: none;
 }
 
 .editor-message {

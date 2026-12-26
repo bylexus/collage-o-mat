@@ -26,6 +26,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux, requireAuth httpapi.Middlew
 	handle("POST /api/collages/{id}/uploads", h.upload)
 	handle("DELETE /api/collages/{id}/photos/{photoId}", h.delete)
 	handle("GET /api/collages/{id}/photos/{photoId}/file", h.file)
+	handle("GET /api/collages/{id}/photos/{photoId}/thumb", h.thumb)
 }
 
 type importRequest struct {
@@ -111,6 +112,22 @@ func (h *Handler) file(w http.ResponseWriter, r *http.Request) error {
 	}
 	defer f.Close()
 	httpapi.ServeImmutable(w, r, p.MimeType, p.CreatedAt, f)
+	return nil
+}
+
+// thumb serves the small JPEG of a photo. Like the photo file it never
+// changes, so it can be cached forever.
+func (h *Handler) thumb(w http.ResponseWriter, r *http.Request) error {
+	collageID, photoID, err := pathIDs(r)
+	if err != nil {
+		return err
+	}
+	p, f, err := h.svc.OpenThumb(r.Context(), auth.UserID(r), collageID, photoID)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	httpapi.ServeImmutable(w, r, "image/jpeg", p.CreatedAt, f)
 	return nil
 }
 

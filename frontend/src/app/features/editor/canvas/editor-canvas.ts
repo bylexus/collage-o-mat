@@ -235,6 +235,7 @@ export class EditorCanvas {
   readonly imagesSettled = output<void>();
 
   private readonly destroyRef = inject(DestroyRef);
+  private readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   private readonly host = viewChild.required<ElementRef<HTMLDivElement>>('host');
   private readonly renderer = signal<CollageRenderer | null>(null);
   private readonly panKey = isApplePlatform() ? 'Cmd' : 'Ctrl';
@@ -278,6 +279,16 @@ export class EditorCanvas {
   /** Shows the page and all elements as large as possible. */
   zoomToFit(): void {
     this.renderer()?.zoomToFit();
+  }
+
+  /**
+   * Page position (mm) of a point in client px (e.g. the end of a drag from outside); `null` if this
+   * component is not the topmost element there (point outside the canvas or the window, or below an
+   * overlay).
+   */
+  clientToPage(client: Point): Point | null {
+    const target = document.elementFromPoint(client.x, client.y);
+    return this.element.contains(target) ? (this.renderer()?.clientToPage(client) ?? null) : null;
   }
 
   /** Starts crop mode for a placed photo and selects it (same as a double-click on it). */

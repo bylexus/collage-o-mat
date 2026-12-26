@@ -1,0 +1,81 @@
+@if (items().length === 0) {
+  <p class="stash-empty" i18n="@@editor.stash.empty">
+    This collage has no photos yet. Upload or import photos with the buttons in the toolbar.
+  </p>
+} @else {
+  <!-- role="list": Safari drops the list semantics of a list without markers. -->
+  <ul
+    cdkDropList
+    cdkDropListSortingDisabled
+    cdkDropListAutoScrollDisabled
+    class="stash-grid"
+    role="list"
+    i18n-aria-label="@@editor.stash.ariaLabel"
+    aria-label="Photos of the collage"
+  >
+    @for (item of items(); track item.id) {
+      @let selected = item.id === selectedPhotoId();
+      <li class="stash-cell" [class.on-canvas]="item.onCanvas" [class.selected]="selected">
+        <!-- Sibling of the buttons, so that they start no drag. -->
+        <div
+          class="stash-drag"
+          cdkDrag
+          [cdkDragDisabled]="item.onCanvas"
+          [cdkDragStartDelay]="dragStartDelay"
+          (cdkDragStarted)="startDrag()"
+          (cdkDragEnded)="endDrag(item.id, $event)"
+        >
+          <img
+            class="stash-thumb"
+            loading="lazy"
+            draggable="false"
+            [src]="item.thumbUrl"
+            [alt]="item.label"
+          />
+          <!-- At the end of the body (not clipped by the side panel), centred on the pointer. -->
+          <div *cdkDragPreview class="stash-preview" [class.cancelled]="dragCancelled()">
+            <img class="stash-preview-image" [src]="item.thumbUrl" alt="" />
+          </div>
+        </div>
+        @if (item.onCanvas) {
+          <!-- Covers the cell; a sibling of the other buttons (no nested buttons). -->
+          <button
+            type="button"
+            class="stash-select"
+            [attr.aria-label]="item.selectLabel"
+            [attr.aria-pressed]="selected"
+            (click)="selectPhoto.emit(item.id)"
+          ></button>
+          <span class="stash-badge">
+            @if (selected) {
+              <mat-icon class="stash-badge-icon" aria-hidden="true">check</mat-icon>
+            }
+            <span i18n="@@editor.stash.onCanvas">On canvas</span>
+          </span>
+        }
+        @if (!item.onCanvas) {
+          <button
+            matIconButton
+            type="button"
+            class="stash-action stash-add"
+            [attr.aria-label]="item.addLabel"
+            [matTooltip]="addTooltip"
+            (click)="addPhoto.emit(item.id)"
+          >
+            <mat-icon>add</mat-icon>
+          </button>
+        }
+        <button
+          matIconButton
+          type="button"
+          class="stash-action stash-delete"
+          [attr.aria-label]="item.deleteLabel"
+          [matTooltip]="deleteTooltip"
+          (click)="deletePhoto.emit(item.id)"
+        >
+          <mat-icon>delete</mat-icon>
+        </button>
+      </li>
+    }
+  </ul>
+}

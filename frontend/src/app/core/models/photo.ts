@@ -142,3 +142,8 @@ export interface ImportResult {
 export function photoFileUrl(collageId: number, photoId: number): string {
   return `/api/collages/${collageId}/photos/${photoId}/file`;
 }
+
+/** URL of the small JPEG thumb of a photo (usable as `<img src>`). */
+export function photoThumbUrl(collageId: number, photoId: number): string {
+  return `/api/collages/${collageId}/photos/${photoId}/thumb`;
+}

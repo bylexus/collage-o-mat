@@ -48,17 +48,25 @@ export type ArrangementSettings = Pick<
 /**
  * Input of the arrangement settings dialog: `mode` is the mode to edit (can differ from the saved
  * mode), `grid`, `center`, `heap`, `masonry` and `blocks` are the saved parameters, `lengthUnit` is
- * the display unit of the gap and margin fields.
+ * the display unit of the gap and margin fields. `hasPlacedPhotos` / `hasUnplacedPhotos`: at least
+ * one photo of the collage is on the canvas / is only in the stash.
  */
 export type ArrangementSettingsDialogData = ArrangementSettings & {
   readonly lengthUnit: LengthUnit;
+  readonly hasPlacedPhotos: boolean;
+  readonly hasUnplacedPhotos: boolean;
 };
 
-/**
- * Result of the arrangement settings dialog: `mode` and its edited parameters; the parameters of
- * the other modes are the input values. `center.centerPhotoId` is the input value.
- */
-export type ArrangementSettingsDialogResult = ArrangementSettings;
+/** Result of the arrangement settings dialog. */
+export interface ArrangementSettingsDialogResult {
+  /**
+   * `mode` and its edited parameters; the parameters of the other modes are the input values.
+   * `center.centerPhotoId` is the input value.
+   */
+  readonly settings: ArrangementSettings;
+  /** Arrange also the photos that are only in the stash. For this time only, never saved. */
+  readonly includeStash: boolean;
+}
 
 /**
  * Parameters of one arrangement mode. Closes with the new settings ("Re-arrange") or `undefined`
@@ -168,6 +176,15 @@ export class ArrangementSettingsDialog {
   });
 
   /**
+   * "All photos from stash", off at each opening. Not part of `form`: it is no setting. An empty
+   * canvas always uses the stash (checked and locked); locked too if all photos are on the canvas.
+   */
+  protected readonly includeStash = this.fb.control({
+    value: !this.data.hasPlacedPhotos,
+    disabled: !this.data.hasPlacedPhotos || !this.data.hasUnplacedPhotos,
+  });
+
+  /**
    * Shown instead of the user's own middle photo count while it is calculated (never saved; `null` =
    * the rows or columns are invalid).
    */
@@ -208,14 +225,19 @@ export class ArrangementSettingsDialog {
     }
     const { grid, center, heap, masonry, blocks } = this.data;
     this.ref.close({
-      mode: this.mode,
-      grid: this.mode === 'grid' ? this.form.controls.grid.getRawValue() : grid,
-      // centerPhotoId is not edited here; keep it.
-      center:
-        this.mode === 'center' ? { ...center, ...this.form.controls.center.getRawValue() } : center,
-      heap: this.mode === 'heap' ? this.form.controls.heap.getRawValue() : heap,
-      masonry: this.mode === 'masonry' ? this.form.controls.masonry.getRawValue() : masonry,
-      blocks: this.mode === 'blocks' ? this.form.controls.blocks.getRawValue() : blocks,
+      settings: {
+        mode: this.mode,
+        grid: this.mode === 'grid' ? this.form.controls.grid.getRawValue() : grid,
+        // centerPhotoId is not edited here; keep it.
+        center:
+          this.mode === 'center'
+            ? { ...center, ...this.form.controls.center.getRawValue() }
+            : center,
+        heap: this.mode === 'heap' ? this.form.controls.heap.getRawValue() : heap,
+        masonry: this.mode === 'masonry' ? this.form.controls.masonry.getRawValue() : masonry,
+        blocks: this.mode === 'blocks' ? this.form.controls.blocks.getRawValue() : blocks,
+      },
+      includeStash: this.includeStash.value,
     });
   }
 

@@ -198,15 +198,27 @@
       <mat-icon>wallpaper</mat-icon>
     </button>
   }
-  <button
-    matIconButton
-    type="button"
-    (click)="delete.emit()"
-    [attr.aria-label]="kind() === 'photo' ? deletePhotoLabel : deleteTextLabel"
-    [matTooltip]="kind() === 'photo' ? deletePhotoLabel : deleteTextLabel"
-  >
-    <mat-icon>delete</mat-icon>
-  </button>
+  @if (kind() === 'photo') {
+    <button
+      matIconButton
+      type="button"
+      (click)="removeFromCanvas.emit()"
+      [attr.aria-label]="removeFromCanvasLabel"
+      [matTooltip]="removeFromCanvasLabel"
+    >
+      <mat-icon>hide_image</mat-icon>
+    </button>
+  } @else {
+    <button
+      matIconButton
+      type="button"
+      (click)="delete.emit()"
+      [attr.aria-label]="deleteTextLabel"
+      [matTooltip]="deleteTextLabel"
+    >
+      <mat-icon>delete</mat-icon>
+    </button>
+  }
 }
 
 <!-- One popover at a time, connected to the button of the open popover. No backdrop: a click

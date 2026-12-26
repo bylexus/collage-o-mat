@@ -1,0 +1,168 @@
+@use '@angular/material' as mat;
+
+:host {
+  display: block;
+  padding: 12px;
+}
+
+.stash-empty {
+  margin: 0;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+/*
+ * 3 columns at the default side panel width of 400px, also with a scrollbar of 17px:
+ * 400 - 2 * 12 - 17 = 359 >= 3 * 112 + 2 * 8. A wider panel gets more columns.
+ */
+.stash-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stash-cell {
+  position: relative;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 8px;
+  background-color: var(--mat-sys-surface-container-high);
+
+  &.selected {
+    outline: 3px solid var(--mat-sys-primary);
+  }
+}
+
+.stash-drag {
+  position: absolute;
+  inset: 0;
+  /* Touch: a long press starts the drag, not the image menu or a text selection. */
+  -webkit-touch-callout: none;
+  user-select: none;
+
+  &:not(.cdk-drag-disabled) {
+    cursor: grab;
+  }
+
+  /* Copy of the thumb that stays in the grid during the drag. */
+  &.cdk-drag-placeholder {
+    opacity: 0.4;
+  }
+}
+
+/* The CDK puts the top left corner of the preview at the pointer. */
+.stash-preview {
+  overflow: visible;
+  width: 0;
+  height: 0;
+
+  &.cancelled {
+    visibility: hidden;
+  }
+}
+
+.stash-preview-image {
+  position: absolute;
+  max-width: 120px;
+  max-height: 120px;
+  transform: translate(-50%, -50%);
+  opacity: 0.85;
+  box-shadow: var(--mat-sys-level3);
+}
+
+.stash-thumb {
+  /* Absolute: the image size never changes the square cell. */
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+
+  .on-canvas & {
+    opacity: 0.4;
+  }
+}
+
+.stash-select {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 3px solid var(--mat-sys-primary);
+    outline-offset: -5px;
+  }
+}
+
+.stash-badge {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: calc(100% - 8px);
+  box-sizing: border-box;
+  padding: 2px 4px;
+  border-radius: 4px;
+  background-color: var(--mat-sys-secondary-container);
+  color: var(--mat-sys-on-secondary-container);
+  font: var(--mat-sys-label-small);
+  /* A click on the badge selects the photo too. */
+  pointer-events: none;
+}
+
+.stash-badge-icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  font-size: 14px;
+}
+
+/*
+ * Overlay button on the thumb, always visible (touch). Semi-transparent, so that the image below can
+ * be seen; opaque while it is used.
+ */
+.stash-action {
+  @include mat.icon-button-overrides(
+    (
+      state-layer-size: 32px,
+      icon-size: 20px,
+    )
+  );
+
+  position: absolute;
+  bottom: 4px;
+  background-color: var(--mat-sys-surface-container);
+  box-shadow: var(--mat-sys-level1);
+  opacity: 0.55;
+  transition: opacity 120ms ease-out;
+
+  &:hover,
+  &:focus-visible {
+    opacity: 1;
+  }
+
+  /* `icon-size` sets only the padding of the button; a 24px icon would be off-centre. */
+  mat-icon {
+    display: block;
+    width: 20px;
+    height: 20px;
+    font-size: 20px;
+  }
+}
+
+.stash-add {
+  left: 4px;
+}
+
+.stash-delete {
+  right: 4px;
+}
