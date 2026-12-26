@@ -51,62 +51,6 @@
         <mat-icon>redo</mat-icon>
       </button>
     </div>
-    <button
-      matIconButton
-      type="button"
-      cdkOverlayOrigin
-      #snapGridOrigin="cdkOverlayOrigin"
-      [class.toolbar-active]="snapGridEnabled()"
-      aria-haspopup="dialog"
-      [attr.aria-expanded]="snapGridOpen()"
-      (click)="toggleSnapGrid()"
-      [attr.aria-label]="snapGridLabel"
-      [matTooltip]="snapGridLabel"
-    >
-      <mat-icon>{{ snapGridEnabled() ? 'grid_on' : 'grid_off' }}</mat-icon>
-    </button>
-    <ng-template
-      cdkConnectedOverlay
-      [cdkConnectedOverlayOrigin]="snapGridOrigin"
-      [cdkConnectedOverlayOpen]="snapGridOpen()"
-      [cdkConnectedOverlayPositions]="snapGridPositions"
-      [cdkConnectedOverlayOffsetY]="4"
-      [cdkConnectedOverlayViewportMargin]="8"
-      cdkConnectedOverlayHasBackdrop
-      cdkConnectedOverlayBackdropClass="cdk-overlay-transparent-backdrop"
-      (backdropClick)="closeSnapGrid()"
-      (detach)="closeSnapGrid()"
-    >
-      <!-- Esc closes through the directive (detach); the focus trap returns the focus to the button. -->
-      @if (store.settings(); as settings) {
-        <app-snap-grid-popover
-          cdkTrapFocus
-          cdkTrapFocusAutoCapture
-          [snapGrid]="settings.snapGrid"
-          [lengthUnit]="lengthUnit()"
-          (snapGridChange)="updateSnapGrid($event)"
-        />
-      }
-    </ng-template>
-    <button
-      matIconButton
-      type="button"
-      [disabled]="store.exportContent() === null"
-      (click)="openExport()"
-      [attr.aria-label]="exportLabel"
-      [matTooltip]="exportLabel"
-    >
-      <mat-icon>download</mat-icon>
-    </button>
-    <button
-      matIconButton
-      type="button"
-      (click)="addText()"
-      [attr.aria-label]="addTextLabel"
-      [matTooltip]="addTextLabel"
-    >
-      <mat-icon>text_fields</mat-icon>
-    </button>
     <input
       #fileInput
       class="upload-input"
@@ -161,6 +105,62 @@
         </button>
       }
     </mat-menu>
+    <button
+      matIconButton
+      type="button"
+      (click)="addText()"
+      [attr.aria-label]="addTextLabel"
+      [matTooltip]="addTextLabel"
+    >
+      <mat-icon>text_fields</mat-icon>
+    </button>
+    <button
+      matIconButton
+      type="button"
+      cdkOverlayOrigin
+      #snapGridOrigin="cdkOverlayOrigin"
+      [class.toolbar-active]="snapGridEnabled()"
+      aria-haspopup="dialog"
+      [attr.aria-expanded]="snapGridOpen()"
+      (click)="toggleSnapGrid()"
+      [attr.aria-label]="snapGridLabel"
+      [matTooltip]="snapGridLabel"
+    >
+      <mat-icon>{{ snapGridEnabled() ? 'grid_on' : 'grid_off' }}</mat-icon>
+    </button>
+    <ng-template
+      cdkConnectedOverlay
+      [cdkConnectedOverlayOrigin]="snapGridOrigin"
+      [cdkConnectedOverlayOpen]="snapGridOpen()"
+      [cdkConnectedOverlayPositions]="snapGridPositions"
+      [cdkConnectedOverlayOffsetY]="4"
+      [cdkConnectedOverlayViewportMargin]="8"
+      cdkConnectedOverlayHasBackdrop
+      cdkConnectedOverlayBackdropClass="cdk-overlay-transparent-backdrop"
+      (backdropClick)="closeSnapGrid()"
+      (detach)="closeSnapGrid()"
+    >
+      <!-- Esc closes through the directive (detach); the focus trap returns the focus to the button. -->
+      @if (store.settings(); as settings) {
+        <app-snap-grid-popover
+          cdkTrapFocus
+          cdkTrapFocusAutoCapture
+          [snapGrid]="settings.snapGrid"
+          [lengthUnit]="lengthUnit()"
+          (snapGridChange)="updateSnapGrid($event)"
+        />
+      }
+    </ng-template>
+    <button
+      matIconButton
+      type="button"
+      [disabled]="store.exportContent() === null"
+      (click)="openExport()"
+      [attr.aria-label]="exportLabel"
+      [matTooltip]="exportLabel"
+    >
+      <mat-icon>download</mat-icon>
+    </button>
     @if (uploadProgress() !== null) {
       <span class="upload-progress" role="status">
         <mat-spinner diameter="18" />
