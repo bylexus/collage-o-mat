@@ -235,10 +235,12 @@
   <!-- Movable: cdkDrag moves the surface with a CSS transform (the overlay places the pane), only
        from the grip bar, inside the window (see `constrainPopoverDrag`; the overlay host is fixed
        and full-viewport, so a surface below the window bottom gives no page scrollbars). A new open
-       renders a new surface at the default place. -->
+       renders a new surface at the default place. tabindex: a press on an empty part keeps the focus
+       in the popover, so that Delete / Backspace does not delete the element. -->
   <div
     class="toolbar-popover"
     role="dialog"
+    tabindex="-1"
     [attr.aria-label]="popoverLabel()"
     cdkDrag
     [cdkDragConstrainPosition]="constrainPopoverDrag"

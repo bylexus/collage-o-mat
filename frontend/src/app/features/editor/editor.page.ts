@@ -15,6 +15,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
+import { MatDividerModule } from '@angular/material/divider';
 import { MatDialog } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { MatMenuModule } from '@angular/material/menu';
@@ -41,6 +42,7 @@ import { NotificationService } from '../../shared/notification.service';
 import { connectorTypeAvailable, connectorTypeLabel } from '../connectors/connector-types';
 import { resolveCentrePhotoId } from './arrange/arrange';
 import { EditorCanvas } from './canvas/editor-canvas';
+import type { HelperLineAnchor } from './canvas/element-anchor';
 import type { Point } from './canvas/viewport';
 import { renderPageImage } from './canvas/page-image-renderer';
 import { EditorStore } from './editor.store';
@@ -57,8 +59,10 @@ import { ArrangementSettingsDialogService } from './settings-panel/arrangement-s
 import { CollageSettingsPanel } from './settings-panel/collage-settings-panel';
 import { SidebarResizeHandle } from './sidebar/sidebar-resize-handle';
 import { readStoredSidebarWidth, storeSidebarWidth } from './sidebar/sidebar-width';
+import { HelperLinePopup } from './helper-lines/helper-line-popup';
 import { SnapGridPopover } from './snap-grid/snap-grid-popover';
 import { SelectionToolbar, TextEditRequest } from './toolbar/selection-toolbar';
+import { isDeleteShortcut } from './delete-shortcut';
 import { undoRedoCommand, undoRedoShortcutLabels } from './undo-shortcut';
 import { UPLOAD_MIME_TYPES, uploadBatch, UploadBatchState } from './upload/upload-batch';
 import { uploadFailureMessage } from './upload/upload-failure-message';
@@ -71,7 +75,8 @@ type SidebarTab = 'settings' | 'photos';
 
 /**
  * Editor of one collage (container): toolbar, Konva canvas with the selection toolbar below the
- * selected element (photo and text properties in its popovers), and resizable side panel with the
+ * selected element (photo and text properties in its popovers) or the popup of the selected helper
+ * line, and resizable side panel with the
  * tabs "Settings" (collage settings) and "Photos" (photo stash). The state lives in the page-scoped
  * `EditorStore`.
  */
@@ -80,6 +85,7 @@ type SidebarTab = 'settings' | 'photos';
   imports: [
     RouterLink,
     MatButtonModule,
+    MatDividerModule,
     MatIconModule,
     MatMenuModule,
     MatProgressSpinnerModule,
@@ -89,6 +95,7 @@ type SidebarTab = 'settings' | 'photos';
     CdkConnectedOverlay,
     CdkTrapFocus,
     EditorCanvas,
+    HelperLinePopup,
     CollageSettingsPanel,
     PhotoStash,
     SaveStatusIndicator,
@@ -102,7 +109,7 @@ type SidebarTab = 'settings' | 'photos';
   styleUrl: './editor.page.scss',
   host: {
     '(window:beforeunload)': 'warnIfUnsaved($event)',
-    '(window:keydown)': 'handleUndoRedoKey($event)',
+    '(window:keydown)': 'handleKey($event)',
     '(window:keydown.escape)': 'endModeOnEscape($event)',
     '(document:visibilitychange)': 'updateThumbnailIfHidden()',
   },
@@ -137,6 +144,8 @@ export class EditorPage {
 
   /** Position of the selection toolbar in canvas area px; `null`: hidden (see `EditorCanvas`). */
   protected readonly toolbarAnchor = signal<Point | null>(null);
+  /** The selected helper line for its popup; `null`: hidden (see `EditorCanvas`). */
+  protected readonly helperLineAnchor = signal<HelperLineAnchor | null>(null);
 
   /**
    * Text whose "Edit text" popover the selection toolbar opens as soon as it shows the text ("Add
@@ -177,6 +186,7 @@ export class EditorPage {
   protected readonly addTextLabel = $localize`:@@editor.text.addButton:Add text`;
   protected readonly importLabel = $localize`:@@editor.importMenu.button:Import`;
   protected readonly snapGridLabel = $localize`:@@editor.snapGrid.button:Snap grid`;
+  protected readonly helperLinesLabel = $localize`:@@editor.helperLines.button:Helper lines`;
   protected readonly uploadLabel = $localize`:@@editor.uploadButton:Upload from computer`;
   /** `accept` of the hidden file input. */
   protected readonly uploadAccept = UPLOAD_MIME_TYPES.join(',');
@@ -211,6 +221,11 @@ export class EditorPage {
     { originX: 'end', originY: 'bottom', overlayX: 'end', overlayY: 'top' },
     { originX: 'start', originY: 'top', overlayX: 'start', overlayY: 'bottom' },
   ];
+
+  /** The committed helper lines are on (the toolbar button is highlighted). */
+  protected readonly helperLinesEnabled = computed(
+    () => this.store.settings()?.helperLines.enabled ?? false,
+  );
 
   protected readonly isCenterMode = computed(() => this.store.settings()?.mode === 'center');
 
@@ -635,8 +650,14 @@ export class EditorPage {
     this.pendingTextEdit.set({ id, focus: true });
   }
 
+  /** Keyboard shortcuts of the editor. */
+  protected handleKey(event: KeyboardEvent): void {
+    this.handleUndoRedoKey(event);
+    this.handleDeleteKey(event);
+  }
+
   /** Undo/redo shortcuts; not while a dialog is open or a form field has the focus. */
-  protected handleUndoRedoKey(event: KeyboardEvent): void {
+  private handleUndoRedoKey(event: KeyboardEvent): void {
     const command = undoRedoCommand(event);
     if (command === null || this.dialog.openDialogs.length > 0) {
       return;
@@ -647,6 +668,54 @@ export class EditorPage {
     } else {
       this.store.redo();
     }
+  }
+
+  /**
+   * Delete / Backspace: deletes the selected element; not while a dialog is open, the focus is in a
+   * form field, an overlay or the side panel, or the swap or pick mode is on.
+   */
+  private handleDeleteKey(event: KeyboardEvent): void {
+    if (
+      isDeleteShortcut(event) &&
+      this.dialog.openDialogs.length === 0 &&
+      !this.swapping() &&
+      !this.picking() &&
+      this.deleteSelectedElement()
+    ) {
+      event.preventDefault();
+    }
+  }
+
+  /**
+   * Deletes the selected element (one undo step): a helper line or a text is removed, a photo goes
+   * to the stash (the photo itself is never deleted). Returns false if there is nothing to delete
+   * (also for a photo that is only in the stash), while the element is dragged, rotated or resized,
+   * or while the crop mode is on (no anchor).
+   */
+  private deleteSelectedElement(): boolean {
+    const line = this.store.selectedHelperLine();
+    if (line) {
+      const anchor = this.helperLineAnchor();
+      if (anchor?.id !== line.id || anchor.dragging) {
+        return false;
+      }
+      this.store.deleteHelperLine(line.id);
+      return true;
+    }
+    if (this.toolbarAnchor() === null) {
+      return false;
+    }
+    const text = this.store.selectedText();
+    if (text) {
+      this.store.deleteText(text.id);
+      return true;
+    }
+    const photo = this.store.selectedPhoto();
+    if (photo && isPlaced(photo.props)) {
+      this.store.removeFromCanvas(photo.id);
+      return true;
+    }
+    return false;
   }
 
   /**

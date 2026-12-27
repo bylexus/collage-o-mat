@@ -97,7 +97,7 @@
   white-space: nowrap;
 }
 
-/* Toggle-like toolbar button in its "on" state (snap grid): tonal background, primary icon. */
+/* Toggle-like toolbar button in its "on" state (snap grid, helper lines): tonal background, primary icon. */
 .toolbar-active {
   --mat-icon-button-icon-color: var(--mat-sys-primary);
   --mat-icon-button-state-layer-color: var(--mat-sys-primary);
@@ -117,6 +117,8 @@
   min-width: 0;
   /* Clips the selection toolbar at the canvas edges like the canvas itself. */
   overflow: hidden;
+  /* cqw / cqh = size of the canvas (see .helper-line-popup). */
+  container-type: size;
 }
 
 .editor-canvas {
@@ -132,7 +134,43 @@
   transform: translateX(-50%);
 }
 
-/* Drag from the photo stash: marks the canvas; the toolbar must not take the drop. */
+/*
+ * Beside a vertical line (at the top), below a horizontal line (at the left). On the other side of the
+ * line if there is no space, and always completely inside the canvas. In `translate`, 100% is the size
+ * of the popup itself; the factor turns "no space" (negative) into the full shift to the other side.
+ */
+.helper-line-popup {
+  --margin: 8px;
+  --space: calc(100cqw - 100% - var(--line-offset) - 2 * var(--margin));
+  --flip: clamp(-100% - 2 * var(--margin), var(--space) * 9999, 0px);
+
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform: translate(
+    clamp(
+      var(--margin),
+      var(--line-offset) + var(--margin) + var(--flip),
+      100cqw - 100% - var(--margin)
+    ),
+    var(--margin)
+  );
+
+  &.horizontal {
+    --space: calc(100cqh - 100% - var(--line-offset) - 2 * var(--margin));
+
+    transform: translate(
+      var(--margin),
+      clamp(
+        var(--margin),
+        var(--line-offset) + var(--margin) + var(--flip),
+        100cqh - 100% - var(--margin)
+      )
+    );
+  }
+}
+
+/* Drag from the photo stash: marks the canvas; the toolbar and the popup must not take the drop. */
 .drop-target {
   &::after {
     content: '';
@@ -142,7 +180,8 @@
     pointer-events: none;
   }
 
-  .selection-toolbar {
+  .selection-toolbar,
+  .helper-line-popup {
     visibility: hidden;
   }
 }
@@ -162,6 +201,7 @@
 
 /* The width is set by the page; the border to the canvas is the resize handle. */
 .editor-panel {
+  outline: none;
   display: flex;
   flex: none;
   flex-direction: column;

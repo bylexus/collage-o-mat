@@ -154,6 +154,37 @@
     <button
       matIconButton
       type="button"
+      [class.toolbar-active]="helperLinesEnabled()"
+      [matMenuTriggerFor]="helperLinesMenu"
+      [attr.aria-label]="helperLinesLabel"
+      [matTooltip]="helperLinesLabel"
+    >
+      <mat-icon>grid_guides</mat-icon>
+    </button>
+    <mat-menu #helperLinesMenu="matMenu">
+      <button mat-menu-item type="button" (click)="store.addHelperLine('vertical')">
+        <mat-icon>border_vertical</mat-icon>
+        <span i18n="@@editor.helperLines.addVertical">Add vertical line</span>
+      </button>
+      <button mat-menu-item type="button" (click)="store.addHelperLine('horizontal')">
+        <mat-icon>border_horizontal</mat-icon>
+        <span i18n="@@editor.helperLines.addHorizontal">Add horizontal line</span>
+      </button>
+      <mat-divider />
+      <button
+        mat-menu-item
+        type="button"
+        role="menuitemcheckbox"
+        [attr.aria-checked]="helperLinesEnabled()"
+        (click)="store.setHelperLinesEnabled(!helperLinesEnabled())"
+      >
+        <mat-icon>{{ helperLinesEnabled() ? 'check_box' : 'check_box_outline_blank' }}</mat-icon>
+        <span i18n="@@editor.helperLines.enabled">Helper lines</span>
+      </button>
+    </mat-menu>
+    <button
+      matIconButton
+      type="button"
       [disabled]="store.exportContent() === null"
       (click)="openExport()"
       [attr.aria-label]="exportLabel"
@@ -173,7 +204,8 @@
 
   @if (store.settings(); as settings) {
     <div class="editor-body">
-      <aside class="editor-panel" [style.width.px]="sidebarWidth()">
+      <!-- tabindex: a press on an empty part keeps the focus in the panel (no delete key there). -->
+      <aside class="editor-panel" tabindex="-1" [style.width.px]="sidebarWidth()">
         <nav
           mat-tab-nav-bar
           class="sidebar-tabs"
@@ -250,12 +282,14 @@
           (selectionChange)="store.select($event)"
           (photoChange)="store.updatePhotoProps($event.id, $event.props)"
           (textChange)="store.updateTextProps($event.id, $event.props)"
+          (helperLineChange)="store.updateHelperLine($event.id, $event.positionMm)"
           (textEditRequest)="editText($event)"
           [swapMode]="swapping()"
           (swapTarget)="swapWith($event)"
           [pickMode]="picking()"
           (pickTarget)="pickFillPhoto($event)"
           (toolbarAnchorChange)="toolbarAnchor.set($event)"
+          (helperLineAnchorChange)="helperLineAnchor.set($event)"
           (imagesSettled)="onImagesSettled()"
         />
         @if (toolbarAnchor(); as anchor) {
@@ -312,6 +346,22 @@
               (bringToFront)="store.bringTextToFront(text.id)"
               (sendToBack)="store.sendTextToBack(text.id)"
               (delete)="store.deleteText(text.id)"
+            />
+          }
+        }
+        @if (helperLineAnchor(); as anchor) {
+          <!-- One popup per line: an entered value never goes to the line that is selected next. -->
+          @for (line of [anchor]; track line.id) {
+            <app-helper-line-popup
+              class="helper-line-popup"
+              [class.horizontal]="line.orientation === 'horizontal'"
+              [style.--line-offset.px]="line.offsetPx"
+              [orientation]="line.orientation"
+              [positionMm]="line.positionMm"
+              [page]="settings.page"
+              [lengthUnit]="lengthUnit()"
+              (positionChange)="store.updateHelperLine(line.id, $event)"
+              (delete)="store.deleteHelperLine(line.id)"
             />
           }
         }

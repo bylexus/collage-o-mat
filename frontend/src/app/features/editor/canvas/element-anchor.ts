@@ -1,5 +1,7 @@
-// Screen anchor of a canvas element for HTML overlays (crop controls, selection toolbar).
+// Screen anchor of a canvas element for HTML overlays (crop controls, selection toolbar, helper line
+// popup).
 import type Konva from 'konva/lib/Core';
+import type { HelperLineState } from './helper-lines-view';
 import type { Point } from './viewport';
 
 /**
@@ -14,4 +16,30 @@ export function bottomCentreOf(node: Konva.Node): Point {
 /** True if both anchors are `null` or at the same point. */
 export function sameAnchor(a: Point | null, b: Point | null): boolean {
   return a === b || (a !== null && b !== null && a.x === b.x && a.y === b.y);
+}
+
+/** The selected helper line and where it is on screen (for its popup). */
+export interface HelperLineAnchor extends HelperLineState {
+  /**
+   * Container px: x of a vertical line (at the top of the canvas), y of a horizontal line (at the
+   * left). Outside the canvas size if the line is not in the view.
+   */
+  offsetPx: number;
+}
+
+/** True if both anchors are `null` or have the same values. */
+export function sameHelperLineAnchor(
+  a: HelperLineAnchor | null,
+  b: HelperLineAnchor | null,
+): boolean {
+  return (
+    a === b ||
+    (a !== null &&
+      b !== null &&
+      a.id === b.id &&
+      a.orientation === b.orientation &&
+      a.positionMm === b.positionMm &&
+      a.offsetPx === b.offsetPx &&
+      a.dragging === b.dragging)
+  );
 }

@@ -243,6 +243,28 @@ export interface SnapGridSettings {
   sizeMm: number;
 }
 
+export type HelperLineOrientation = 'vertical' | 'horizontal';
+
+/** All helper line orientations. */
+export const HELPER_LINE_ORIENTATIONS: readonly HelperLineOrientation[] = [
+  'vertical',
+  'horizontal',
+];
+
+/** A line set by the user across the page, as a target for snapping. */
+export interface HelperLine {
+  id: string;
+  orientation: HelperLineOrientation;
+  /** x of a vertical line, y of a horizontal line (page origin top-left). */
+  positionMm: number;
+}
+
+/** The helper lines of a collage; `enabled` = shown and active. */
+export interface HelperLinesSettings {
+  enabled: boolean;
+  lines: HelperLine[];
+}
+
 /** What the page background shows; `BackgroundSettings.type`. */
 export type BackgroundType = 'color' | 'gradient' | 'image';
 
@@ -353,6 +375,7 @@ export interface CollageSettings {
   masonry: MasonrySettings;
   blocks: BlocksSettings;
   snapGrid: SnapGridSettings;
+  helperLines: HelperLinesSettings;
   /**
    * Unit of the lengths in the editor fields and labels (`px` = whole pixels at `page.dpi`). Only
    * the display changes; all lengths stay stored in mm. Not part of the undo history.
@@ -527,8 +550,8 @@ export function defaultImageFill(): ImageFillSettings {
  * grid and center mode in import order (random order off), center mode with the blocks layout
  * (grid layout: one line per area), heap mode with the whole image,
  * 120 % coverage, ±20 % size, ±15° rotation, masonry mode in rows with an automatic line count
- * (random order off), blocks mode with all photos (random order off), snap grid off (5 mm), lengths
- * shown in mm.
+ * (random order off), blocks mode with all photos (random order off), snap grid off (5 mm), no
+ * helper lines (switch off), lengths shown in mm.
  */
 export function defaultCollageSettings(): CollageSettings {
   return {
@@ -594,6 +617,7 @@ export function defaultCollageSettings(): CollageSettings {
     masonry: { direction: 'rows', count: null, gapMm: 5, marginMm: 10, randomOrder: false },
     blocks: { count: null, gapMm: 5, marginMm: 10, randomOrder: false },
     snapGrid: { enabled: false, sizeMm: 5 },
+    helperLines: { enabled: false, lines: [] },
     displayUnit: 'mm',
   };
 }
@@ -628,6 +652,7 @@ export function normalizeSettings(raw: unknown): CollageSettings {
     masonry: normalizeMasonry(source['masonry'], defaults.masonry),
     blocks: normalizeBlocks(source['blocks'], defaults.blocks),
     snapGrid: normalizeSnapGrid(source['snapGrid'], defaults.snapGrid),
+    helperLines: normalizeHelperLines(source['helperLines'], defaults.helperLines),
     displayUnit: oneOf(source['displayUnit'], DISPLAY_UNITS, defaults.displayUnit),
   };
 }
@@ -847,6 +872,34 @@ function normalizeSnapGrid(raw: unknown, defaults: SnapGridSettings): SnapGridSe
   return {
     enabled: booleanOr(source['enabled'], defaults.enabled),
     sizeMm: numberOr(source['sizeMm'], defaults.sizeMm),
+  };
+}
+
+/**
+ * Helper lines with the invalid entries of the list dropped: not a record, no non-empty string id,
+ * no valid orientation, no finite position, or an id that an earlier line has.
+ */
+function normalizeHelperLines(raw: unknown, defaults: HelperLinesSettings): HelperLinesSettings {
+  const source = asRecord(raw);
+  const entries: unknown[] = Array.isArray(source['lines']) ? source['lines'] : defaults.lines;
+  const ids = new Set<string>();
+  return {
+    enabled: booleanOr(source['enabled'], defaults.enabled),
+    lines: entries.flatMap((entry): HelperLine[] => {
+      const { id, orientation: rawOrientation, positionMm } = asRecord(entry);
+      const orientation = HELPER_LINE_ORIENTATIONS.find((item) => item === rawOrientation);
+      if (
+        typeof id !== 'string' ||
+        id === '' ||
+        ids.has(id) ||
+        !orientation ||
+        !isFiniteNumber(positionMm)
+      ) {
+        return [];
+      }
+      ids.add(id);
+      return [{ id, orientation, positionMm }];
+    }),
   };
 }
 

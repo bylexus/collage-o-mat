@@ -1,5 +1,10 @@
 // Input model of the collage renderer. Pure types and helpers: no Angular, no Konva.
-import type { BackgroundSettings, BorderSettings, PageSize } from '../../../core/models/collage';
+import type {
+  BackgroundSettings,
+  BorderSettings,
+  HelperLine,
+  PageSize,
+} from '../../../core/models/collage';
 import { imageOrientation, isPlaced, photoFileUrl } from '../../../core/models/photo';
 import type {
   ImageOrientation,
@@ -12,7 +17,7 @@ import type { CollageText, TextProps } from '../../../core/models/text';
 import { hasImageFill } from '../fill';
 import type { EditorSelection } from '../selection';
 import { finiteOr } from '../geometry/numbers';
-import type { SnapGrid } from '../geometry/snap-grid';
+import type { SnapTargets } from '../geometry/snap-grid';
 import { normalizeRotationDeg } from '../geometry/transform';
 import type { ImageSize } from '../geometry/transform';
 
@@ -57,8 +62,13 @@ export interface Scene {
   /** Overlay texts; photos and texts are drawn together in `props.z` order. */
   texts: readonly SceneText[];
   selection: EditorSelection;
-  /** Snap grid for moving elements by hand; `null` = free move (grid off, or a static scene). */
-  snapGrid: SnapGrid | null;
+  /**
+   * Snap grid and helper lines for moving and resizing elements by hand; `null` = free (both off or
+   * no lines, or a static scene).
+   */
+  snapTargets: SnapTargets | null;
+  /** Helper lines to draw; empty when they are switched off (or for a static scene). */
+  helperLines: readonly HelperLine[];
 }
 
 /** The placed photos of a collage as scene photos (not placed photos are skipped). */

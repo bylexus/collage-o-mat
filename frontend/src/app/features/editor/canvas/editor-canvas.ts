@@ -20,10 +20,10 @@ import type { Photo, PhotoProps } from '../../../core/models/photo';
 import type { CollageText, TextProps } from '../../../core/models/text';
 import { isApplePlatform } from '../platform';
 import type { EditorSelection } from '../selection';
-import { CollageRenderer, CropModeState, Scene } from './collage-renderer';
+import { CollageRenderer, CropModeState, HelperLineAnchor, Scene } from './collage-renderer';
 import type { MirrorAxis } from './crop-mode';
 import { sceneBackground, scenePhotos, sceneTexts } from './scene';
-import { snapGridOf } from '../geometry/snap-grid';
+import { snapTargetsOf } from '../geometry/snap-grid';
 import { CropModeControls } from './crop-mode-controls';
 import type { Point } from './viewport';
 
@@ -41,11 +41,17 @@ export interface TextChange {
   props: TextProps;
 }
 
+/** A committed drag of a helper line. */
+export interface HelperLineChange {
+  id: string;
+  positionMm: number;
+}
+
 /**
  * Konva canvas of the editor (presentational): draws the page, the placed photos and the overlay
  * texts, reports the selection, committed photo edits (move, rotate, resize, crop), committed text
- * edits (move, rotate, box width), text edit requests (double-click) and the target photo of the
- * swap mode and the photo of the pick mode, reports the anchor of the selection toolbar, and shows the zoom controls with a pan hint and the crop
+ * edits (move, rotate, box width), committed drags of helper lines, text edit requests (double-click) and the target photo of the
+ * swap mode and the photo of the pick mode, reports the anchors of the selection toolbar and of the helper line popup, and shows the zoom controls with a pan hint and the crop
  * mode panel (zoom, rotation, mirror). Fills its container. The view is zoomed to fit on the first render and when the
  * page size or orientation changes. All canvas input is handled by the renderer (see
  * `CollageRenderer`).
@@ -200,12 +206,14 @@ export class EditorCanvas {
   /** All texts of the collage, with a live preview of the panel already applied. */
   readonly texts = input.required<readonly CollageText[]>();
   readonly selection = input<EditorSelection>(null);
-  /** Click on a photo, on a text, or on the empty area (`null`). */
+  /** Click on a photo, a text, a helper line, or the empty area (`null`). */
   readonly selectionChange = output<EditorSelection>();
   /** A committed move, rotation, resize or crop change (once per gesture, never during it). */
   readonly photoChange = output<PhotoChange>();
   /** A committed move, rotation or box width change of a text (once per gesture, never during it). */
   readonly textChange = output<TextChange>();
+  /** A committed drag of a helper line (once per drag, never during it). */
+  readonly helperLineChange = output<HelperLineChange>();
   /** Double-click on a text (its id): the owner shows the text for editing. */
   readonly textEditRequest = output<string>();
   /**
@@ -224,10 +232,15 @@ export class EditorCanvas {
   readonly pickTarget = output<number>();
   /**
    * Position of the selection toolbar in px of this component (bottom centre of the selected
-   * element), or `null` when it must be hidden (no selection, gesture, crop mode). In swap mode
+   * element), or `null` when it must be hidden (no photo or text selected, gesture, crop mode). In swap mode
    * it is the anchor of the source photo.
    */
   readonly toolbarAnchorChange = output<Point | null>();
+  /**
+   * The selected helper line with its position in px of this component, or `null` when its popup
+   * must be hidden (none selected, or crop, swap or pick mode). During a drag with the live values.
+   */
+  readonly helperLineAnchorChange = output<HelperLineAnchor | null>();
   /**
    * An image load has finished and no image is loading any more (e.g. "render the thumbnail once
    * all images are loaded"). Not emitted if nothing had to load; check `allImagesLoaded()`.
@@ -265,7 +278,8 @@ export class EditorCanvas {
       photos: scenePhotos(this.photos(), collageId),
       texts: sceneTexts(this.texts(), this.photos(), collageId),
       selection: this.selection(),
-      snapGrid: snapGridOf(settings),
+      snapTargets: snapTargetsOf(settings),
+      helperLines: settings.helperLines.enabled ? settings.helperLines.lines : [],
     };
   });
 
@@ -376,11 +390,13 @@ export class EditorCanvas {
       onZoomChange: (zoom) => this.zoom.set(zoom),
       onPhotoChange: (id, props) => this.photoChange.emit({ id, props }),
       onTextChange: (id, props) => this.textChange.emit({ id, props }),
+      onHelperLineChange: (id, positionMm) => this.helperLineChange.emit({ id, positionMm }),
       onTextEditRequest: (id) => this.textEditRequest.emit(id),
       onCropModeChange: (state) => this.cropMode.set(state),
       onSwapTarget: (id) => this.swapTarget.emit(id),
       onPickTarget: (id) => this.pickTarget.emit(id),
       onToolbarAnchorChange: (anchor) => this.toolbarAnchorChange.emit(anchor),
+      onHelperLineAnchorChange: (anchor) => this.helperLineAnchorChange.emit(anchor),
       onImagesSettled: () => this.imagesSettled.emit(),
     });
     const resizeObserver = new ResizeObserver(() =>

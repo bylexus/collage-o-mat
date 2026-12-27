@@ -25,7 +25,8 @@ A Photo collage web app inspired by CollageIt! Pro, in Go / Angular.
 * **Crop photos inside their frame**: pan, zoom, free rotation with a helper grid (e.g. to level a tilted horizon), 90° turns, horizontal and vertical mirror
 * Photo adjustments (non-destructive): brightness, contrast, colour tint (e.g. sepia, greyscale)
 * Display lengths in mm or px
-* **Snap grid** to align photos and texts
+* **Magnetic snap grid** to align photos and texts
+* **Helper lines** (vertical, horizontal) as snap targets: drag them or set an exact position; they also snap to photos, texts and the page
 * **Text elements** with 16 bundled fonts
 * **Photo-filled text**: the letters show a photo of the collage (text as a mask), with zoom, position, opacity and photo blur
 * Undo/redo and auto-save

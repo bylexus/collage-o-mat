@@ -145,7 +145,8 @@ function exportScene(content: ExportContent): Scene {
     ),
     texts: sceneTexts(content.texts, content.photos, content.collageId),
     selection: null,
-    snapGrid: null,
+    snapTargets: null,
+    helperLines: [],
   };
 }
 

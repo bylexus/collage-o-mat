@@ -27,7 +27,7 @@ export function undoRedoShortcutLabels(): Record<UndoRedoCommand, string> {
 }
 
 /** True for text inputs, text areas, selects and contenteditable elements. */
-function isEditable(target: EventTarget | null): boolean {
+export function isEditable(target: EventTarget | null): boolean {
   return (
     target instanceof HTMLElement &&
     (target.isContentEditable || target.matches('input, textarea, select'))

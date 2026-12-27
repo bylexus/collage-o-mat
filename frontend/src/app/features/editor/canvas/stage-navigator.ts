@@ -47,6 +47,11 @@ export interface StageNavigatorOptions {
    * delta in px; returns true if it handled the event (no view pan then). Used by crop mode.
    */
   interceptWheel?: (pointer: Point, deltaYPx: number) => boolean;
+  /**
+   * Cursor for the node below the pointer if the element has its own one (e.g. a helper line), else
+   * `null`.
+   */
+  hoverCursor?: (target: Konva.Node) => string | null;
 }
 
 /** A press of the primary button that can become a pan (empty workspace, or pan key held). */
@@ -138,6 +143,14 @@ export class StageNavigator {
     } else if (!this.zoomToFit()) {
       this.stage.batchDraw();
     }
+  }
+
+  /**
+   * Sets the cursor of an element whose drag starts: a fast pointer can have left the element before.
+   * Konva sends no `pointermove` during a drag, so the cursor stays until the drag ends.
+   */
+  setDragCursor(cursor: string): void {
+    this.setCursor(cursor);
   }
 
   /** Removes the DOM listeners (the Konva listeners go with the stage). */
@@ -265,14 +278,16 @@ export class StageNavigator {
   }
 
   /**
-   * Grab cursor over the empty workspace (with the pan key held: everywhere), default over photos
-   * and outside; kept while panning.
+   * With the pan key held: grab cursor everywhere. Else the cursor of `hoverCursor` if there is one,
+   * grab over the empty workspace, default over the other elements and outside. Kept while panning.
    */
   private updateHoverCursor(target: Konva.Node | null, panKeyHeld = false): void {
     if (this.press?.panning) {
       return;
     }
-    this.setCursor(panKeyHeld || target === this.stage ? CURSOR_GRAB : CURSOR_DEFAULT);
+    const elementCursor = target && !panKeyHeld ? this.options.hoverCursor?.(target) : null;
+    const grab = panKeyHeld || target === this.stage;
+    this.setCursor(elementCursor ?? (grab ? CURSOR_GRAB : CURSOR_DEFAULT));
   }
 
   private setCursor(cursor: string): void {

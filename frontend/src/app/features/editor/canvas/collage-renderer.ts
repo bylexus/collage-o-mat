@@ -1,14 +1,28 @@
 // Konva rendering of a collage. Plain class without Angular; owned by `EditorCanvas`.
 // Core + the used shapes only (smaller bundle than the full 'konva' entry).
 import Konva from 'konva/lib/Core';
+import type { HelperLine } from '../../../core/models/collage';
 import type { PhotoProps } from '../../../core/models/photo';
 import type { TextProps } from '../../../core/models/text';
 import { snapRectDelta } from '../geometry/snap-grid';
 import { applyFrameBox, FrameBox } from '../geometry/transform';
-import { EditorSelection, sameSelection, selectedPhotoIdOf } from '../selection';
+import { draggedHelperLinePositionMm, helperLineTargetsMm } from '../helper-lines/helper-lines';
+import {
+  EditorSelection,
+  sameSelection,
+  selectedHelperLineIdOf,
+  selectedPhotoIdOf,
+} from '../selection';
 import { CropMode, CropModeState, MirrorAxis } from './crop-mode';
-import { bottomCentreOf, sameAnchor } from './element-anchor';
+import { SNAP_DISTANCE_PX } from './canvas-theme';
+import {
+  bottomCentreOf,
+  HelperLineAnchor,
+  sameAnchor,
+  sameHelperLineAnchor,
+} from './element-anchor';
 import { FontLoader } from './font-loader';
+import { HelperLinesView } from './helper-lines-view';
 import { ImageCache } from './image-cache';
 import { PageBackgroundView } from './page-background-view';
 import { PhotoTransformer } from './photo-transformer';
@@ -31,10 +45,11 @@ import { frameBounds, Point, Rect, unionRects } from './viewport';
 
 export type { Scene, ScenePhoto, SceneText } from './scene';
 export type { CropModeState } from './crop-mode';
+export type { HelperLineAnchor } from './element-anchor';
 
 /** Callbacks of the renderer to its owner. */
 export interface RendererCallbacks {
-  /** Click/tap on a photo or text, or `null` for the empty area (not after a gesture). */
+  /** Click/tap on a photo, text or helper line, or `null` for the empty area (not after a gesture). */
   onSelect: (selection: EditorSelection) => void;
   /** The zoom (1 = real size) changed. */
   onZoomChange: (zoom: number) => void;
@@ -42,6 +57,8 @@ export interface RendererCallbacks {
   onPhotoChange: (photoId: number, props: PhotoProps) => void;
   /** A committed move, rotation or box width change: the complete new props of the text. */
   onTextChange: (textId: string, props: TextProps) => void;
+  /** A committed drag of a helper line: its new position. */
+  onHelperLineChange: (lineId: string, positionMm: number) => void;
   /** Double-click on a text: the owner shows its text for editing. */
   onTextEditRequest: (textId: string) => void;
   /** Crop mode started, its zoom changed, or it ended (`null`). */
@@ -52,11 +69,17 @@ export interface RendererCallbacks {
   onPickTarget: (photoId: number) => void;
   /**
    * New position of the selection toolbar (container px, bottom centre of the selected element's
-   * bounding box), or `null` when it must be hidden: no selection, a drag/rotate/resize gesture
+   * bounding box), or `null` when it must be hidden: no photo or text selected, a drag/rotate/resize gesture
    * runs or crop mode is on. In swap mode it is the anchor of the selected (source) photo. Only
    * reported when the value changes.
    */
   onToolbarAnchorChange: (anchor: Point | null) => void;
+  /**
+   * New state of the selected helper line for its popup (during a drag with the live position), or
+   * `null`: no helper line selected, or crop, swap or pick mode is on. Only reported when a value
+   * changes.
+   */
+  onHelperLineAnchorChange: (anchor: HelperLineAnchor | null) => void;
   /**
    * An image load has finished (loaded or failed) and no image is loading any more. Not called for
    * a scene whose images are all loaded already; check `allImagesLoaded()` for the start state.
@@ -73,12 +96,18 @@ export interface RendererCallbacks {
  *
  * - `StageNavigator`: pan and zoom of the view.
  * - `PhotoTransformer`: handles on the selected photo (rotate, resize; a resize snaps to the
- *   scene's snap grid).
+ *   scene's snap grid and helper lines near them).
  * - `TextTransformer`: handles on the selected text (rotate, box width).
- * - `PhotoView` / `TextView` drag events: move (an unselected element is selected first); with the
- *   scene's snap grid the bounding box snaps to the grid at each step (Alt/Option held: free move).
+ * - `PhotoView` / `TextView` drag events: move (an unselected element is selected first); a
+ *   bounding-box edge or centre near a helper line, or else an edge near a line of the snap grid,
+ *   snaps to it at each step (Alt/Option held: free move).
  * - `CropMode`: double-click a photo to pan/zoom the image inside its frame.
  * - Double-click a text: `onTextEditRequest`.
+ * - Helper lines (`HelperLinesView`): above all photos and texts, below the handles; they follow
+ *   pan, zoom and stage size and are no part of the zoom-to-fit bounds. A click selects a line, a
+ *   drag moves it along its axis (an unselected line is selected first) and snaps it to edges and
+ *   centres of the page, the photos and the texts (Alt/Option held: free). In crop, swap and pick
+ *   mode they do not listen.
  * - Swap mode (`setSwapMode`): no edits; the selected photo shows its frame without handles and a
  *   click on another photo reports `onSwapTarget`. Pan and zoom stay.
  * - Pick mode (`setPickMode`): no edits; texts do not listen (a photo below a text can be clicked),
@@ -86,14 +115,22 @@ export interface RendererCallbacks {
  *   `onPickTarget`. Pan and zoom stay.
  * - Selection toolbar anchor: reported with `onToolbarAnchorChange` on render, pan/zoom, gesture
  *   start/end and mode changes.
+ * - Popup anchor of the selected helper line: reported with `onHelperLineAnchorChange` on render,
+ *   pan/zoom, stage resize, each drag step and mode changes.
  *
- * Each interaction reports one `onPhotoChange` / `onTextChange` when it is committed, never during
+ * Each interaction reports one `onPhotoChange` / `onTextChange` / `onHelperLineChange` when it is committed, never during
  * the gesture.
  */
 export class CollageRenderer {
   private readonly stage: Konva.Stage;
   private readonly layer = new Konva.Layer();
   private readonly background = new PageBackgroundView();
+  private readonly helperLines = new HelperLinesView({
+    dragPosition: (line, positionMm, event) => this.dragHelperLine(line, positionMm, event),
+    onDragStart: (id, cursor) => this.onHelperLineDragStart(id, cursor),
+    onDragMove: () => this.updateHelperLineAnchor(),
+    onDragEnd: (id, positionMm) => this.onHelperLineDragEnd(id, positionMm),
+  });
   private readonly views = new Map<number, PhotoView>();
   private readonly viewsByGroup = new WeakMap<Konva.Node, PhotoView>();
   private readonly textViews = new Map<string, TextView>();
@@ -124,6 +161,8 @@ export class CollageRenderer {
   private elementGesture = false;
   /** Last reported toolbar anchor. */
   private toolbarAnchor: Point | null = null;
+  /** Last reported anchor of the selected helper line. */
+  private helperLineAnchor: HelperLineAnchor | null = null;
 
   constructor(
     container: HTMLDivElement,
@@ -134,7 +173,7 @@ export class CollageRenderer {
       width: container.clientWidth,
       height: container.clientHeight,
     });
-    this.layer.add(this.background.group);
+    this.layer.add(this.background.group, this.helperLines.group);
     this.stage.add(this.layer);
     // First stage listener: clears the gesture flag before the others can set it.
     this.gestures = new PressGestureTracker(this.stage);
@@ -145,9 +184,11 @@ export class CollageRenderer {
         callbacks.onZoomChange(zoom);
         // Called on every pan/zoom; the crop mode controls and the toolbar follow on screen.
         this.cropMode?.viewChanged();
+        this.updateHelperLines();
         this.updateToolbarAnchor();
       },
       interceptWheel: (pointer, deltaYPx) => this.cropMode.handleWheel(pointer, deltaYPx),
+      hoverCursor: (target) => this.helperLines.cursorOf(target),
     });
     this.transformer = new PhotoTransformer(this.layer, this.gestures, {
       onTransform: (view, box, keepAspect) => {
@@ -182,7 +223,7 @@ export class CollageRenderer {
     const previousPhotoId = selectedPhotoIdOf(this.scene?.selection ?? null);
     this.scene = scene;
     this.syncBackground(scene);
-    this.transformer.setSnapGrid(scene.snapGrid);
+    this.transformer.setSnapTargets(scene.snapTargets);
     this.syncPhotos(scene);
     this.syncTexts(scene);
     this.releaseUnusedImages(scene);
@@ -190,12 +231,14 @@ export class CollageRenderer {
     this.syncCropMode(scene, previousPhotoId);
     this.applyInteractionState();
     this.navigator.fitOnce();
+    this.updateHelperLines();
     this.updateToolbarAnchor();
   }
 
   /** Sets the stage size in px (call when the container size changes). */
   setSize(width: number, height: number): void {
     this.navigator.resize({ width, height });
+    this.updateHelperLines();
     this.updateToolbarAnchor();
   }
 
@@ -240,6 +283,7 @@ export class CollageRenderer {
     }
     this.applyInteractionState();
     this.updateToolbarAnchor();
+    this.updateHelperLineAnchor();
   }
 
   /**
@@ -258,6 +302,7 @@ export class CollageRenderer {
     }
     this.applyInteractionState();
     this.updateToolbarAnchor();
+    this.updateHelperLineAnchor();
   }
 
   /**
@@ -350,9 +395,21 @@ export class CollageRenderer {
     }
     return unionRects(
       { x: 0, y: 0, width: scene.page.widthMm, height: scene.page.heightMm },
+      ...this.elementBounds(scene),
+    );
+  }
+
+  /** Bounding boxes (world mm) of all placed photos and all texts. */
+  private elementBounds(scene: Scene): Rect[] {
+    return [
       ...scene.photos.map((photo) => frameBounds(photo.props)),
       ...[...this.textViews.values()].map((view) => frameBounds(view.frameBox())),
-    );
+    ];
+  }
+
+  /** The snap distance (mm) at the current zoom. */
+  private snapToleranceMm(): number {
+    return SNAP_DISTANCE_PX / this.stage.scaleX();
   }
 
   private scenePhoto(photoId: number): ScenePhoto | undefined {
@@ -373,14 +430,18 @@ export class CollageRenderer {
     return group ? this.textViewsByGroup.get(group) : undefined;
   }
 
-  /** The element under a click target: a photo, a text or nothing (`null`). */
+  /** The element under a click target: a photo, a text, a helper line or nothing (`null`). */
   private selectionOf(target: Konva.Node): EditorSelection {
     const photo = this.viewOf(target);
     if (photo) {
       return { kind: 'photo', id: photo.id };
     }
     const text = this.textViewOf(target);
-    return text ? { kind: 'text', id: text.id } : null;
+    if (text) {
+      return { kind: 'text', id: text.id };
+    }
+    const lineId = this.helperLines.lineIdOf(target);
+    return lineId === null ? null : { kind: 'helperLine', id: lineId };
   }
 
   /** Reports a selection unless it is the current one. */
@@ -499,8 +560,9 @@ export class CollageRenderer {
    * Handles and dragging follow the mode: in crop mode no element can be moved and the handles are
    * hidden; in swap mode no element can be moved and the selected photo shows only its selection
    * frame; in pick mode no element can be moved, the selected element shows only its frame and
-   * texts do not listen; otherwise the selected photo or text has its handles. Also restores the
-   * overlay order.
+   * texts do not listen; otherwise the selected photo or text has its handles. The helper lines
+   * listen in none of these modes (the pointer goes through to what is below). Also restores the
+   * order of the overlays (crop mode, above it the helper lines, on top the handles).
    */
   private applyInteractionState(): void {
     const cropping = this.cropMode.photoId !== null;
@@ -511,6 +573,7 @@ export class CollageRenderer {
     for (const view of this.textViews.values()) {
       view.group.listening(!this.pickMode);
     }
+    this.helperLines.setListening(!cropping && !this.editsLocked);
     const selection = cropping ? null : (this.scene?.selection ?? null);
     const photo = selection?.kind === 'photo' ? this.views.get(selection.id) : undefined;
     const text = selection?.kind === 'text' ? this.textViews.get(selection.id) : undefined;
@@ -519,6 +582,7 @@ export class CollageRenderer {
     this.transformer.attach(photo ?? null);
     this.textTransformer.attach(this.swapMode ? null : (text ?? null));
     this.cropMode.raise();
+    this.helperLines.group.moveToTop();
     this.transformer.refresh();
     this.textTransformer.refresh();
     this.layer.batchDraw();
@@ -663,6 +727,7 @@ export class CollageRenderer {
     }
     this.callbacks.onCropModeChange(state);
     this.updateToolbarAnchor();
+    this.updateHelperLineAnchor();
   }
 
   /** A drag, rotate or resize of an element starts or goes on: hides the toolbar. */
@@ -677,6 +742,81 @@ export class CollageRenderer {
   private endElementGesture(): void {
     this.elementGesture = false;
     this.updateToolbarAnchor();
+  }
+
+  /** Draws the helper lines of the scene across the visible part of the stage; reports the anchor. */
+  private updateHelperLines(): void {
+    const scale = this.stage.scaleX();
+    const area = {
+      x: -this.stage.x() / scale,
+      y: -this.stage.y() / scale,
+      width: this.stage.width() / scale,
+      height: this.stage.height() / scale,
+    };
+    const selectedId = selectedHelperLineIdOf(this.scene?.selection ?? null);
+    this.helperLines.update(this.scene?.helperLines ?? [], area, selectedId);
+    this.updateHelperLineAnchor();
+  }
+
+  /** Reports the anchor of the selected helper line if it changed. */
+  private updateHelperLineAnchor(): void {
+    const anchor = this.computeHelperLineAnchor();
+    if (!sameHelperLineAnchor(anchor, this.helperLineAnchor)) {
+      this.helperLineAnchor = anchor;
+      this.callbacks.onHelperLineAnchorChange(anchor);
+    }
+  }
+
+  /** Like `computeToolbarAnchor` also called before the crop mode exists. */
+  private computeHelperLineAnchor(): HelperLineAnchor | null {
+    const id = selectedHelperLineIdOf(this.scene?.selection ?? null);
+    if (id === null || !this.cropMode || this.cropMode.photoId !== null || this.editsLocked) {
+      return null;
+    }
+    const line = this.helperLines.lineState(id);
+    if (!line) {
+      return null;
+    }
+    const originPx = line.orientation === 'vertical' ? this.stage.x() : this.stage.y();
+    return { ...line, offsetPx: originPx + line.positionMm * this.stage.scaleX() };
+  }
+
+  /** A helper line drag starts: an unselected line is selected first. */
+  private onHelperLineDragStart(id: string, cursor: string): void {
+    this.navigator.setDragCursor(cursor);
+    this.select({ kind: 'helperLine', id });
+    this.updateHelperLineAnchor();
+  }
+
+  /**
+   * One step of a helper line drag: the position for the pointer position `positionMm`, snapped to
+   * the page, the photos and the texts within `SNAP_DISTANCE_PX` (at the current zoom). No snap with
+   * Alt/Option held.
+   */
+  private dragHelperLine(line: HelperLine, positionMm: number, event: Event | undefined): number {
+    const scene = this.scene;
+    if (!scene) {
+      return positionMm;
+    }
+    const targetsMm = isAltPressed(event)
+      ? []
+      : helperLineTargetsMm(line.orientation, scene.page, this.elementBounds(scene));
+    return draggedHelperLinePositionMm(
+      line,
+      positionMm,
+      scene.page,
+      targetsMm,
+      this.snapToleranceMm(),
+    );
+  }
+
+  /** Reports the new position of a dragged helper line if it differs from the scene. */
+  private onHelperLineDragEnd(id: string, positionMm: number): void {
+    const line = this.scene?.helperLines.find((item) => item.id === id);
+    if (line && line.positionMm !== positionMm) {
+      this.callbacks.onHelperLineChange(id, positionMm);
+    }
+    this.updateHelperLineAnchor();
   }
 
   /**
@@ -697,9 +837,20 @@ export class CollageRenderer {
     if (!selection || !this.cropMode || this.cropMode.photoId !== null || this.elementGesture) {
       return null;
     }
-    const view =
-      selection.kind === 'photo' ? this.views.get(selection.id) : this.textViews.get(selection.id);
-    return view ? bottomCentreOf(view.group) : null;
+    const group = this.elementGroup(selection);
+    return group ? bottomCentreOf(group) : null;
+  }
+
+  /** The Konva group of a selected photo or text; none for a helper line (it has its own popup). */
+  private elementGroup(selection: NonNullable<EditorSelection>): Konva.Group | undefined {
+    switch (selection.kind) {
+      case 'photo':
+        return this.views.get(selection.id)?.group;
+      case 'text':
+        return this.textViews.get(selection.id)?.group;
+      case 'helperLine':
+        return undefined;
+    }
   }
 
   /** A photo move starts: an unselected photo is selected first; scene updates keep the drag position. */
@@ -710,17 +861,20 @@ export class CollageRenderer {
   }
 
   /**
-   * One step of a photo or text move: shifts the group so that the nearer bounding-box edge per
-   * axis lies on the snap grid. Free move when the grid is off or Alt/Option is held. Konva sets
-   * the drag position again from the pointer at the next step, so the shift does not add up; the
-   * position of the last step is the one `dragend` commits.
+   * One step of a photo or text move: shifts the group so that per axis the nearest bounding-box
+   * edge or centre lies on a helper line, or else the nearer edge on the snap grid, if that line is
+   * within `SNAP_DISTANCE_PX` (at the current zoom). Free move on an axis without such a line, or
+   * when Alt/Option is held.
+   * Konva sets the drag position again from the pointer at the next step, so the shift does not add
+   * up; the position of the last step is the one `dragend` commits.
    */
   private snapMove(view: PhotoView | TextView, event: Event | undefined): void {
-    const grid = this.scene?.snapGrid ?? null;
-    if (!grid || isAltPressed(event)) {
+    const targets = this.scene?.snapTargets ?? null;
+    if (!targets || isAltPressed(event)) {
       return;
     }
-    const { dx, dy } = snapRectDelta(frameBounds(view.frameBox()), grid);
+    const bounds = frameBounds(view.frameBox());
+    const { dx, dy } = snapRectDelta(bounds, targets, this.snapToleranceMm());
     if (dx !== 0 || dy !== 0) {
       view.group.move({ x: dx, y: dy });
     }

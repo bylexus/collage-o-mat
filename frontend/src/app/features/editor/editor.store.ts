@@ -7,6 +7,7 @@ import {
   BorderSettings,
   CollageSettings,
   DisplayUnit,
+  HelperLineOrientation,
   normalizeSettings,
   defaultImageFill,
 } from '../../core/models/collage';
@@ -37,6 +38,7 @@ import { ExportContent } from './export/page-export';
 import { coverCrop, imageAspect } from './geometry/crop';
 import { FrameRatio, withFrameRatio } from './geometry/frame-ratio';
 import { turnedImageSize } from './geometry/image-orientation';
+import { newHelperLinePositionMm } from './helper-lines/helper-lines';
 import { PreloadedImages, renderThumbnail } from './canvas/page-image-renderer';
 import type { Point } from './canvas/viewport';
 import { ThumbnailUpdater } from './thumbnail-updater';
@@ -49,7 +51,13 @@ import {
 import { isNeutralAdjust } from './canvas/adjusted-image';
 import { hasBorderOverride, ownBorder, sameOptionalBorder } from './photo-border';
 import { hasShadowOverride } from './photo-shadow';
-import { EditorSelection, sameSelection, selectedPhotoIdOf, selectedTextIdOf } from './selection';
+import {
+  EditorSelection,
+  sameSelection,
+  selectedHelperLineIdOf,
+  selectedPhotoIdOf,
+  selectedTextIdOf,
+} from './selection';
 import { swapFrames } from './swap-frames';
 import { sameShadow } from './shadow';
 import { isBlankText, newTextProps, normalizeText, sameTextProps } from './text-props';
@@ -134,7 +142,7 @@ export class EditorStore {
   readonly photos = this.photosSignal.asReadonly();
   /** Overlay texts (any order; drawn by `props.z`). */
   readonly texts = this.textsSignal.asReadonly();
-  /** The selected element (photo, text or nothing). */
+  /** The selected element (photo, text, helper line or nothing). */
   readonly selection = this.selectionSignal.asReadonly();
   /** Id of the selected photo; `null` if no photo is selected. */
   readonly selectedPhotoId = computed(() => selectedPhotoIdOf(this.selectionSignal()));
@@ -166,6 +174,15 @@ export class EditorStore {
   readonly selectedText = computed(() => {
     const id = selectedTextIdOf(this.selectionSignal());
     return id === null ? null : (this.textsSignal().find((text) => text.id === id) ?? null);
+  });
+  /** The selected helper line; `null` if none is selected, it is gone or the lines are off. */
+  readonly selectedHelperLine = computed(() => {
+    const id = selectedHelperLineIdOf(this.selectionSignal());
+    const helperLines = this.settingsSignal()?.helperLines;
+    if (id === null || !helperLines?.enabled) {
+      return null;
+    }
+    return helperLines.lines.find((line) => line.id === id) ?? null;
   });
   /** True if at least one placed photo has an own border (not the collage default). */
   readonly hasBorderOverrides = computed(() =>
@@ -332,6 +349,65 @@ export class EditorStore {
   updateSettings(settings: CollageSettings): void {
     this.settingsSignal.set(settings);
     this.commit();
+  }
+
+  /**
+   * Adds a helper line (see `newHelperLinePositionMm`), switches the helper lines on and selects
+   * the line. One undo step. Returns the id of the line.
+   */
+  addHelperLine(orientation: HelperLineOrientation): string {
+    const settings = this.requireSettings();
+    const { lines } = settings.helperLines;
+    const id = crypto.randomUUID();
+    const positionMm = newHelperLinePositionMm(lines, orientation, settings.page);
+    this.settingsSignal.set({
+      ...settings,
+      helperLines: { enabled: true, lines: [...lines, { id, orientation, positionMm }] },
+    });
+    this.select({ kind: 'helperLine', id });
+    this.commit();
+    return id;
+  }
+
+  /**
+   * Moves a helper line (one undo step). Does nothing if the line is gone or the position is
+   * unchanged or not finite.
+   */
+  updateHelperLine(id: string, positionMm: number): void {
+    const settings = this.requireSettings();
+    const { helperLines } = settings;
+    const line = helperLines.lines.find((item) => item.id === id);
+    if (!line || line.positionMm === positionMm || !Number.isFinite(positionMm)) {
+      return;
+    }
+    const lines = helperLines.lines.map((item) => (item === line ? { ...item, positionMm } : item));
+    this.updateSettings({ ...settings, helperLines: { ...helperLines, lines } });
+  }
+
+  /** Deletes a helper line (no confirm; one undo step). */
+  deleteHelperLine(id: string): void {
+    const settings = this.requireSettings();
+    const { helperLines } = settings;
+    if (!helperLines.lines.some((line) => line.id === id)) {
+      return;
+    }
+    const lines = helperLines.lines.filter((line) => line.id !== id);
+    this.settingsSignal.set({ ...settings, helperLines: { ...helperLines, lines } });
+    this.deselectGoneHelperLine();
+    this.commit();
+  }
+
+  /**
+   * Switches the helper lines on or off (one undo step); the lines are kept. Off: a selected line
+   * is deselected.
+   */
+  setHelperLinesEnabled(enabled: boolean): void {
+    const settings = this.requireSettings();
+    if (settings.helperLines.enabled !== enabled) {
+      this.settingsSignal.set({ ...settings, helperLines: { ...settings.helperLines, enabled } });
+      this.deselectGoneHelperLine();
+      this.commit();
+    }
   }
 
   /**
@@ -965,9 +1041,20 @@ export class EditorStore {
     if (selectedPhoto && !isPlaced(selectedPhoto.props)) {
       this.selectionSignal.set(null);
     }
+    this.deselectGoneHelperLine();
     // The restored layout can contain manual changes.
     this.layoutIsArrangement = false;
     this.autoSaver.schedule();
+  }
+
+  /** Clears the selection of a helper line that is gone or hidden (switch off). */
+  private deselectGoneHelperLine(): void {
+    if (
+      selectedHelperLineIdOf(this.selectionSignal()) !== null &&
+      this.selectedHelperLine() === null
+    ) {
+      this.selectionSignal.set(null);
+    }
   }
 
   private snapshot(): LayoutSnapshot {

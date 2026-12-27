@@ -1,8 +1,9 @@
 // Selection handles (rotate, resize) of the selected photo. Plain class without Angular.
 import type Konva from 'konva/lib/Core';
 import type { Box } from 'konva/lib/shapes/Transformer';
-import { MovingEdges, SnapGrid, snapResizeRect } from '../geometry/snap-grid';
+import { MovingEdges, snapResizeRect, SnapTargets } from '../geometry/snap-grid';
 import type { FrameBox } from '../geometry/transform';
+import { SNAP_DISTANCE_PX } from './canvas-theme';
 import type { PhotoView } from './photo-view';
 import type { PressGestureTracker } from './press-gesture';
 import { SelectionTransformer } from './selection-transformer';
@@ -44,15 +45,17 @@ export interface PhotoTransformerCallbacks {
  * Handles on the selected photo (see `SelectionTransformer`): all eight resize handles; the corner
  * handles keep the frame aspect, the edge handles change it.
  *
- * With a snap grid (`setSnapGrid`) a resize snaps for frames rotated by a multiple of 90°: an edge
- * handle puts the moved edge on a grid line; a corner handle puts the moved edge that is nearer to
- * a grid line on it, the other side follows from the aspect. The opposite edge or corner stays.
- * Alt/Option held: free resize (Konva also scales around the centre then).
+ * With snap targets (`setSnapTargets`: snap grid, helper lines) a resize snaps for frames rotated by
+ * a multiple of 90°, only for a moved edge within `SNAP_DISTANCE_PX` of a line (at the current zoom);
+ * a helper line wins over a grid line. An edge handle puts the moved edge on that line; a corner
+ * handle puts one moved edge on its line (see `snapResizeRect`), the other side follows from the
+ * aspect. The opposite edge or corner stays. No moved edge near a line or Alt/Option held: free
+ * resize (with Alt, Konva also scales around the centre).
  */
 export class PhotoTransformer extends SelectionTransformer<PhotoView> {
   /** Aspect mode of the running transform (set from the handle at `transformstart`). */
   private keepAspect = true;
-  private snapGrid: SnapGrid | null = null;
+  private snapTargets: SnapTargets | null = null;
 
   constructor(
     layer: Konva.Layer,
@@ -62,9 +65,9 @@ export class PhotoTransformer extends SelectionTransformer<PhotoView> {
     super(layer, gestures, { minSizeMm: MIN_FRAME_SIZE_MM });
   }
 
-  /** The snap grid for resizing, or `null` (free resize). */
-  setSnapGrid(grid: SnapGrid | null): void {
-    this.snapGrid = grid;
+  /** The snap targets for resizing, or `null` (free resize). */
+  setSnapTargets(targets: SnapTargets | null): void {
+    this.snapTargets = targets;
   }
 
   protected override transformStarted(): void {
@@ -82,14 +85,14 @@ export class PhotoTransformer extends SelectionTransformer<PhotoView> {
   /**
    * Resize snapping: converts the box (screen px, rotation in radians, `x`/`y` = the frame's
    * top-left corner) into the axis-aligned box in world mm, snaps it and converts it back. No
-   * change for the rotation handles, with Alt, without a grid or for other rotations.
+   * change for the rotation handles, with Alt, without snap targets or for other rotations.
    */
   protected override adjustBox(newBox: Box): Box {
     const anchor = this.transformer.getActiveAnchor() ?? '';
     const layer = this.transformer.getLayer();
     const quarterTurns = quarterTurnsOf(newBox.rotation);
     if (
-      !this.snapGrid ||
+      !this.snapTargets ||
       this.altPressed ||
       !RESIZE_ANCHORS.has(anchor) ||
       !layer ||
@@ -115,7 +118,8 @@ export class PhotoTransformer extends SelectionTransformer<PhotoView> {
       { x: cx - worldWidth / 2, y: cy - worldHeight / 2, width: worldWidth, height: worldHeight },
       movingEdgesOf(anchor, quarterTurns),
       this.keepAspect,
-      this.snapGrid,
+      this.snapTargets,
+      SNAP_DISTANCE_PX / scale,
     );
     const newWidthMm = swapped ? snapped.height : snapped.width;
     const newHeightMm = swapped ? snapped.width : snapped.height;
