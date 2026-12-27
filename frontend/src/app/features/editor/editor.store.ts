@@ -119,6 +119,7 @@ export class EditorStore {
   private readonly textsSignal = signal<readonly CollageText[]>([]);
   private readonly selectionSignal = signal<EditorSelection>(null);
   private readonly loadErrorSignal = signal<string | null>(null);
+  private readonly copyingPhotoSignal = signal(false);
   private readonly borderPreviewSignal = signal<BorderPreview | null>(null);
   private readonly shadowPreviewSignal = signal<ShadowPreview | null>(null);
   private readonly adjustPreviewSignal = signal<AdjustPreview | null>(null);
@@ -200,6 +201,8 @@ export class EditorStore {
   readonly hasPlacedPhotos = computed(() => this.placedPhotos().length > 0);
   /** Error text if loading failed for another reason than "not found". */
   readonly loadError = this.loadErrorSignal.asReadonly();
+  /** A photo copy is running (see `copyPhoto`). */
+  readonly copyingPhoto = this.copyingPhotoSignal.asReadonly();
   /**
    * What an export renders: the committed layout (no previews, no selection); `null` until the
    * collage is loaded.
@@ -799,6 +802,29 @@ export class EditorStore {
     }
     this.markManualChange();
     this.commit();
+  }
+
+  /**
+   * Makes an independent copy of the photo (own file) and adds it to the stash only, without the
+   * placement and look of the original. No undo step and no save, as in `addToStash`. Returns the
+   * copy, or `null` on an error (shown as a notification) or while another copy runs.
+   */
+  async copyPhoto(id: number): Promise<Photo | null> {
+    if (this.copyingPhotoSignal()) {
+      return null;
+    }
+    this.copyingPhotoSignal.set(true);
+    try {
+      const copy = await firstValueFrom(this.photoApi.copyPhoto(this.requireCollage().id, id));
+      this.addToStash([copy]);
+      this.notification.success($localize`:@@editor.copyPhoto.done:Photo copied`);
+      return copy;
+    } catch (err) {
+      this.notification.error(errorMessage(err));
+      return null;
+    } finally {
+      this.copyingPhotoSignal.set(false);
+    }
   }
 
   /**

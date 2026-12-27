@@ -11,6 +11,7 @@ import (
 
 	"collageomat/internal/apperr"
 	"collageomat/internal/collage"
+	"collageomat/internal/jsoncol"
 )
 
 // CollagePhotos implements collage.Photos: the photo operations the collage
@@ -104,7 +105,8 @@ func (c *CollagePhotos) CopyAllForCollage(ctx context.Context, srcCollageID, dst
 	res.IDs = make(map[uint]uint, len(photos))
 	for i := range photos {
 		src := &photos[i]
-		p, err := c.copyPhoto(ctx, src, dstCollageID, Quota{UserID: userID, Limit: limit})
+		p, err := copyPhoto(ctx, c.store, c.files, src, dstCollageID, src.ConnectorID, src.Props,
+			Quota{UserID: userID, Limit: limit})
 		if errors.Is(err, fs.ErrNotExist) {
 			slog.Warn("duplicate collage: photo file missing, photo skipped",
 				"collage", src.CollageID, "photo", src.ID, "file", src.FileName)
@@ -129,12 +131,15 @@ func (c *CollagePhotos) RemoveFiles(files []string) error {
 	return errors.Join(errs...)
 }
 
-// copyPhoto copies src (file, then row) into the collage dstCollageID,
-// checked against the storage limit q, and returns the new photo. A missing
-// source file gives an error that matches fs.ErrNotExist. If a step fails,
-// neither the row nor the file is left.
-func (c *CollagePhotos) copyPhoto(ctx context.Context, src *Photo, dstCollageID uint, q Quota) (*Photo, error) {
-	in, err := c.files.Open(src.FileName)
+// copyPhoto copies src (file, then row) into the collage dstCollageID (may be
+// the collage of src), with the given connector ID and props, checked against
+// the storage limit q, and returns the new photo. A missing source file gives
+// an error that matches fs.ErrNotExist. If a step fails, neither the row nor
+// the file is left.
+func copyPhoto(ctx context.Context, store Store, files FileStorage, src *Photo, dstCollageID uint,
+	connectorID *uint, props jsoncol.JSON, q Quota,
+) (*Photo, error) {
+	in, err := files.Open(src.FileName)
 	if err != nil {
 		return nil, fmt.Errorf("open file of photo %d: %w", src.ID, err)
 	}
@@ -142,23 +147,23 @@ func (c *CollagePhotos) copyPhoto(ctx context.Context, src *Photo, dstCollageID 
 
 	name := newFileName(dstCollageID, path.Ext(src.FileName))
 	counter := &countingReader{r: in}
-	if err := c.files.Save(name, counter); err != nil {
+	if err := files.Save(name, counter); err != nil {
 		// %v: only a missing source file may match fs.ErrNotExist.
 		return nil, fmt.Errorf("copy file of photo %d: %v", src.ID, err)
 	}
 	p := &Photo{
 		CollageID:     dstCollageID,
-		ConnectorID:   src.ConnectorID,
+		ConnectorID:   connectorID,
 		SourceAssetID: src.SourceAssetID,
 		FileName:      name,
 		SizeBytes:     counter.n,
 		MimeType:      src.MimeType,
 		WidthPx:       src.WidthPx,
 		HeightPx:      src.HeightPx,
-		Props:         src.Props,
+		Props:         props,
 	}
-	if err := c.store.Create(ctx, p, q); err != nil {
-		return nil, errors.Join(err, c.files.Remove(name))
+	if err := store.Create(ctx, p, q); err != nil {
+		return nil, errors.Join(err, files.Remove(name))
 	}
 	return p, nil
 }

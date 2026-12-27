@@ -129,7 +129,7 @@ export interface ImportRequest {
 export interface ImportResult {
   /** The new photos in import order. */
   photos: Photo[];
-  /** Number of assets not imported because they are already in the collage. */
+  /** Number of assets not imported because they are already in the collage. Always 0 for uploads. */
   skipped: number;
   /**
    * Number of photos imported in preview size although the original size was requested (Immich

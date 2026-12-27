@@ -128,6 +128,7 @@ export class EditorPage {
   private readonly destroyRef = inject(DestroyRef);
 
   private readonly canvas = viewChild(EditorCanvas);
+  private readonly stash = viewChild(PhotoStash);
 
   /** The leave guard saves and updates the thumbnail (loader overlay is shown). */
   protected readonly leaving = signal(false);
@@ -548,6 +549,14 @@ export class EditorPage {
     const centre = this.canvas()?.clientToPage(point);
     if (centre) {
       this.store.placeOnCanvas(id, centre);
+    }
+  }
+
+  /** Copies the photo in the stash and scrolls to the copy. */
+  protected async copyStashPhoto(id: number): Promise<void> {
+    const copy = await this.store.copyPhoto(id);
+    if (copy) {
+      this.stash()?.scrollToPhoto(copy.id);
     }
   }
 

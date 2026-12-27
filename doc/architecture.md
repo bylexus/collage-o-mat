@@ -225,10 +225,10 @@ omitted when empty). The backend stays language-free; the frontend shows a trans
 - Each user may store only a limited sum of photo file bytes (`photos.size_bytes` of all collages of the
   user). Avatars, photo thumbs and collage thumbnails do not count. Limit = `users.max_storage_bytes` if set, else the system setting
   `maxUserStorageBytes`; 0 = unlimited in both places. Sizes are decimal (1 GB = 10⁹ bytes).
-- `size_bytes` = bytes of the stored file: uploads and imports set the size of the written data, a collage
-  duplicate sets the bytes really copied. Rows from before this column have 0 until
+- `size_bytes` = bytes of the stored file: uploads and imports set the size of the written data, a photo
+  copy and a collage duplicate set the bytes really copied. Rows from before this column have 0 until
   `collageomat photos recalc-size` sets them from the files on disk.
-- **Guarantee:** `photo.GormStore.Create` (one transaction, used by upload, import and duplicate): insert
+- **Guarantee:** `photo.GormStore.Create` (one transaction, used by upload, import, photo copy and duplicate): insert
   the row → sum `size_bytes` of the user (join `collages.user_id`) → over the limit: roll back and return
   `quota.PhotoError`. The transaction holds the SQLite write lock when it reads the sum, so parallel
   uploads or import workers cannot both pass the check.
@@ -581,19 +581,24 @@ the page.
   width (drag or arrow keys; 320 to 640 px; double-click resets to 400 px). The width is stored in
   localStorage (`collageomat.sidebarWidth`, `sidebar/sidebar-width.ts`).
 - **Stash** (`PhotoStash`, presentational): thumbs of all photos of the collage in import order. A placed photo
-  is dimmed and marked; a click selects it on the canvas. Other photos have an "Add to canvas" button and can
-  be dragged. Each photo has a delete button.
+  is dimmed and marked; a click selects it on the canvas. Other photos can be dragged. Each photo has one menu
+  button with "Add to canvas" (only if the photo is not placed), "Copy photo" and "Delete photo".
 - **Import and upload:** new photos go to the stash only (`EditorStore.addToStash`), and the "Photos" tab opens. The
   canvas does not change, and there is no undo step. The user places the photos (drag, "Add to canvas", or
-  re-arrange with "All photos from stash"). An import of the same photo again is skipped as already in the
-  collage. Undo / redo: a photo that is not in the snapshot (added later) is taken off the canvas.
+  re-arrange with "All photos from stash"). A connector import of the same photo again is skipped as already in
+  the collage; an upload of the same file again adds a new photo. Undo / redo: a photo that is not in the snapshot (added later) is taken off the canvas.
 - **Remove from canvas** (selection toolbar): `props = {}`, so the look (border, shadow, adjustment, crop,
   rotation, mirror) is lost; placed again, the photo has the collage defaults. No confirm, one undo step (undo
   restores the look). It is no manual layout change (no additional re-arrange question). The page background,
   text fills and the centre photo setting keep the photo.
+- **Copy photo** (stash menu): a new, independent photo with its own row and file; `connector_id` is NULL,
+  `props = {}`, so the look of the original is not copied. It goes to the end of the stash (the stash scrolls to
+  it), with no undo step, and counts for the storage limit. This is the way to have the same image on the canvas
+  more than once. If the original of a connector import is deleted and the copy stays, the import dialog does not
+  mark the asset as "Imported".
 - **Delete** (stash only): permanent (row, file, thumb), not undoable, with confirm dialog; the text says so if
   the photo is placed.
-- **Add to canvas** (stash button): beside the page (x = page width + 10 mm, width ¼ of the page width), and the
+- **Add to canvas** (stash menu): beside the page (x = page width + 10 mm, width ¼ of the page width), and the
   photo is selected. It continues the cascade 10 mm below the lowest photo that is still at a beside-page
   position (`nextBesidePageIndex`). The overflow of an arrangement starts at the page top.
 - **Drag from the stash** (CDK drag and drop): a drop on the canvas (`EditorCanvas.clientToPage`) places the
@@ -621,7 +626,7 @@ All tables have `created_at`, `updated_at` (except `passkeys`: `created_at` only
 | `collages` | `id`, `user_id` FK, `name`, `settings` JSON, `thumbnail_updated_at` (nullable; version of the file `<DATA_DIR>/thumbs/<id>.jpg`, null = no thumbnail; set by the thumbnail upload without a change of `updated_at`) |
 | `collage_texts` | `id` (UUID from frontend), `collage_id` FK, `props` JSON (`TextProps`; `imageFill.photoId` refers to a photo of the collage, no FK) |
 | `connectors` | `id`, `user_id` FK, `type` (`immich`, `synology`, `googlephotos`), `name`, `config` (encrypted JSON) |
-| `photos` | `id`, `collage_id` FK, `connector_id` (NULL for uploads), `source_asset_id` (Immich id, Synology item id, `s:<albumId>:<itemId>` for a Synology shared album photo, `t:<itemId>` for a Synology Shared Space photo, Google media item id, or `sha256:<hex>`), `file_name`, `size_bytes` (bytes of the stored file, default 0), `mime_type`, `width_px`, `height_px`, `props` JSON |
+| `photos` | `id`, `collage_id` FK, `connector_id` (NULL for uploads and photo copies), `source_asset_id` (Immich id, Synology item id, `s:<albumId>:<itemId>` for a Synology shared album photo, `t:<itemId>` for a Synology Shared Space photo, Google media item id, or `sha256:<hex>`), `file_name`, `size_bytes` (bytes of the stored file, default 0), `mime_type`, `width_px`, `height_px`, `props` JSON |
 
 Units: page and element geometry in mm (frame centre `cxMm/cyMm`, rotation around the centre), font size
 in pt, crop as normalized rectangle (0..1) of the source image. `z` is shared between photos and texts.
@@ -909,9 +914,10 @@ The desktop mode does not register the login, logout, passkey, password, admin a
 | POST | `/api/collages/{id}/duplicate` | Copy the collage (settings and text props with remapped photo ids, photo rows + files, texts with new ids) in one transaction, then the thumbnail file + `thumbnailUpdatedAt`; skips photos with a missing file (`skippedPhotos`); over the storage limit → 409 |
 | PUT | `/api/collages/{id}/layout` | Save settings + photo props + texts in one transaction |
 | POST | `/api/collages/{id}/import` | Import connector assets (Immich, Synology or Google Photos; `connectorId`, `assetIds`, `size` = `"preview"` (default) or `"original"`) → `photos`, `skipped`, `previewFallbacks` (original requests that were answered with the preview); over the storage limit → 409 (photos imported before stay) |
-| POST | `/api/collages/{id}/uploads` | Upload one local image (raw body); over the storage limit → 409 |
+| POST | `/api/collages/{id}/uploads` | Upload one local image (raw body); duplicates are allowed (`skipped` is always 0); over the storage limit → 409 |
 | GET | `/api/collages/{id}/photos/{photoId}/file` | Image bytes (immutable cache) |
 | GET | `/api/collages/{id}/photos/{photoId}/thumb` | Small JPEG of the photo, long edge ≤ 320 px, created at the first request (immutable cache); unknown or foreign photo → 404 |
+| POST | `/api/collages/{id}/photos/{photoId}/copy` | Copy the photo in its collage (body `{}`, JSON): new row (`connector_id` NULL, `props` `{}`) and file → 201 with the photo; unknown or foreign collage/photo → 404; over the storage limit → 409 |
 | DELETE | `/api/collages/{id}/photos/{photoId}` | Delete photo row, file and thumb |
 | GET, POST | `/api/connectors` | List, create |
 | PUT, DELETE | `/api/connectors/{id}` | Update, delete |

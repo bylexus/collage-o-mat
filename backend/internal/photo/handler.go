@@ -24,6 +24,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux, requireAuth httpapi.Middlew
 	handle := httpapi.Router(mux, requireAuth)
 	handle("POST /api/collages/{id}/import", h.importAssets)
 	handle("POST /api/collages/{id}/uploads", h.upload)
+	handle("POST /api/collages/{id}/photos/{photoId}/copy", h.copy)
 	handle("DELETE /api/collages/{id}/photos/{photoId}", h.delete)
 	handle("GET /api/collages/{id}/photos/{photoId}/file", h.file)
 	handle("GET /api/collages/{id}/photos/{photoId}/thumb", h.thumb)
@@ -84,6 +85,20 @@ func (h *Handler) upload(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	httpapi.WriteJSON(w, http.StatusOK, importResponse{Photos: views(res.Photos), Skipped: res.Skipped})
+	return nil
+}
+
+// copy duplicates a photo in its collage and responds with the new photo.
+func (h *Handler) copy(w http.ResponseWriter, r *http.Request) error {
+	collageID, photoID, err := pathIDs(r)
+	if err != nil {
+		return err
+	}
+	p, err := h.svc.Copy(r.Context(), auth.UserID(r), collageID, photoID)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusCreated, p.View())
 	return nil
 }
 

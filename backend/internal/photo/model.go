@@ -18,14 +18,15 @@ import (
 // The unique index on (collage_id, connector_id, source_asset_id) makes sure
 // an asset is in a collage only once (the import skips duplicates; the index
 // also protects against two parallel imports). Rows with a NULL connector_id
-// (upload, or connector deleted) do not conflict; the upload service checks
-// duplicates itself.
+// (upload, copy, or connector deleted) do not conflict: the same file can be
+// uploaded to a collage more than once, and a photo can be copied.
 type Photo struct {
 	ID        uint            `gorm:"primaryKey"`
 	CollageID uint            `gorm:"not null;uniqueIndex:idx_photos_source,priority:1"`
 	Collage   collage.Collage `gorm:"constraint:OnDelete:CASCADE"`
 	// ConnectorID is the connector the photo was imported from; nil for an
-	// upload and after the connector was deleted.
+	// upload, for a copy of a photo (see Service.Copy) and after the connector
+	// was deleted.
 	ConnectorID *uint                `gorm:"uniqueIndex:idx_photos_source,priority:2"`
 	Connector   *connector.Connector `gorm:"constraint:OnDelete:SET NULL"`
 	// SourceAssetID is the asset ID in the source (e.g. the Immich asset ID);

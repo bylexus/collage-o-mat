@@ -44,9 +44,6 @@ type Store interface {
 	FindInCollage(ctx context.Context, collageID, id uint) (*Photo, error)
 	ListByCollage(ctx context.Context, collageID uint) ([]Photo, error)
 	ExistingSourceAssetIDs(ctx context.Context, collageID, connectorID uint, assetIDs []string) ([]string, error)
-	// UploadExists reports whether the collage has an uploaded photo (no
-	// connector) with the source asset ID.
-	UploadExists(ctx context.Context, collageID uint, sourceAssetID string) (bool, error)
 	// StatsByCollages returns the number and the size sum of the photos per
 	// collage id; collages without photos are missing in the map.
 	StatsByCollages(ctx context.Context, collageIDs []uint) (map[uint]collage.PhotoStats, error)
@@ -159,7 +156,7 @@ type ImportResult struct {
 	// Photos are the newly imported photos, id ascending.
 	Photos []Photo
 	// Skipped is the number of requested assets that were already in the
-	// collage (same connector and asset ID; for uploads: same file content).
+	// collage (same connector and asset ID). Always 0 for uploads.
 	Skipped int
 	// PreviewFallbacks is the number of imported photos that were requested
 	// in SizeOriginal, but that the source could only deliver as preview.
@@ -347,9 +344,8 @@ func (s *Service) createPhoto(ctx context.Context, q Quota, collageID uint, conn
 
 // Upload stores an image file uploaded by the user in the collage. The
 // Content-Type must be image/jpeg, image/png or image/webp. The image is
-// converted to a JPEG (see processUpload). A file with the same content
-// (SHA-256) that was uploaded to the collage before is skipped
-// (ImportResult.Skipped = 1).
+// converted to a JPEG (see processUpload). Duplicates are allowed: each
+// upload creates a new photo, also if the collage has the same file already.
 //
 // A body larger than MaxUploadBytes gives an error that matches
 // apperr.ErrTooLarge; bad image data gives an apperr validation error. A
@@ -371,19 +367,11 @@ func (s *Service) Upload(ctx context.Context, userID, collageID uint, contentTyp
 	if err != nil {
 		return ImportResult{}, err
 	}
-	assetID := uploadAssetID(data)
-	exists, err := s.store.UploadExists(ctx, collageID, assetID)
-	if err != nil {
-		return ImportResult{}, err
-	}
-	if exists {
-		return ImportResult{Skipped: 1}, nil
-	}
 	img, err := s.processUpload(ctx, data, format)
 	if err != nil {
 		return ImportResult{}, err
 	}
-	p, err := s.createPhoto(ctx, Quota{UserID: userID, Limit: limit}, collageID, nil, assetID, img)
+	p, err := s.createPhoto(ctx, Quota{UserID: userID, Limit: limit}, collageID, nil, uploadAssetID(data), img)
 	if err != nil {
 		return ImportResult{}, fmt.Errorf("store upload in collage %d: %w", collageID, err)
 	}
@@ -429,6 +417,30 @@ func assetError(assetID string, err error) error {
 		return apperr.Upstream("photo.importAssetFailed", params, "import of asset %q failed: %w", assetID, err)
 	}
 	return fmt.Errorf("import asset %q: %w", assetID, err)
+}
+
+// Copy copies a photo of a collage of the user into the same collage (see
+// copyPhoto) and returns the copy. The copy keeps the source asset ID, but has
+// no connector (the unique index allows an asset only once per connector) and
+// empty props.
+//
+// A copy that does not fit into the user's storage limit gives a
+// quota.PhotoError (apperr conflict).
+func (s *Service) Copy(ctx context.Context, userID, collageID, photoID uint) (*Photo, error) {
+	src, err := s.find(ctx, userID, collageID, photoID)
+	if err != nil {
+		return nil, err
+	}
+	limit, err := s.quotas.Limit(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	p, err := copyPhoto(ctx, s.store, s.files, src, collageID, nil, jsoncol.JSON("{}"),
+		Quota{UserID: userID, Limit: limit})
+	if err != nil {
+		return nil, fmt.Errorf("copy photo %d in collage %d: %w", photoID, collageID, err)
+	}
+	return p, nil
 }
 
 // Delete deletes a photo of a collage of the user (row, file and thumb).

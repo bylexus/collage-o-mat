@@ -139,6 +139,7 @@
   );
 
   position: absolute;
+  right: 4px;
   bottom: 4px;
   background-color: var(--mat-sys-surface-container);
   box-shadow: var(--mat-sys-level1);
@@ -146,7 +147,8 @@
   transition: opacity 120ms ease-out;
 
   &:hover,
-  &:focus-visible {
+  &:focus-visible,
+  &[aria-expanded='true'] {
     opacity: 1;
   }
 
@@ -157,12 +159,4 @@
     height: 20px;
     font-size: 20px;
   }
-}
-
-.stash-add {
-  left: 4px;
-}
-
-.stash-delete {
-  right: 4px;
 }

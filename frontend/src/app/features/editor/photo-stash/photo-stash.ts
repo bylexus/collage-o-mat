@@ -1,7 +1,19 @@
 import { CdkDrag, CdkDragEnd, CdkDragPreview, CdkDropList } from '@angular/cdk/drag-drop';
-import { Component, computed, DestroyRef, inject, input, output, signal } from '@angular/core';
+import {
+  afterNextRender,
+  Component,
+  computed,
+  DestroyRef,
+  ElementRef,
+  inject,
+  Injector,
+  input,
+  output,
+  signal,
+} from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
+import { MatMenuModule } from '@angular/material/menu';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { isPlaced, Photo, photoThumbUrl } from '../../../core/models/photo';
 import type { Point } from '../canvas/viewport';
@@ -24,19 +36,27 @@ interface StashItem {
   /** Text alternative; the photos have no names, so the position in the stash. */
   label: string;
   selectLabel: string;
-  addLabel: string;
-  deleteLabel: string;
+  menuLabel: string;
 }
 
 /**
  * Photo stash of the side panel (presentational): thumbs of all photos of the collage in import
  * order. Photos on the canvas are dimmed and marked; a click selects them on the canvas. The other
- * photos have an "Add to canvas" button and can be dragged out of the stash: the thumb stays in the
- * grid, the owner decides what the drop does. Escape cancels the drag. The order never changes.
+ * photos can be dragged out of the stash: the thumb stays in the grid, the owner decides what the
+ * drop does. Escape cancels the drag. Each photo has a menu: "Add to canvas" (only if it is not on
+ * the canvas), "Copy photo" and "Delete photo". The order never changes.
  */
 @Component({
   selector: 'app-photo-stash',
-  imports: [CdkDrag, CdkDragPreview, CdkDropList, MatButtonModule, MatIconModule, MatTooltipModule],
+  imports: [
+    CdkDrag,
+    CdkDragPreview,
+    CdkDropList,
+    MatButtonModule,
+    MatIconModule,
+    MatMenuModule,
+    MatTooltipModule,
+  ],
   templateUrl: './photo-stash.html',
   styleUrl: './photo-stash.scss',
 })
@@ -46,16 +66,20 @@ export class PhotoStash {
   readonly collageId = input.required<number>();
   /** Photo that is selected on the canvas; `null` if none. */
   readonly selectedPhotoId = input<number | null>(null);
+  /** A photo is being copied: "Copy photo" is disabled. */
+  readonly copying = input(false);
 
   /** Click on a photo that is on the canvas: select it there. */
   readonly selectPhoto = output<number>();
-  /** Add button of a photo that is not on the canvas: put it there. */
+  /** "Add to canvas" of a photo that is not on the canvas: put it there. */
   readonly addPhoto = output<number>();
   /** A drag of a photo has started (`true`), or it has ended or was cancelled (`false`). */
   readonly dragActive = output<boolean>();
   /** A dragged photo was dropped, anywhere in the window. Not emitted for a cancelled drag. */
   readonly dropPhoto = output<StashDrop>();
-  /** Delete button: delete the photo permanently (the owner asks for confirmation). */
+  /** "Copy photo": make an independent copy of the photo. */
+  readonly copyPhoto = output<number>();
+  /** "Delete photo": delete the photo permanently (the owner asks for confirmation). */
   readonly deletePhoto = output<number>();
 
   protected readonly dragStartDelay = { touch: TOUCH_DRAG_DELAY_MS, mouse: 0 };
@@ -65,8 +89,10 @@ export class PhotoStash {
    */
   protected readonly dragCancelled = signal(false);
 
-  protected readonly addTooltip = $localize`:@@editor.stash.add:Add to canvas`;
-  protected readonly deleteTooltip = $localize`:@@editor.stash.delete:Delete photo`;
+  protected readonly menuTooltip = $localize`:@@editor.stash.menu:Photo actions`;
+
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
 
   protected readonly items = computed<StashItem[]>(() =>
     this.photos().map((photo, index) => {
@@ -77,14 +103,26 @@ export class PhotoStash {
         onCanvas: isPlaced(photo.props),
         label: $localize`:@@editor.stash.photoLabel:Photo ${number}:number:`,
         selectLabel: $localize`:@@editor.stash.selectLabel:Select photo ${number}:number: on the canvas`,
-        addLabel: $localize`:@@editor.stash.addLabel:Add photo ${number}:number: to the canvas`,
-        deleteLabel: $localize`:@@editor.stash.deleteLabel:Delete photo ${number}:number:`,
+        menuLabel: $localize`:@@editor.stash.menuLabel:Actions for photo ${number}:number:`,
       };
     }),
   );
 
   constructor() {
     inject(DestroyRef).onDestroy(() => this.stopListeningForEscape());
+  }
+
+  /** Scrolls the cell of the photo into view after the next render (a new photo has none yet). */
+  scrollToPhoto(id: number): void {
+    afterNextRender(
+      () => {
+        const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        this.host.nativeElement
+          .querySelector(`[data-photo-id="${id}"]`)
+          ?.scrollIntoView({ block: 'nearest', behavior: reducedMotion ? 'auto' : 'smooth' });
+      },
+      { injector: this.injector },
+    );
   }
 
   protected startDrag(): void {

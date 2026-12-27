@@ -15,7 +15,12 @@
   >
     @for (item of items(); track item.id) {
       @let selected = item.id === selectedPhotoId();
-      <li class="stash-cell" [class.on-canvas]="item.onCanvas" [class.selected]="selected">
+      <li
+        class="stash-cell"
+        [class.on-canvas]="item.onCanvas"
+        [class.selected]="selected"
+        [attr.data-photo-id]="item.id"
+      >
         <!-- Sibling of the buttons, so that they start no drag. -->
         <div
           class="stash-drag"
@@ -38,7 +43,7 @@
           </div>
         </div>
         @if (item.onCanvas) {
-          <!-- Covers the cell; a sibling of the other buttons (no nested buttons). -->
+          <!-- Covers the cell; a sibling of the menu button (no nested buttons). -->
           <button
             type="button"
             class="stash-select"
@@ -53,29 +58,39 @@
             <span i18n="@@editor.stash.onCanvas">On canvas</span>
           </span>
         }
-        @if (!item.onCanvas) {
-          <button
-            matIconButton
-            type="button"
-            class="stash-action stash-add"
-            [attr.aria-label]="item.addLabel"
-            [matTooltip]="addTooltip"
-            (click)="addPhoto.emit(item.id)"
-          >
-            <mat-icon>add</mat-icon>
-          </button>
-        }
+        <!-- After .stash-select, so that it is above it; no child of .stash-drag: starts no drag. -->
         <button
           matIconButton
           type="button"
-          class="stash-action stash-delete"
-          [attr.aria-label]="item.deleteLabel"
-          [matTooltip]="deleteTooltip"
-          (click)="deletePhoto.emit(item.id)"
+          class="stash-action"
+          [attr.aria-label]="item.menuLabel"
+          [matTooltip]="menuTooltip"
+          [matMenuTriggerFor]="photoMenu"
+          [matMenuTriggerData]="{ item }"
         >
-          <mat-icon>delete</mat-icon>
+          <mat-icon>more_vert</mat-icon>
         </button>
       </li>
     }
   </ul>
 }
+
+<!-- One menu for all cells; the trigger passes its item. -->
+<mat-menu #photoMenu="matMenu">
+  <ng-template matMenuContent let-item="item">
+    @if (!item.onCanvas) {
+      <button mat-menu-item type="button" (click)="addPhoto.emit(item.id)">
+        <mat-icon>add</mat-icon>
+        <span i18n="@@editor.stash.add">Add to canvas</span>
+      </button>
+    }
+    <button mat-menu-item type="button" [disabled]="copying()" (click)="copyPhoto.emit(item.id)">
+      <mat-icon>content_copy</mat-icon>
+      <span i18n="@@editor.stash.copy">Copy photo</span>
+    </button>
+    <button mat-menu-item type="button" (click)="deletePhoto.emit(item.id)">
+      <mat-icon>delete</mat-icon>
+      <span i18n="@@editor.stash.delete">Delete photo</span>
+    </button>
+  </ng-template>
+</mat-menu>

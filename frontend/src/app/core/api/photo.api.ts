@@ -1,7 +1,7 @@
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
-import { ImportRequest, ImportResult } from '../models/photo';
+import { ImportRequest, ImportResult, Photo } from '../models/photo';
 
 /** HTTP calls of the photos of a collage (`/api/collages/{id}/...`). Holds no state. */
 @Injectable({ providedIn: 'root' })
@@ -19,12 +19,20 @@ export class PhotoApi {
 
   /**
    * Uploads one local image file (JPEG, PNG or WebP) into the collage. The raw file is the body,
-   * its MIME type the `Content-Type`. A file that is already in the collage is skipped.
+   * its MIME type the `Content-Type`. The same file can be uploaded more than once.
    */
   upload(collageId: number, file: File): Observable<ImportResult> {
     return this.http.post<ImportResult>(`/api/collages/${collageId}/uploads`, file, {
       headers: new HttpHeaders({ 'Content-Type': file.type }),
     });
+  }
+
+  /**
+   * Copies the photo and its file in the same collage. The copy is not on the canvas.
+   * The empty object body gives the JSON `Content-Type` that the server requires.
+   */
+  copyPhoto(collageId: number, photoId: number): Observable<Photo> {
+    return this.http.post<Photo>(`/api/collages/${collageId}/photos/${photoId}/copy`, {});
   }
 
   /** Deletes the photo and its file. */
