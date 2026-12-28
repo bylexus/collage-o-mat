@@ -7,12 +7,14 @@ and exports PNG/JPG.
 One Go binary serves the JSON API (`/api/...`) and the embedded Angular SPA. Data is one SQLite file and
 photo files in a data directory. The prod artifact is one Docker image.
 
+The public landing page is a separate app on the orphan branch `site`. Never merge it into `main`.
+
 ## Stack
 
 - Backend: Go 1.27, stdlib `net/http`, GORM + pure-Go SQLite (`glebarez/sqlite`, no CGO) — `backend/`
 - Frontend: Angular 22 (standalone, signals), Angular Material, Konva — `frontend/`
 - Dev tools: Docker dev container (Go + Node 26 + make), `Makefile` at the repo root
-- Prod: multi-arch image `registry.alexi.ch/collageomat` (`docker/Dockerfile`)
+- Prod: multi-arch image `registry.alexi.ch/collageomat/app` (`docker/Dockerfile`)
 - Desktop app: Wails v3 (`github.com/wailsapp/wails/v3`, OS webview, CGO, build tag `desktop`) — `backend/cmd/collageomat-desktop`
 
 ## Repository layout

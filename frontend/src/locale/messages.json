@@ -543,7 +543,7 @@
     "login.passkeySignIn": "Sign in with passkey",
     "login.submit": "Sign in",
     "login.usePasskey": "Use passkey",
-    "login.contact": " If you want a login, please drop me an email: {$START_LINK}alex-collageomat@alexi.ch{$CLOSE_LINK}",
+    "login.requestLogin": "Request a login",
     "login.errorPasskey": "Passkey sign-in failed. Please try again or use your password.",
     "login.errorInvalid": "Invalid username or password",
     "login.errorGeneric": "Sign in failed. Please try again later.",

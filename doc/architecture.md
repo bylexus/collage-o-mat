@@ -179,11 +179,12 @@ omitted when empty). The backend stays language-free; the frontend shows a trans
 
 ### Passkeys
 
-- **Relying party:** RP ID = host name of `COLLAGEOMAT_PUBLIC_URL`, allowed origin = that URL
+- **Relying party:** RP ID = `COLLAGEOMAT_WEBAUTHN_RP_ID` (the host of `COLLAGEOMAT_PUBLIC_URL` or a parent
+  domain of it, checked in `config.validRPID`; default: that host), allowed origin = that URL
   (`scheme://host[:port]`, `config.Config.RelyingParty()`). Not set → dev default: RP ID `localhost`,
   origins `http://localhost:4200` and `http://localhost:8080`, and a warning in the log at start. An
-  invalid URL stops the start. Passkeys are bound to the RP ID: a domain change makes all stored passkeys
-  unusable (see [deployment.md](deployment.md#run)).
+  invalid URL or RP ID stops the start. Passkeys are bound to the RP ID: after a change of the RP ID, the
+  stored passkeys are unusable (see [deployment.md](deployment.md#move-to-another-address)).
 - **Ceremony:** one begin/finish pair. The begin answer has a random `ceremonyId` (32 bytes, base64url) and
   the `options` (the `publicKey` member in the JSON form of the browser). The server keeps the WebAuthn
   session data in memory (`passkey/ceremonies.go`): TTL 5 min, one-time use (removed on the first finish,
@@ -980,7 +981,7 @@ Unknown `/api/...` paths always return a JSON 404 (`notFound`), never the SPA. A
 - **Passkey:** a WebAuthn credential (discoverable) of a user, kept by the authenticator (device,
   password manager or phone). Sign-in with fingerprint, face or device PIN instead of the password.
 - **RP (relying party) / RP ID:** the RP is this server; the RP ID is the domain (host name) that the
-  passkeys are bound to (from `COLLAGEOMAT_PUBLIC_URL`).
+  passkeys are bound to (from `COLLAGEOMAT_PUBLIC_URL` or `COLLAGEOMAT_WEBAUTHN_RP_ID`).
 - **Ceremony (WebAuthn):** one begin/finish pair (registration or login), identified by a `ceremonyId`.
 - **User handle:** `WebAuthnID()` of the user, stored in the passkey: the user ID as 8-byte big-endian.
 - **Passkey-only:** `users.password_login_disabled = true`: the user can sign in only with a passkey.

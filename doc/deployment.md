@@ -2,8 +2,9 @@
 
 Artifacts of a release:
 
-- The prod Docker image `registry.alexi.ch/collageomat`. It contains only the Go binary with the embedded
-  SPA, on Alpine.
+- The prod Docker image `registry.alexi.ch/collageomat/app`. It contains only the Go binary with the embedded
+  SPA, on Alpine. The old path `registry.alexi.ch/collageomat` gets no new images: change the image of
+  existing installations.
 - The desktop app for macOS, Windows and Linux, as a draft release on GitHub
   (`github.com/bylexus/collage-o-mat`).
 
@@ -71,7 +72,7 @@ After `make publish`:
 
 ### Single targets
 
-Makefile variables: `REGISTRY` (default `registry.alexi.ch`), `IMAGE` (`collageomat`),
+Makefile variables: `REGISTRY` (default `registry.alexi.ch`), `IMAGE` (`collageomat/app`),
 `PLATFORMS` (`linux/amd64,linux/arm64`).
 
 | Target | Effect |
@@ -92,7 +93,7 @@ image but not visible in the tag. Commit first.
 Check the pushed image:
 
 ```sh
-docker buildx imagetools inspect registry.alexi.ch/collageomat:latest
+docker buildx imagetools inspect registry.alexi.ch/collageomat/app:latest
 ```
 
 ## Desktop dists
@@ -135,7 +136,7 @@ docker run -d --name collageomat -p 8080:8080 \
   -e COLLAGEOMAT_SECRET=<long random string> \
   -e COLLAGEOMAT_PUBLIC_URL=https://<your domain> \
   -v collageomat-data:/data \
-  registry.alexi.ch/collageomat:latest
+  registry.alexi.ch/collageomat/app:latest
 
 docker exec -it collageomat /app/collageomat user add --username <name> --admin
 docker exec -it collageomat /app/collageomat user passwd --username <name>
@@ -150,11 +151,9 @@ docker exec -it collageomat /app/collageomat photos recalc-size --all   # or --u
   path). It sets the RP ID (the host name) and the allowed origin of the passkeys. Without it, the dev
   default (`localhost`) applies and the log shows a warning: passkeys then do not work on the real
   domain. WebAuthn needs HTTPS (except on `localhost`).
-- Passkeys are bound to the domain (RP ID). A change of the domain makes all existing passkeys
-  unusable: the users must sign in with the password and add new passkeys. A passkey-only user has no
-  password; recover the account with
-  `docker exec -it collageomat /app/collageomat user passwd --username <name>` or with "new password" in
-  the admin user management. Both set a new password and turn the password login on again.
+- Passkeys are bound to the RP ID. The default RP ID is the host name of `COLLAGEOMAT_PUBLIC_URL`;
+  `COLLAGEOMAT_WEBAUTHN_RP_ID` can set a parent domain of it. See
+  [Move to another address](#move-to-another-address).
 - The container runs as uid/gid 10001. A named volume works directly. For a bind mount on a Linux host,
   run `chown 10001:10001 <dir>` first.
 - All environment variables: [development.md](development.md#environment-variables).
@@ -164,12 +163,36 @@ Local test of the prod image (data in `data-prod/`, never commit it):
 ```sh
 make image
 docker run --rm -p 8080:8080 -e COLLAGEOMAT_SECRET=x -e COLLAGEOMAT_COOKIE_SECURE=false \
-  -v "$PWD/data-prod:/data" registry.alexi.ch/collageomat:latest
+  -v "$PWD/data-prod:/data" registry.alexi.ch/collageomat/app:latest
 ```
+
+## Move to another address
+
+Keep the data directory and `COLLAGEOMAT_SECRET`, and set `COLLAGEOMAT_PUBLIC_URL` to the new URL. A new
+host name has these effects:
+
+- **Session:** the session cookie belongs to the old host. All users must sign in again.
+- **Passkeys:** they are bound to the RP ID.
+  - If the new host is the old host or a subdomain of it (e.g. `example.com` → `app.example.com`), set
+    `COLLAGEOMAT_WEBAUTHN_RP_ID` to the old host (`example.com`). The existing passkeys stay valid. Keep
+    this value as long as these passkeys are in use. The RP ID that was set before (if any) can also stay,
+    if the new host is equal to it or a subdomain of it.
+  - For all other hosts, the existing passkeys are unusable: the users must sign in with the password and
+    add new passkeys. A passkey-only user has no password; recover the account with
+    `docker exec -it collageomat /app/collageomat user passwd --username <name>` or with "new password" in
+    the admin user management. Both set a new password and turn the password login on again.
+- **Google Photos:** each connector stores its redirect URI. Each user must add
+  `https://<new host>/api/googlephotos/oauth/callback` to the OAuth client in the Google Cloud console and
+  update the connector.
+
+`COLLAGEOMAT_WEBAUTHN_RP_ID` must be the host of `COLLAGEOMAT_PUBLIC_URL` or a parent domain of it with at
+least 2 labels, without scheme, port or path. It needs `COLLAGEOMAT_PUBLIC_URL`. An invalid value stops the
+start. Do not use a public suffix (e.g. `co.uk`): the server does not detect it, but browsers reject it.
 
 ## Upgrade
 
-1. `docker pull registry.alexi.ch/collageomat:latest` (or a SHA tag).
+1. `docker pull registry.alexi.ch/collageomat/app:latest` (or a SHA tag). Installations with the old image
+   path `registry.alexi.ch/collageomat` must change to this path.
 2. Recreate the container with the same volume and secret.
 3. The database schema is migrated at start (GORM `AutoMigrate`). Make a backup of the data volume
    (`collageomat.db` + `photos/` + `thumbs/`) before an upgrade; there is no down-migration.

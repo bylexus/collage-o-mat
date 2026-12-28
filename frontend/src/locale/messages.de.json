@@ -543,7 +543,7 @@
     "login.passkeySignIn": "Mit Passkey anmelden",
     "login.submit": "Anmelden",
     "login.usePasskey": "Passkey verwenden",
-    "login.contact": " Wenn du ein Login möchtest, schreib mir bitte eine E-Mail: {$START_LINK}alex-collageomat@alexi.ch{$CLOSE_LINK}",
+    "login.requestLogin": "Login anfragen",
     "login.errorPasskey": "Anmeldung mit Passkey fehlgeschlagen. Bitte versuche es nochmals oder verwende dein Passwort.",
     "login.errorInvalid": "Benutzername oder Passwort ist falsch",
     "login.errorGeneric": "Anmeldung fehlgeschlagen. Bitte versuche es später nochmals.",

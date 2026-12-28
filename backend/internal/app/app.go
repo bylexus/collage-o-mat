@@ -309,8 +309,8 @@ func newPasskeyHandler(
 }
 
 // newWebAuthn returns the WebAuthn relying party of the passkeys from
-// COLLAGEOMAT_PUBLIC_URL. Without it, the dev default (localhost) applies and
-// a warning is logged.
+// COLLAGEOMAT_PUBLIC_URL and COLLAGEOMAT_WEBAUTHN_RP_ID. Without a public
+// URL, the dev default (localhost) applies and a warning is logged.
 func newWebAuthn(cfg config.Config) (*webauthn.WebAuthn, error) {
 	rp := cfg.RelyingParty()
 	if rp.DevDefault {

@@ -5,6 +5,7 @@ import {
   ElementRef,
   inject,
   Injector,
+  LOCALE_ID,
   signal,
   viewChild,
 } from '@angular/core';
@@ -31,6 +32,12 @@ const BACKDROP_IMAGES = [
 
 /** Chosen once per app start (module load), so it stays the same during the session. */
 const BACKDROP_IMAGE = BACKDROP_IMAGES[Math.floor(Math.random() * BACKDROP_IMAGES.length)];
+
+/** Contact form of the landing page (separate app), per UI language. */
+const REQUEST_LOGIN_URLS = {
+  en: 'https://collageomat.alexi.ch/?contact=login#contact',
+  de: 'https://collageomat.alexi.ch/de/?contact=login#contact',
+};
 
 /** Step of the login form: 1. username, 2. password or passkey. */
 type LoginStep = 'username' | 'credentials';
@@ -65,6 +72,10 @@ export class LoginPage {
   private readonly usernameInput = viewChild<ElementRef<HTMLInputElement>>('usernameInput');
   private readonly passwordInput = viewChild<ElementRef<HTMLInputElement>>('passwordInput');
 
+  /** Link "Request a login" in the UI language. */
+  protected readonly requestLoginUrl = inject(LOCALE_ID).startsWith('de')
+    ? REQUEST_LOGIN_URLS.de
+    : REQUEST_LOGIN_URLS.en;
   protected readonly form = inject(NonNullableFormBuilder).group({
     username: ['', Validators.required],
     password: ['', Validators.required],

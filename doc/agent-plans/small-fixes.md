@@ -1,0 +1,24 @@
+# Small fixes and bugs (collection)
+
+**Ticket/Source:** none (collected by the developer, started 2026-12-27)
+**Branch:** none
+**Status:** open (collection, to be continued)
+
+## Goal
+
+This file collects small fixes and bugs that will be fixed later. Add new items at the end of the list.
+Tick an item when it is fixed.
+
+## Items
+
+- [ ] **Export: normalize the file name.** The collage title "Demo: Fun" gives the export name `Demo_ Fun.jpg`, with a
+  space in the file name. Expected: `demo_fun.jpg`.
+  - Code: `exportFileName()` in `frontend/src/app/features/editor/export/download.ts`
+- [ ] **Settings panel: a custom page size is not shown.** A collage was created with the custom page size
+  30 × 16.875 mm. The canvas and the export size (354 × 199 px at 300 DPI) are correct, but the fields "Width" and
+  "Height" in the settings panel show 297 × 210 mm (A4 landscape). Expected: the fields show the size of the page.
+  - Code: `setPage()` in `frontend/src/app/shared/page-size-form.ts`
+  - Cause (from the code, not tested): `setPage()` sets width and height first, then `orientation`. The change event of
+    `orientation` calls `syncSizeWithPreset()` while `preset` still has the old value (default page). This overwrites
+    width and height with the size of the old preset. The later change to `Custom` does not restore them.
+  - Risk: the next change in this section (e.g. DPI) calls `commit()` and saves the wrong size to the page.

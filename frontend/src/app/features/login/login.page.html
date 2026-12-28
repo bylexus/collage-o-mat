@@ -125,9 +125,13 @@
   </form>
 
   <app-copyright-notice class="login-copyright" />
-  <p class="login-contact" i18n="@@login.contact">
-    If you want a login, please drop me an email:
-    <a href="mailto:alex-collageomat@alexi.ch">alex-collageomat@alexi.ch</a>
+  <p class="login-contact">
+    <a
+      [href]="requestLoginUrl"
+      target="_blank"
+      rel="noopener noreferrer"
+      i18n="@@login.requestLogin"
+      >Request a login</a
+    >
   </p>
-
 </mat-card>

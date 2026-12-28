@@ -124,7 +124,8 @@ and `COLLAGEOMAT_DEV_FRONTEND_URL` (see [Desktop app](#desktop-app-macos-host)).
 | `COLLAGEOMAT_LISTEN` | `:8080` | — | Listen address |
 | `COLLAGEOMAT_COOKIE_SECURE` | `true` | `false` | `Secure` flag of the session cookie |
 | `COLLAGEOMAT_COOKIE_NAME` | `collageomat_session` | — | Session cookie name (valid cookie token) |
-| `COLLAGEOMAT_PUBLIC_URL` | — (dev default) | — | Public URL of the server (`scheme://host[:port]`, http or https, no path, query, fragment or user info). RP ID of the passkeys = host name, allowed origin = this URL. Not set → dev default: RP ID `localhost`, origins `http://localhost:4200` and `http://localhost:8080`, and a warning in the log at start. Invalid value → error at start (also for the CLI commands) |
+| `COLLAGEOMAT_PUBLIC_URL` | — (dev default) | — | Public URL of the server (`scheme://host[:port]`, http or https, no path, query, fragment or user info). RP ID of the passkeys = host name (see `COLLAGEOMAT_WEBAUTHN_RP_ID`), allowed origin = this URL. Not set → dev default: RP ID `localhost`, origins `http://localhost:4200` and `http://localhost:8080`, and a warning in the log at start. Invalid value → error at start (also for the CLI commands) |
+| `COLLAGEOMAT_WEBAUTHN_RP_ID` | host of `COLLAGEOMAT_PUBLIC_URL` | — | RP ID of the passkeys (trimmed, lower case): the host of `COLLAGEOMAT_PUBLIC_URL` or a parent domain of it with at least 2 labels; no scheme, port, path, leading or trailing dot, no other IP address. Needs `COLLAGEOMAT_PUBLIC_URL`. Invalid value → error at start (also for the CLI commands). See [deployment.md](deployment.md#move-to-another-address) |
 | `COLLAGEOMAT_DEV_FRONTEND_URL` | — | — | Desktop app only (dev). Absolute http/https URL of `ng serve`, e.g. `http://localhost:4200`: non-`/api` paths go to it. Invalid value → error at start |
 
 Local data:

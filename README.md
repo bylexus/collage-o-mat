@@ -190,7 +190,7 @@ The prod image (`docker/Dockerfile`) is one Alpine image with the Go binary and 
 Build it on the host:
 
 ```sh
-make image           # build for the local platform, tags registry.alexi.ch/collageomat:latest and :<git sha>
+make image           # build for the local platform, tags registry.alexi.ch/collageomat/app:latest and :<git sha>
 make publish-image   # build linux/amd64 + linux/arm64 and push (latest, <git sha>, <version> if HEAD is tagged)
 ```
 
@@ -199,6 +199,12 @@ multi-platform images (docker-container driver or containerd image store). The M
 builder. A full release (`make release VERSION=x.y.z`, then `make publish`: image, desktop apps, GitHub
 draft release) is described in [doc/deployment.md](doc/deployment.md).
 
+The image path is `registry.alexi.ch/collageomat/app`. The old path `registry.alexi.ch/collageomat` gets no
+new images: change the image of existing installations.
+
+The public landing page (https://collageomat.alexi.ch) is not part of this app. It is a separate app on the
+orphan branch `site`. Never merge this branch.
+
 Run the image:
 
 ```sh
@@ -206,7 +212,7 @@ docker run -d --name collageomat -p 8080:8080 \
   -e COLLAGEOMAT_SECRET=<secret> \
   -e COLLAGEOMAT_PUBLIC_URL=https://collage.example.com \
   -v collageomat-data:/data \
-  registry.alexi.ch/collageomat:latest
+  registry.alexi.ch/collageomat/app:latest
 docker exec -it collageomat /app/collageomat user add --username alex --admin
 ```
 
@@ -217,7 +223,8 @@ docker exec -it collageomat /app/collageomat user add --username alex --admin
 | `COLLAGEOMAT_LISTEN` | `:8080` | Listen address |
 | `COLLAGEOMAT_COOKIE_SECURE` | `true` | Set `false` only without HTTPS |
 | `COLLAGEOMAT_COOKIE_NAME` | `collageomat_session` | Name of the session cookie |
-| `COLLAGEOMAT_PUBLIC_URL` | — (dev default) | Public URL of the app (`scheme://host[:port]`, no path), e.g. `https://collage.example.com`. Passkeys are bound to its host name: a later host change makes existing passkeys unusable. Not set: passkeys work only on `http://localhost:4200` and `http://localhost:8080` (warning in the log). |
+| `COLLAGEOMAT_PUBLIC_URL` | — (dev default) | Public URL of the app (`scheme://host[:port]`, no path), e.g. `https://collage.example.com`. Passkeys are bound to its host name (see `COLLAGEOMAT_WEBAUTHN_RP_ID`). Not set: passkeys work only on `http://localhost:4200` and `http://localhost:8080` (warning in the log). |
+| `COLLAGEOMAT_WEBAUTHN_RP_ID` | host of the public URL | RP ID of the passkeys: the host of `COLLAGEOMAT_PUBLIC_URL` or a parent domain of it. Set it to keep the passkeys after a move to a subdomain ([doc/deployment.md](doc/deployment.md#move-to-another-address)). |
 
 Passkeys need HTTPS (except on `localhost`) and a host name (an IP address does not work). A user in
 "passkey only" mode who lost all passkeys gets the password login back with

@@ -4,10 +4,12 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -36,6 +38,10 @@ type Config struct {
 	// (scheme://host[:port], lower case, no trailing slash), or "" if
 	// COLLAGEOMAT_PUBLIC_URL is not set. See RelyingParty.
 	PublicURL string // COLLAGEOMAT_PUBLIC_URL
+	// WebAuthnRPID is the validated RP ID of the passkeys (lower case): the
+	// host of PublicURL or a parent domain of it, or "" if
+	// COLLAGEOMAT_WEBAUTHN_RP_ID is not set. See RelyingParty.
+	WebAuthnRPID string // COLLAGEOMAT_WEBAUTHN_RP_ID
 }
 
 // devRPID and devOrigins are the WebAuthn relying party values if
@@ -86,12 +92,20 @@ func FromEnv() (Config, error) {
 		}
 		cfg.PublicURL = publicURL
 	}
+	if v := strings.TrimSpace(os.Getenv("COLLAGEOMAT_WEBAUTHN_RP_ID")); v != "" {
+		rpID := strings.ToLower(v)
+		if err := validRPID(rpID, cfg.PublicURL); err != nil {
+			return Config{}, fmt.Errorf("COLLAGEOMAT_WEBAUTHN_RP_ID: %w", err)
+		}
+		cfg.WebAuthnRPID = rpID
+	}
 	return cfg, nil
 }
 
-// RelyingParty returns the WebAuthn relying party values: RP ID = host name
-// and origin = PublicURL, or the dev default (RP ID localhost, origins
-// http://localhost:4200 and http://localhost:8080) if PublicURL is empty.
+// RelyingParty returns the WebAuthn relying party values: RP ID =
+// WebAuthnRPID (default: host name of PublicURL) and origin = PublicURL, or
+// the dev default (RP ID localhost, origins http://localhost:4200 and
+// http://localhost:8080) if PublicURL is empty.
 func (c Config) RelyingParty() RelyingParty {
 	if c.PublicURL == "" {
 		return RelyingParty{ID: devRPID, Origins: append([]string(nil), devOrigins...), DevDefault: true}
@@ -101,7 +115,45 @@ func (c Config) RelyingParty() RelyingParty {
 	if err != nil {
 		return RelyingParty{}
 	}
-	return RelyingParty{ID: u.Hostname(), Origins: []string{c.PublicURL}}
+	id := c.WebAuthnRPID
+	if id == "" {
+		id = u.Hostname()
+	}
+	return RelyingParty{ID: id, Origins: []string{c.PublicURL}}
+}
+
+// hostNamePattern matches a plain host name in lower case: labels without
+// scheme, port, path or leading and trailing dot.
+var hostNamePattern = regexp.MustCompile(`^[a-z0-9_-]+(\.[a-z0-9_-]+)*$`)
+
+// validRPID checks that rpID (lower case) is the host of publicURL or a parent
+// domain of it. A parent domain must have at least 2 labels, so that a top
+// level domain such as "com" is not accepted.
+func validRPID(rpID, publicURL string) error {
+	if publicURL == "" {
+		return errors.New("needs COLLAGEOMAT_PUBLIC_URL")
+	}
+	u, err := url.Parse(publicURL)
+	if err != nil {
+		return fmt.Errorf("invalid public URL %q", publicURL)
+	}
+	host := u.Hostname()
+	if rpID == host {
+		return nil
+	}
+	if !hostNamePattern.MatchString(rpID) {
+		return fmt.Errorf("%q: must be a plain host name (no scheme, port, path, leading or trailing dot)", rpID)
+	}
+	if net.ParseIP(rpID) != nil || net.ParseIP(host) != nil {
+		return fmt.Errorf("%q: an IP address is only allowed if it is equal to the host of COLLAGEOMAT_PUBLIC_URL (%q)", rpID, host)
+	}
+	if !strings.Contains(rpID, ".") {
+		return fmt.Errorf("%q: a single label is only allowed if it is equal to the host of COLLAGEOMAT_PUBLIC_URL (%q)", rpID, host)
+	}
+	if !strings.HasSuffix(host, "."+rpID) {
+		return fmt.Errorf("%q: must be the host of COLLAGEOMAT_PUBLIC_URL (%q) or a parent domain of it", rpID, host)
+	}
+	return nil
 }
 
 // normalizePublicURL checks that raw is an absolute http or https URL with a

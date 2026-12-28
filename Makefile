@@ -24,7 +24,7 @@ COPY_SPA = set -e; \
 
 # Prod image (docker/Dockerfile)
 REGISTRY  ?= registry.alexi.ch
-IMAGE     ?= collageomat
+IMAGE     ?= collageomat/app
 IMAGE_REF := $(REGISTRY)/$(IMAGE)
 GIT_SHA   := $(shell git rev-parse --short HEAD 2>/dev/null)
 PLATFORMS ?= linux/amd64,linux/arm64
