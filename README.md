@@ -227,3 +227,16 @@ docker run -d --name collageomat-site --restart unless-stopped -p 127.0.0.1:8090
   forms need a new captcha check.
 - **Health check:** `GET /healthz`.
 - The log (stdout) has method, path, status and duration of each request, but no client address.
+
+## License
+
+The source code is under the [MIT License](LICENSE).
+
+**The photos are not covered by the MIT License.** This applies to all images that show photos or collages:
+`photos/` and `web/static/img/`.
+
+* My own photos: © Alexander Schenkel, all rights reserved.
+* Photos from Lorem Picsum: the rights stay with the photographers ([Unsplash License](https://unsplash.com/license)).
+
+The bundled fonts and the ALTCHA widget keep their own licenses ([fonts](web/static/fonts/LICENSE.txt),
+[ALTCHA](web/static/vendor/altcha/LICENSE.txt)).
