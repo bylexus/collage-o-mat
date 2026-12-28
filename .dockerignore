@@ -1,0 +1,15 @@
+# Not needed to build the binary.
+.git
+.gitignore
+.dockerignore
+.DS_Store
+**/.DS_Store
+.env
+bin
+photos
+doc
+docs
+*.md
+Dockerfile
+Makefile
+compose.yaml
