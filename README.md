@@ -271,3 +271,15 @@ Example photos:
 
 * either my own (© Alexander Schenkel)
 * or from Lorem Picsum: <https://picsum.photos/>
+
+## License
+
+The source code is under the [MIT License](LICENSE).
+
+**The photos are not covered by the MIT License.** This applies to all images that show photos or collages:
+`doc/screens/` and `frontend/public/login-screen*`.
+
+* My own photos: © Alexander Schenkel, all rights reserved.
+* Photos from Lorem Picsum: the rights stay with the photographers ([Unsplash License](https://unsplash.com/license)).
+
+Third-party libraries and fonts keep their own licenses.
