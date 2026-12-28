@@ -28,6 +28,8 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
 
 # --- Runtime ---
 FROM alpine:3.24.4
+# Links the package on ghcr.io to the GitHub repository.
+LABEL org.opencontainers.image.source=https://github.com/bylexus/collage-o-mat
 RUN apk add --no-cache ca-certificates tzdata \
     && addgroup -S -g 10001 collageomat \
     && adduser -S -D -H -u 10001 -G collageomat -h /data -s /sbin/nologin collageomat \

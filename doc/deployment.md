@@ -2,9 +2,9 @@
 
 Artifacts of a release:
 
-- The prod Docker image `registry.alexi.ch/collageomat/app`. It contains only the Go binary with the embedded
-  SPA, on Alpine. The old path `registry.alexi.ch/collageomat` gets no new images: change the image of
-  existing installations.
+- The prod Docker image, pushed to two registries: `ghcr.io/bylexus/collage-o-mat` (public) and
+  `registry.alexi.ch/collageomat/app`. It contains only the Go binary with the embedded SPA, on Alpine. The
+  old path `registry.alexi.ch/collageomat` gets no new images: change the image of existing installations.
 - The desktop app for macOS, Windows and Linux, as a draft release on GitHub
   (`github.com/bylexus/collage-o-mat`).
 
@@ -43,10 +43,12 @@ or a push):
 - A release tag is exactly at `HEAD` (`git describe --exact-match --tags HEAD`). The version is this tag.
 - The working tree is clean (`git status --porcelain` is empty; git-ignored files do not count).
 - `gh auth status` and `docker buildx version` are OK.
+- Docker is logged in to both registries (`publish-image` checks this too).
 
 Then it runs these targets in this order. A failed step stops the steps after it:
 
-1. `publish-image`: build and push the image with the tags `latest`, `<git sha>` and `<version>`.
+1. `publish-image`: build and push the image to both registries with the tags `latest`, `<git sha>` and
+   `<version>`.
 2. `desktop-dist`: build the desktop dists into `dist/<version>/`.
 3. `publish-github`: `git push origin HEAD`, `git push origin <tag>`, then
    `gh release create <tag> --draft --title <tag> --generate-notes --verify-tag` with the 5 artifacts and
@@ -66,19 +68,21 @@ After `make publish`:
 2. Go 1.27 and Node 26 (e.g. with nvm, `.nvmrc`).
 3. `gh auth login` (GitHub CLI, write access to `bylexus/collage-o-mat`).
 4. `docker login registry.alexi.ch`.
-5. A buildx builder that can build multi-platform images (docker-container driver or containerd image
+5. `docker login ghcr.io -u bylexus`, with a GitHub personal access token (classic) with the scope
+   `write:packages` as password. See [GitHub container registry](#github-container-registry).
+6. A buildx builder that can build multi-platform images (docker-container driver or containerd image
    store). The Makefile uses the current default builder and does not select one. The default OrbStack
    builder (docker driver) cannot build multi-platform.
 
 ### Single targets
 
 Makefile variables: `REGISTRY` (default `registry.alexi.ch`), `IMAGE` (`collageomat/app`),
-`PLATFORMS` (`linux/amd64,linux/arm64`).
+`GHCR_REF` (`ghcr.io/bylexus/collage-o-mat`), `PLATFORMS` (`linux/amd64,linux/arm64`).
 
 | Target | Effect |
 |---|---|
 | `make image` | Image for the local platform only, loaded into the local Docker (`--load`). Tags `latest`, `<git sha>` |
-| `make publish-image` | Image for `linux/amd64` + `linux/arm64`, pushed (`--push`). Tags `latest`, `<git sha>`, plus `<version>` if a release tag is at `HEAD` |
+| `make publish-image` | Image for `linux/amd64` + `linux/arm64`, pushed to both registries (`--push`). Tags `latest`, `<git sha>`, plus `<version>` if a release tag is at `HEAD` |
 | `make desktop-spa` | `npm ci` + `ng build` on the host, copy the SPA to `backend/internal/web/dist/` |
 | `make desktop-dist-darwin` | macOS universal `Collage-o-mat.app` in a DMG |
 | `make desktop-dist-windows` | Windows amd64 + arm64 zips |
@@ -94,7 +98,21 @@ Check the pushed image:
 
 ```sh
 docker buildx imagetools inspect registry.alexi.ch/collageomat/app:latest
+docker buildx imagetools inspect ghcr.io/bylexus/collage-o-mat:latest
 ```
+
+### GitHub container registry
+
+One time setup for `ghcr.io/bylexus/collage-o-mat`:
+
+1. Create a token (classic): <https://github.com/settings/tokens/new?scopes=write:packages>. GitHub Packages
+   does not support fine-grained tokens.
+2. `docker login ghcr.io -u bylexus` and enter the token as password.
+3. Run `make publish-image`. The first push creates the package. It is **private**.
+4. On GitHub: profile → *Packages* → `collage-o-mat` → *Package settings* → *Danger Zone* →
+   *Change visibility* → *Public*. This cannot be undone. After that, a pull needs no login.
+
+The label `org.opencontainers.image.source` in `docker/Dockerfile` links the package to the repository.
 
 ## Desktop dists
 
@@ -136,7 +154,7 @@ docker run -d --name collageomat -p 8080:8080 \
   -e COLLAGEOMAT_SECRET=<long random string> \
   -e COLLAGEOMAT_PUBLIC_URL=https://<your domain> \
   -v collageomat-data:/data \
-  registry.alexi.ch/collageomat/app:latest
+  ghcr.io/bylexus/collage-o-mat:latest
 
 docker exec -it collageomat /app/collageomat user add --username <name> --admin
 docker exec -it collageomat /app/collageomat user passwd --username <name>
@@ -191,8 +209,8 @@ start. Do not use a public suffix (e.g. `co.uk`): the server does not detect it,
 
 ## Upgrade
 
-1. `docker pull registry.alexi.ch/collageomat/app:latest` (or a SHA tag). Installations with the old image
-   path `registry.alexi.ch/collageomat` must change to this path.
+1. `docker pull ghcr.io/bylexus/collage-o-mat:latest` (or a version or SHA tag). Installations with the
+   old image path `registry.alexi.ch/collageomat` must change to this path.
 2. Recreate the container with the same volume and secret.
 3. The database schema is migrated at start (GORM `AutoMigrate`). Make a backup of the data volume
    (`collageomat.db` + `photos/` + `thumbs/`) before an upgrade; there is no down-migration.

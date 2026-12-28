@@ -14,7 +14,7 @@ The public landing page is a separate app on the orphan branch `site`. Never mer
 - Backend: Go 1.27, stdlib `net/http`, GORM + pure-Go SQLite (`glebarez/sqlite`, no CGO) — `backend/`
 - Frontend: Angular 22 (standalone, signals), Angular Material, Konva — `frontend/`
 - Dev tools: Docker dev container (Go + Node 26 + make), `Makefile` at the repo root
-- Prod: multi-arch image `registry.alexi.ch/collageomat/app` (`docker/Dockerfile`)
+- Prod: multi-arch image `ghcr.io/bylexus/collage-o-mat` (public) = `registry.alexi.ch/collageomat/app` (`docker/Dockerfile`)
 - Desktop app: Wails v3 (`github.com/wailsapp/wails/v3`, OS webview, CGO, build tag `desktop`) — `backend/cmd/collageomat-desktop`
 
 ## Repository layout

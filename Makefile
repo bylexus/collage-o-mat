@@ -26,11 +26,16 @@ COPY_SPA = set -e; \
 REGISTRY  ?= registry.alexi.ch
 IMAGE     ?= collageomat/app
 IMAGE_REF := $(REGISTRY)/$(IMAGE)
+# Second, public registry for publish-image (GitHub container registry).
+GHCR_REF  ?= ghcr.io/bylexus/collage-o-mat
+PUBLISH_REFS := $(IMAGE_REF) $(GHCR_REF)
+IMAGE_DESCRIPTION := Self-hosted web app to make photo collages
 GIT_SHA   := $(shell git rev-parse --short HEAD 2>/dev/null)
 PLATFORMS ?= linux/amd64,linux/arm64
 # publish uses the current default buildx builder. Configuring a builder that can build and push
 # multi-platform images (docker-container driver, or containerd image store) is up to the user.
 IMAGE_TAGS = -t $(IMAGE_REF):latest -t $(IMAGE_REF):$(GIT_SHA)
+PUBLISH_TAGS = $(foreach r,$(PUBLISH_REFS),$(foreach t,latest $(GIT_SHA) $(RELEASE_VERSION),-t $(r):$(t)))
 
 # Release tag exactly at HEAD (made by `make release`), empty if none. git and gh use the tag name as it
 # is; the image tag and dist/<version>/ use the version without a leading "v".
@@ -67,7 +72,7 @@ DIST_DMG     := Collage-o-mat-$(DIST_VERSION)-macos-universal.dmg
 DIST_WIN     := $(foreach a,amd64 arm64,Collage-o-mat-$(DIST_VERSION)-windows-$(a).zip)
 DIST_LINUX   := $(foreach a,amd64 arm64,Collage-o-mat-$(DIST_VERSION)-linux-$(a).tar.gz)
 
-.PHONY: help dev-up dev-shell dev-down image publish publish-check publish-image publish-github release desktop-run desktop-spa desktop-dist desktop-dist-darwin desktop-dist-windows desktop-dist-linux desktop-version-check install backend-run frontend-serve build user-add user-passwd
+.PHONY: help dev-up dev-shell dev-down image publish publish-check registry-login-check publish-image publish-github release desktop-run desktop-spa desktop-dist desktop-dist-darwin desktop-dist-windows desktop-dist-linux desktop-version-check install backend-run frontend-serve build user-add user-passwd
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  %-22s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -87,7 +92,7 @@ image: ## [host] Build the prod image for the local platform and load it (tags l
 	@test -n "$(GIT_SHA)" || { echo "no git commit found (git rev-parse --short HEAD)" >&2; exit 1; }
 	docker buildx build --load -f docker/Dockerfile $(IMAGE_TAGS) .
 
-publish: publish-check ## [host] Full release of the tag at HEAD: publish-image, desktop-dist, publish-github
+publish: publish-check registry-login-check ## [host] Full release of the tag at HEAD: publish-image, desktop-dist, publish-github
 	@# Sequential sub-makes: the order is fixed (also with -j). A failed step stops the rest.
 	$(MAKE) publish-image
 	$(MAKE) desktop-dist
@@ -101,12 +106,20 @@ publish-check:
 	@docker buildx version >/dev/null 2>&1 || { echo "docker buildx not found (docker buildx version)" >&2; exit 1; }
 	@echo "publish: release tag $(RELEASE_TAG), version $(RELEASE_VERSION), commit $(GIT_SHA)"
 
-publish-image: ## [host] Build amd64+arm64 prod image and push: latest, git sha, + version if HEAD has a release tag
+# Stops before the build if docker has no valid login for one of the registries (uses the stored logins;
+# it does not check the write permission).
+registry-login-check:
+	@set -e; for r in $(sort $(foreach r,$(PUBLISH_REFS),$(firstword $(subst /, ,$(r))))); do \
+		docker login "$$r" </dev/null >/dev/null 2>&1 || \
+			{ echo "docker is not logged in to $$r. Run: docker login $$r" >&2; exit 1; }; \
+	done
+
+publish-image: registry-login-check ## [host] Build amd64+arm64 prod image, push to both registries: latest, git sha, + version if HEAD has a release tag
 	@test -n "$(GIT_SHA)" || { echo "no git commit found (git rev-parse --short HEAD)" >&2; exit 1; }
 	@test -z "$(RELEASE_VERSION)" || echo '$(RELEASE_VERSION)' | grep -Eq '^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$$' || \
 		{ echo "version '$(RELEASE_VERSION)' is not a valid Docker image tag" >&2; exit 1; }
-	docker buildx build --platform $(PLATFORMS) -f docker/Dockerfile $(IMAGE_TAGS) \
-		$(if $(RELEASE_VERSION),-t $(IMAGE_REF):$(RELEASE_VERSION)) --push .
+	docker buildx build --platform $(PLATFORMS) -f docker/Dockerfile $(PUBLISH_TAGS) \
+		--annotation 'index:org.opencontainers.image.description=$(IMAGE_DESCRIPTION)' --push .
 
 publish-github: ## [host] Push branch + release tag, create a GitHub draft release with dist/<version>/ (needs gh)
 	@test -n "$(RELEASE_TAG)" || { echo "no release tag at HEAD (git describe --exact-match --tags HEAD). Run: make release VERSION=<version>" >&2; exit 1; }
