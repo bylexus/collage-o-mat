@@ -7,7 +7,8 @@ and exports PNG/JPG.
 One Go binary serves the JSON API (`/api/...`) and the embedded Angular SPA. Data is one SQLite file and
 photo files in a data directory. The prod artifact is one Docker image.
 
-The public landing page is a separate app on the orphan branch `site`. Never merge it into `main`.
+The public landing page is a separate app on the orphan branch `site`. App changes can make it out of date: see
+[Landing page](#landing-page-branch-site).
 
 ## Stack
 
@@ -48,6 +49,29 @@ make publish                           # host: tag at HEAD -> publish-image, des
 make desktop-run                       # host: run the desktop app (Go + Xcode CLT; needs `make build` first)
 ```
 
+## Landing page (branch `site`)
+
+`https://collageomat.alexi.ch` (landing page, English + German, contact form) is a small Go web app on the orphan
+branch `site`. The app of this branch runs at `https://app.collageomat.alexi.ch`. The two branches share no code and
+no history: **never merge one into the other**. The site has its own image and deployment, and no version.
+
+- **Worktree:** `../collage-o-mat-site`. If it does not exist: `git worktree add ../collage-o-mat-site site`.
+- **Before you change the site,** read `AGENTS.md` and `README.md` there. Its rules apply (e.g. always both languages).
+- **Read only:** `git show site:<path>` works without the worktree.
+
+Check in each plan if the change affects the landing page:
+
+| Change in the app | Place on `site` |
+|---|---|
+| New, changed or removed main feature, photo source, arrangement mode, border, export format | Feature list: `features.*` in `web/texts/{en,de}.json`, list in `internal/page/page.go` |
+| Look of collages, new arrangement mode worth an example | Example gallery: `examples.*`, `photos/`, `web/static/img/` |
+| Supported platforms, desktop app, ways to install | `meta.description`, `hero.text`, `features.selfHosted.*`, `get.*` |
+| App address, route `/login`, repository address | Constants in `internal/page/page.go`, links in `web/templates/` |
+| License, photo credits | `LICENSE`, `README.md`, `examples.credit*` |
+
+The other direction: the login page of the app links to the contact form of the site (`/?contact=login#contact` and
+`/de/?contact=login#contact`, in `frontend/src/app/features/login/login.page.ts`). Change both sides together.
+
 ## Rules for agents
 
 - You are a professional software developer. Act as such.
@@ -61,6 +85,9 @@ make desktop-run                       # host: run the desktop app (Go + Xcode C
 - Never commit secrets. `/.env` holds a local Immich test key and is git-ignored.
 - If a command or path is blocked by the sandbox, report the exact command/path to the developer.
 - New features: write a plan in `doc/agent-plans/<slug>.md`; move it to `done/` when finished.
+- Each plan has a section "Landing page": the necessary changes on `site` (as an own step, with the texts in both
+  languages), or "no change" with the reason. Ask the developer if you are not sure that a feature belongs there.
+- Plans are only on `main`, also for changes on `site`. Commit the changes on `site` separately, on that branch.
 
 ## Documentation
 

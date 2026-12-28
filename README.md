@@ -71,9 +71,7 @@ docker exec -it collageomat /app/collageomat user add --username alex --admin
 
 The container runs as uid/gid 10001. For a bind mount on a Linux host, `chown 10001:10001 <dir>` first.
 
-The public image is `ghcr.io/bylexus/collage-o-mat`. The same image is in the private registry as
-`registry.alexi.ch/collageomat/app`. The old path `registry.alexi.ch/collageomat` gets no new images: change
-the image of existing installations.
+The public image is `ghcr.io/bylexus/collage-o-mat`. 
 
 Upgrade, backup and move to another address: see [doc/deployment.md](doc/deployment.md).
 
