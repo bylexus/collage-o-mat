@@ -40,11 +40,12 @@ type createRequest struct {
 }
 
 // layoutRequest is the editor layout. Photos and texts must be present
-// (may be empty).
+// (may be empty). Without shapes (missing or null) the stored shapes stay.
 type layoutRequest struct {
 	Settings jsoncol.JSON       `json:"settings"`
 	Photos   []PhotoPropsUpdate `json:"photos"`
 	Texts    []TextData         `json:"texts"`
+	Shapes   []ShapeData        `json:"shapes"`
 }
 
 type renameRequest struct {
@@ -88,6 +89,7 @@ type detailResponse struct {
 	ThumbnailUpdatedAt *time.Time  `json:"thumbnailUpdatedAt"`
 	Photos             []PhotoView `json:"photos"`
 	Texts              []TextData  `json:"texts"`
+	Shapes             []ShapeData `json:"shapes"`
 }
 
 func toSummaryResponse(s Summary) summaryResponse {
@@ -112,6 +114,7 @@ func toDetailResponse(d *Detail) detailResponse {
 		ThumbnailUpdatedAt: d.ThumbnailUpdatedAt,
 		Photos:             d.Photos,
 		Texts:              d.Texts,
+		Shapes:             d.Shapes,
 	}
 }
 
@@ -248,6 +251,7 @@ func (h *Handler) saveLayout(w http.ResponseWriter, r *http.Request) error {
 		Settings: req.Settings,
 		Photos:   req.Photos,
 		Texts:    req.Texts,
+		Shapes:   req.Shapes,
 	}); err != nil {
 		return err
 	}

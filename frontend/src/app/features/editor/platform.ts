@@ -4,3 +4,8 @@
 export function isApplePlatform(): boolean {
   return /Mac|iPhone|iPad/.test(navigator.userAgent);
 }
+
+/** Event property of the main modifier key: Cmd on Apple platforms, Ctrl on others. */
+export function primaryModifierKey(): 'metaKey' | 'ctrlKey' {
+  return isApplePlatform() ? 'metaKey' : 'ctrlKey';
+}

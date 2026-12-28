@@ -1,8 +1,9 @@
-// Shared base of the selection handles (photo, text). Plain class without Angular.
+// Shared base of the selection handles (photo, shape, text). Plain class without Angular.
 import type Konva from 'konva/lib/Core';
 import { Transformer } from 'konva/lib/shapes/Transformer';
 import type { Box, TransformerConfig } from 'konva/lib/shapes/Transformer';
 import type { Vector2d } from 'konva/lib/types';
+import { primaryModifierKey } from '../platform';
 import { HANDLE_FILL, SELECTION_COLOR, SELECTION_STROKE_PX } from './canvas-theme';
 import type { PressGestureTracker } from './press-gesture';
 
@@ -47,6 +48,10 @@ export abstract class SelectionTransformer<V extends TransformableView> {
   protected view: V | null = null;
   /** Alt/Option state of the latest pointer move of a transform (snapping off while held). */
   protected altPressed = false;
+  /** Shift state of the latest pointer move of a transform. */
+  protected shiftPressed = false;
+  /** State of the main modifier key (Cmd or Ctrl) at the latest pointer move of a transform. */
+  protected primaryPressed = false;
 
   constructor(
     layer: Konva.Layer,
@@ -55,6 +60,8 @@ export abstract class SelectionTransformer<V extends TransformableView> {
   ) {
     const config: TransformerConfig = {
       flipEnabled: false,
+      // Corner handles follow the pointer; Shift keeps the ratio (Konva's default behaviour).
+      keepRatio: false,
       rotationSnaps: ROTATION_SNAPS_DEG,
       rotationSnapTolerance: ROTATION_SNAP_TOLERANCE_DEG,
       rotateAnchorOffset: ROTATE_ANCHOR_OFFSET_PX,
@@ -72,9 +79,11 @@ export abstract class SelectionTransformer<V extends TransformableView> {
     this.transformer = new Transformer(config);
     // Konva's `boundBoxFunc` gets no event. The anchor bound function gets the native event of the
     // same pointer move and runs before the rotation snap and `boundBoxFunc`; it only reads the
-    // Alt key (rotation snaps off while held), the anchor is not bound.
+    // Alt key (rotation snaps off while held), Shift and Cmd/Ctrl, the anchor is not bound.
     this.transformer.anchorDragBoundFunc((_oldPos: Vector2d, newPos: Vector2d, event: unknown) => {
-      this.altPressed = isAltPressed(event);
+      this.altPressed = isKeyHeld(event, 'altKey');
+      this.shiftPressed = isKeyHeld(event, 'shiftKey');
+      this.primaryPressed = isKeyHeld(event, primaryModifierKey());
       this.transformer.rotationSnaps(this.altPressed ? [] : ROTATION_SNAPS_DEG);
       return newPos;
     });
@@ -140,6 +149,11 @@ export abstract class SelectionTransformer<V extends TransformableView> {
   /** Once when the transform ends (also after a press on a handle without movement). */
   protected abstract transformEnded(view: V): void;
 
+  /** Smallest box side in screen px (at the current zoom). */
+  protected minSizePx(): number {
+    return this.options.minSizeMm * (this.transformer.getStage()?.scaleX() ?? 1);
+  }
+
   private onTransformStart(): void {
     if (this.view) {
       this.view.beginGesture();
@@ -167,7 +181,7 @@ export abstract class SelectionTransformer<V extends TransformableView> {
    * px. A box that is already smaller can still grow (or keep its size, e.g. a low text box).
    */
   private limitSize(oldBox: Box, newBox: Box): Box {
-    const minSizePx = this.options.minSizeMm * (this.transformer.getStage()?.scaleX() ?? 1);
+    const minSizePx = this.minSizePx();
     const tooSmall =
       shrinksBelow(oldBox.width, newBox.width, minSizePx) ||
       shrinksBelow(oldBox.height, newBox.height, minSizePx);
@@ -181,7 +195,12 @@ function shrinksBelow(oldSide: number, newSide: number, min: number): boolean {
   return side < min && side < Math.abs(oldSide);
 }
 
-/** True if the native event of a pointer move has the Alt (Option) key held. */
-function isAltPressed(event: unknown): boolean {
-  return typeof event === 'object' && event !== null && 'altKey' in event && event.altKey === true;
+/** True if the native event of a pointer move has the key held. */
+function isKeyHeld(event: unknown, key: 'altKey' | 'shiftKey' | 'metaKey' | 'ctrlKey'): boolean {
+  return (
+    typeof event === 'object' &&
+    event !== null &&
+    key in event &&
+    (event as Record<typeof key, unknown>)[key] === true
+  );
 }

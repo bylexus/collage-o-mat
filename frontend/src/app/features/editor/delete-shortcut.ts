@@ -1,4 +1,4 @@
-// Keyboard shortcut that deletes the selected element (photo, text or helper line). Pure function on DOM events: no Angular.
+// Keyboard shortcut that deletes the selected element (photo, text, shape or helper line). Pure function on DOM events: no Angular.
 import { isEditable } from './undo-shortcut';
 
 /**

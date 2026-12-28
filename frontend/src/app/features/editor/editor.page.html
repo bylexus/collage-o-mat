@@ -117,6 +117,29 @@
     <button
       matIconButton
       type="button"
+      [matMenuTriggerFor]="shapeMenu"
+      [attr.aria-label]="addShapeLabel"
+      [matTooltip]="addShapeLabel"
+    >
+      <mat-icon>category</mat-icon>
+    </button>
+    <mat-menu #shapeMenu="matMenu">
+      <button mat-menu-item type="button" (click)="store.addShape('oval')">
+        <mat-icon>circle</mat-icon>
+        <span i18n="@@editor.shape.oval">Oval</span>
+      </button>
+      <button mat-menu-item type="button" (click)="store.addShape('polygon')">
+        <mat-icon>pentagon</mat-icon>
+        <span i18n="@@editor.shape.polygon">Polygon</span>
+      </button>
+      <button mat-menu-item type="button" (click)="store.addShape('star')">
+        <mat-icon>star</mat-icon>
+        <span i18n="@@editor.shape.star">Star</span>
+      </button>
+    </mat-menu>
+    <button
+      matIconButton
+      type="button"
       cdkOverlayOrigin
       #snapGridOrigin="cdkOverlayOrigin"
       [class.toolbar-active]="snapGridEnabled()"
@@ -279,11 +302,14 @@
           [settings]="store.displayedSettings() ?? settings"
           [photos]="store.displayedPhotos()"
           [texts]="store.displayedTexts()"
+          [shapes]="store.displayedShapes()"
           [collageId]="collage.id"
           [selection]="store.selection()"
           (selectionChange)="store.select($event)"
           (photoChange)="store.updatePhotoProps($event.id, $event.props)"
           (textChange)="store.updateTextProps($event.id, $event.props)"
+          (shapeChange)="store.updateShapeProps($event.id, $event.props)"
+          (shapeEditRequest)="editShape($event)"
           (helperLineChange)="store.updateHelperLine($event.id, $event.positionMm)"
           (textEditRequest)="editText($event)"
           [swapMode]="swapping()"
@@ -306,7 +332,8 @@
               [defaultShadow]="settings.defaultShadow"
               [lengthUnit]="lengthUnit()"
               [isBackground]="
-                settings.background.type === 'image' && settings.background.image.photoId === photo.id
+                settings.background.type === 'image' &&
+                settings.background.image.photoId === photo.id
               "
               (crop)="startCropMode(photo.id)"
               (bringToFront)="store.bringToFront(photo.id)"
@@ -348,6 +375,26 @@
               (bringToFront)="store.bringTextToFront(text.id)"
               (sendToBack)="store.sendTextToBack(text.id)"
               (delete)="store.deleteText(text.id)"
+            />
+          } @else if (store.selectedShape(); as shape) {
+            <app-selection-toolbar
+              class="selection-toolbar"
+              kind="shape"
+              [style.--anchor-x.px]="anchor.x"
+              [style.--anchor-y.px]="anchor.y"
+              [shape]="shape"
+              [openShapeEditFor]="pendingShapeEdit()"
+              [collageId]="collage.id"
+              [collagePhotos]="store.photos()"
+              [picking]="picking()"
+              (pickPhoto)="togglePickPhoto()"
+              [lengthUnit]="lengthUnit()"
+              (shapeEditOpened)="pendingShapeEdit.set(null)"
+              (shapePreview)="store.previewShape(shape.id, $event)"
+              (shapeChange)="store.updateShapeProps(shape.id, $event)"
+              (bringToFront)="store.bringShapeToFront(shape.id)"
+              (sendToBack)="store.sendShapeToBack(shape.id)"
+              (delete)="store.deleteShape(shape.id)"
             />
           }
         }

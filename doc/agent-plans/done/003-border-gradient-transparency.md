@@ -26,7 +26,7 @@ Developer's original wording:
 - The page background select changes to one select: Colour / Linear gradient / Radial gradient / Image.
 
 **Out of scope:**
-- Text outline, photo corners, geometric shapes ([004-geometric-shapes.md](../004-geometric-shapes.md)).
+- Text outline, photo corners, geometric shapes ([004-geometric-shapes.md](004-geometric-shapes.md)).
 - More than two colours.
 - Configurable centre of radial gradients (page background and borders): wanted by the developer, but in a
   separate later plan.

@@ -3,7 +3,9 @@
 import Konva from 'konva/lib/Core';
 import type { HelperLine } from '../../../core/models/collage';
 import type { PhotoProps } from '../../../core/models/photo';
+import type { ShapeProps } from '../../../core/models/shape';
 import type { TextProps } from '../../../core/models/text';
+import { regularRatio } from '../geometry/shape-contour';
 import { snapRectDelta } from '../geometry/snap-grid';
 import { applyFrameBox, FrameBox } from '../geometry/transform';
 import { draggedHelperLinePositionMm, helperLineTargetsMm } from '../helper-lines/helper-lines';
@@ -29,27 +31,32 @@ import { PhotoTransformer } from './photo-transformer';
 import { photoGroupOf, PhotoView } from './photo-view';
 import { PressGestureTracker } from './press-gesture';
 import {
+  applyShapeBox,
   applyTextBox,
   elementsByZ,
   sameGeometry,
+  sameShapeBox,
   sameTextBox,
   Scene,
   ScenePhoto,
+  SceneShape,
   SceneText,
   TextBox,
 } from './scene';
+import { ShapeTransformer } from './shape-transformer';
+import { shapeGroupOf, ShapeView } from './shape-view';
 import { StageNavigator } from './stage-navigator';
 import { TextTransformer } from './text-transformer';
 import { textGroupOf, TextView } from './text-view';
 import { frameBounds, Point, Rect, unionRects } from './viewport';
 
-export type { Scene, ScenePhoto, SceneText } from './scene';
+export type { Scene, ScenePhoto, SceneShape, SceneText } from './scene';
 export type { CropModeState } from './crop-mode';
 export type { HelperLineAnchor } from './element-anchor';
 
 /** Callbacks of the renderer to its owner. */
 export interface RendererCallbacks {
-  /** Click/tap on a photo, text or helper line, or `null` for the empty area (not after a gesture). */
+  /** Click/tap on a photo, text, shape or helper line, or `null` for the empty area (not after a gesture). */
   onSelect: (selection: EditorSelection) => void;
   /** The zoom (1 = real size) changed. */
   onZoomChange: (zoom: number) => void;
@@ -57,10 +64,14 @@ export interface RendererCallbacks {
   onPhotoChange: (photoId: number, props: PhotoProps) => void;
   /** A committed move, rotation or box width change: the complete new props of the text. */
   onTextChange: (textId: string, props: TextProps) => void;
+  /** A committed move or rotation of a shape: its complete new props. */
+  onShapeChange: (shapeId: string, props: ShapeProps) => void;
   /** A committed drag of a helper line: its new position. */
   onHelperLineChange: (lineId: string, positionMm: number) => void;
   /** Double-click on a text: the owner shows its text for editing. */
   onTextEditRequest: (textId: string) => void;
+  /** Double-click on a shape: the owner shows its settings for editing. */
+  onShapeEditRequest: (shapeId: string) => void;
   /** Crop mode started, its zoom changed, or it ended (`null`). */
   onCropModeChange: (state: CropModeState | null) => void;
   /** Swap mode: click on a photo other than the selected one (its id). */
@@ -69,7 +80,7 @@ export interface RendererCallbacks {
   onPickTarget: (photoId: number) => void;
   /**
    * New position of the selection toolbar (container px, bottom centre of the selected element's
-   * bounding box), or `null` when it must be hidden: no photo or text selected, a drag/rotate/resize gesture
+   * bounding box), or `null` when it must be hidden: no photo, text or shape selected, a drag/rotate/resize gesture
    * runs or crop mode is on. In swap mode it is the anchor of the selected (source) photo. Only
    * reported when the value changes.
    */
@@ -90,27 +101,29 @@ export interface RendererCallbacks {
 /**
  * Owns a Konva stage in a container element and draws a `Scene`: page background
  * (`PageBackgroundView`, at the bottom), photos (`PhotoView`, matched by photo id, images loaded
- * once) and texts (`TextView`, matched by text id, web fonts loaded by `FontLoader`, images of
- * image fills from the same cache as the photos), stacked together by `props.z`. The stage scale is px per mm.
+ * once), texts (`TextView`, matched by text id, web fonts loaded by `FontLoader`) and shapes
+ * (`ShapeView`, matched by shape id), images of image fills from the same cache as the photos,
+ * stacked together by `props.z`. The stage scale is px per mm.
  * This class is the only entry point for the owning component; the interactions are delegated:
  *
  * - `StageNavigator`: pan and zoom of the view.
  * - `PhotoTransformer`: handles on the selected photo (rotate, resize; a resize snaps to the
  *   scene's snap grid and helper lines near them).
  * - `TextTransformer`: handles on the selected text (rotate, box width).
- * - `PhotoView` / `TextView` drag events: move (an unselected element is selected first); a
+ * - `ShapeTransformer`: handles on the selected shape (rotate, resize; as for photos).
+ * - `PhotoView` / `TextView` / `ShapeView` drag events: move (an unselected element is selected first); a
  *   bounding-box edge or centre near a helper line, or else an edge near a line of the snap grid,
  *   snaps to it at each step (Alt/Option held: free move).
  * - `CropMode`: double-click a photo to pan/zoom the image inside its frame.
- * - Double-click a text: `onTextEditRequest`.
- * - Helper lines (`HelperLinesView`): above all photos and texts, below the handles; they follow
+ * - Double-click a text: `onTextEditRequest`; a shape: `onShapeEditRequest`.
+ * - Helper lines (`HelperLinesView`): above all elements, below the handles; they follow
  *   pan, zoom and stage size and are no part of the zoom-to-fit bounds. A click selects a line, a
  *   drag moves it along its axis (an unselected line is selected first) and snaps it to edges and
- *   centres of the page, the photos and the texts (Alt/Option held: free). In crop, swap and pick
+ *   centres of the page and the elements (Alt/Option held: free). In crop, swap and pick
  *   mode they do not listen.
  * - Swap mode (`setSwapMode`): no edits; the selected photo shows its frame without handles and a
  *   click on another photo reports `onSwapTarget`. Pan and zoom stay.
- * - Pick mode (`setPickMode`): no edits; texts do not listen (a photo below a text can be clicked),
+ * - Pick mode (`setPickMode`): no edits; texts and shapes do not listen (a photo below them can be clicked),
  *   the selected element shows its frame without handles and a click on a photo reports
  *   `onPickTarget`. Pan and zoom stay.
  * - Selection toolbar anchor: reported with `onToolbarAnchorChange` on render, pan/zoom, gesture
@@ -118,7 +131,8 @@ export interface RendererCallbacks {
  * - Popup anchor of the selected helper line: reported with `onHelperLineAnchorChange` on render,
  *   pan/zoom, stage resize, each drag step and mode changes.
  *
- * Each interaction reports one `onPhotoChange` / `onTextChange` / `onHelperLineChange` when it is committed, never during
+ * Each interaction reports one `onPhotoChange` / `onTextChange` / `onShapeChange` /
+ * `onHelperLineChange` when it is committed, never during
  * the gesture.
  */
 export class CollageRenderer {
@@ -135,6 +149,8 @@ export class CollageRenderer {
   private readonly viewsByGroup = new WeakMap<Konva.Node, PhotoView>();
   private readonly textViews = new Map<string, TextView>();
   private readonly textViewsByGroup = new WeakMap<Konva.Node, TextView>();
+  private readonly shapeViews = new Map<string, ShapeView>();
+  private readonly shapeViewsByGroup = new WeakMap<Konva.Node, ShapeView>();
   private readonly images = new ImageCache(
     (photoId, image) => this.onImageLoaded(photoId, image),
     () => this.callbacks.onImagesSettled(),
@@ -144,6 +160,7 @@ export class CollageRenderer {
   private readonly navigator: StageNavigator;
   private readonly transformer: PhotoTransformer;
   private readonly textTransformer: TextTransformer;
+  private readonly shapeTransformer: ShapeTransformer;
   private readonly cropMode: CropMode;
   private scene: Scene | null = null;
   /**
@@ -189,6 +206,7 @@ export class CollageRenderer {
       },
       interceptWheel: (pointer, deltaYPx) => this.cropMode.handleWheel(pointer, deltaYPx),
       hoverCursor: (target) => this.helperLines.cursorOf(target),
+      ignoresPanKey: (point) => this.isResizeHandleAt(point),
     });
     this.transformer = new PhotoTransformer(this.layer, this.gestures, {
       onTransform: (view, box, keepAspect) => {
@@ -210,6 +228,20 @@ export class CollageRenderer {
         this.endElementGesture();
       },
     });
+    this.shapeTransformer = new ShapeTransformer(this.layer, this.gestures, {
+      regularRatio: (view) => {
+        const form = this.sceneShape(view.id)?.props.form;
+        return form ? regularRatio(form) : 1;
+      },
+      onTransform: (view, box) => {
+        this.startElementGesture();
+        this.previewShapeBox(view, box);
+      },
+      onTransformEnd: (view, box) => {
+        this.commitShapeBox(view, box);
+        this.endElementGesture();
+      },
+    });
     this.cropMode = new CropMode(this.layer, this.gestures, {
       onCommit: callbacks.onPhotoChange,
       onStateChange: (state) => this.onCropModeChange(state),
@@ -224,8 +256,10 @@ export class CollageRenderer {
     this.scene = scene;
     this.syncBackground(scene);
     this.transformer.setSnapTargets(scene.snapTargets);
+    this.shapeTransformer.setSnapTargets(scene.snapTargets);
     this.syncPhotos(scene);
     this.syncTexts(scene);
+    this.syncShapes(scene);
     this.releaseUnusedImages(scene);
     this.orderByZ();
     this.syncCropMode(scene, previousPhotoId);
@@ -288,7 +322,7 @@ export class CollageRenderer {
 
   /**
    * Pick mode on/off: no element can be moved, the selected element keeps its selection frame
-   * without handles, texts do not listen (a photo below a text gets the click), double-click does
+   * without handles, texts and shapes do not listen (a photo below them gets the click), double-click does
    * nothing and only a click on a photo reports `onPickTarget`. Starting it ends a running crop
    * mode (pending change committed).
    */
@@ -374,10 +408,12 @@ export class CollageRenderer {
     this.cropMode.destroy();
     this.transformer.destroy();
     this.textTransformer.destroy();
+    this.shapeTransformer.destroy();
     this.fonts.destroy();
     this.images.clear();
     this.views.clear();
     this.textViews.clear();
+    this.shapeViews.clear();
     this.navigator.destroy();
     this.stage.destroy();
   }
@@ -387,7 +423,7 @@ export class CollageRenderer {
     return this.swapMode || this.pickMode;
   }
 
-  /** Page, all placed photos and all texts (world mm); `null` before the first scene. */
+  /** Page, all placed photos, texts and shapes (world mm); `null` before the first scene. */
   private contentBounds(): Rect | null {
     const scene = this.scene;
     if (!scene) {
@@ -399,11 +435,12 @@ export class CollageRenderer {
     );
   }
 
-  /** Bounding boxes (world mm) of all placed photos and all texts. */
+  /** Bounding boxes (world mm) of all placed photos, texts and shapes. */
   private elementBounds(scene: Scene): Rect[] {
     return [
       ...scene.photos.map((photo) => frameBounds(photo.props)),
       ...[...this.textViews.values()].map((view) => frameBounds(view.frameBox())),
+      ...scene.shapes.map((shape) => frameBounds(shape.props)),
     ];
   }
 
@@ -420,6 +457,10 @@ export class CollageRenderer {
     return this.scene?.texts.find((text) => text.id === textId);
   }
 
+  private sceneShape(shapeId: string): SceneShape | undefined {
+    return this.scene?.shapes.find((shape) => shape.id === shapeId);
+  }
+
   private viewOf(target: Konva.Node): PhotoView | undefined {
     const group = photoGroupOf(target);
     return group ? this.viewsByGroup.get(group) : undefined;
@@ -430,7 +471,12 @@ export class CollageRenderer {
     return group ? this.textViewsByGroup.get(group) : undefined;
   }
 
-  /** The element under a click target: a photo, a text, a helper line or nothing (`null`). */
+  private shapeViewOf(target: Konva.Node): ShapeView | undefined {
+    const group = shapeGroupOf(target);
+    return group ? this.shapeViewsByGroup.get(group) : undefined;
+  }
+
+  /** The element under a click target: a photo, text, shape or helper line, or nothing (`null`). */
   private selectionOf(target: Konva.Node): EditorSelection {
     const photo = this.viewOf(target);
     if (photo) {
@@ -439,6 +485,10 @@ export class CollageRenderer {
     const text = this.textViewOf(target);
     if (text) {
       return { kind: 'text', id: text.id };
+    }
+    const shape = this.shapeViewOf(target);
+    if (shape) {
+      return { kind: 'shape', id: shape.id };
     }
     const lineId = this.helperLines.lineIdOf(target);
     return lineId === null ? null : { kind: 'helperLine', id: lineId };
@@ -499,7 +549,27 @@ export class CollageRenderer {
   }
 
   /**
-   * Forgets the images that no photo view, background or text uses any more (the three share one
+   * Removes views of shapes that are gone, updates or creates the others and requests the images of
+   * their image fills.
+   */
+  private syncShapes(scene: Scene): void {
+    const ids = new Set(scene.shapes.map((shape) => shape.id));
+    for (const [id, view] of this.shapeViews) {
+      if (!ids.has(id)) {
+        view.destroy();
+        this.shapeViews.delete(id);
+      }
+    }
+    for (const shape of scene.shapes) {
+      const view = this.shapeViews.get(shape.id) ?? this.createShape(shape);
+      const file = shape.imageFile;
+      view.setImage(file ? this.images.get(file.photoId, file.url) : null);
+      view.update(shape.props, scene.page);
+    }
+  }
+
+  /**
+   * Forgets the images that no photo view, background, text or shape uses any more (they share one
    * cache entry per photo).
    */
   private releaseUnusedImages(scene: Scene): void {
@@ -507,7 +577,7 @@ export class CollageRenderer {
     if (this.backgroundPhotoId !== null) {
       used.add(this.backgroundPhotoId);
     }
-    for (const { imageFile } of scene.texts) {
+    for (const { imageFile } of [...scene.texts, ...scene.shapes]) {
       if (imageFile) {
         used.add(imageFile.photoId);
       }
@@ -521,8 +591,8 @@ export class CollageRenderer {
   }
 
   /**
-   * Stacks photo and text views together in `props.z` order (photos and texts share one z
-   * scale; crop mode raises its photo above them).
+   * Stacks the views of all elements together in `props.z` order (they share one z scale; crop mode
+   * raises its photo above them).
    */
   private orderByZ(): void {
     const scene = this.scene;
@@ -530,11 +600,17 @@ export class CollageRenderer {
       return;
     }
     for (const element of elementsByZ(scene)) {
-      const group =
-        element.kind === 'photo'
-          ? this.views.get(element.photo.id)?.group
-          : this.textViews.get(element.text.id)?.group;
-      group?.moveToTop();
+      switch (element.kind) {
+        case 'photo':
+          this.views.get(element.photo.id)?.group.moveToTop();
+          break;
+        case 'text':
+          this.textViews.get(element.text.id)?.group.moveToTop();
+          break;
+        case 'shape':
+          this.shapeViews.get(element.shape.id)?.group.moveToTop();
+          break;
+      }
     }
   }
 
@@ -560,31 +636,36 @@ export class CollageRenderer {
    * Handles and dragging follow the mode: in crop mode no element can be moved and the handles are
    * hidden; in swap mode no element can be moved and the selected photo shows only its selection
    * frame; in pick mode no element can be moved, the selected element shows only its frame and
-   * texts do not listen; otherwise the selected photo or text has its handles. The helper lines
+   * texts and shapes do not listen; otherwise the selected element has its handles. The helper lines
    * listen in none of these modes (the pointer goes through to what is below). Also restores the
    * order of the overlays (crop mode, above it the helper lines, on top the handles).
    */
   private applyInteractionState(): void {
     const cropping = this.cropMode.photoId !== null;
-    for (const view of [...this.views.values(), ...this.textViews.values()]) {
+    const overlays = [...this.textViews.values(), ...this.shapeViews.values()];
+    for (const view of [...this.views.values(), ...overlays]) {
       view.setDraggable(!cropping && !this.editsLocked);
     }
-    // In the pick mode the pointer goes through the texts to the photos below.
-    for (const view of this.textViews.values()) {
+    // In the pick mode the pointer goes through the texts and shapes to the photos below.
+    for (const view of overlays) {
       view.group.listening(!this.pickMode);
     }
     this.helperLines.setListening(!cropping && !this.editsLocked);
     const selection = cropping ? null : (this.scene?.selection ?? null);
     const photo = selection?.kind === 'photo' ? this.views.get(selection.id) : undefined;
     const text = selection?.kind === 'text' ? this.textViews.get(selection.id) : undefined;
+    const shape = selection?.kind === 'shape' ? this.shapeViews.get(selection.id) : undefined;
     this.transformer.setHandlesEnabled(!this.editsLocked);
+    this.shapeTransformer.setHandlesEnabled(!this.editsLocked);
     this.textTransformer.setHandlesEnabled(!this.editsLocked);
     this.transformer.attach(photo ?? null);
     this.textTransformer.attach(this.swapMode ? null : (text ?? null));
+    this.shapeTransformer.attach(this.swapMode ? null : (shape ?? null));
     this.cropMode.raise();
     this.helperLines.group.moveToTop();
     this.transformer.refresh();
     this.textTransformer.refresh();
+    this.shapeTransformer.refresh();
     this.layer.batchDraw();
   }
 
@@ -618,6 +699,18 @@ export class CollageRenderer {
     return view;
   }
 
+  private createShape(shape: SceneShape): ShapeView {
+    const view = new ShapeView(shape.id, {
+      onDragStart: (dragged) => this.onShapeDragStart(dragged),
+      onDragMove: (dragged, event) => this.snapMove(dragged, event),
+      onDragEnd: (dragged) => this.onShapeDragEnd(dragged),
+    });
+    this.layer.add(view.group);
+    this.shapeViews.set(shape.id, view);
+    this.shapeViewsByGroup.set(view.group, view);
+    return view;
+  }
+
   private onImageLoaded(photoId: number, image: HTMLImageElement): void {
     const view = this.views.get(photoId);
     if (view) {
@@ -636,7 +729,14 @@ export class CollageRenderer {
         inText = true;
       }
     }
-    if (view || isBackground || inText) {
+    let inShape = false;
+    for (const shape of this.scene?.shapes ?? []) {
+      if (shape.imageFile?.photoId === photoId) {
+        this.shapeViews.get(shape.id)?.setImage(image);
+        inShape = true;
+      }
+    }
+    if (view || isBackground || inText || inShape) {
       this.layer.batchDraw();
     }
   }
@@ -662,7 +762,8 @@ export class CollageRenderer {
     if (
       this.gestures.wasGesture() ||
       this.transformer.owns(target) ||
-      this.textTransformer.owns(target)
+      this.textTransformer.owns(target) ||
+      this.shapeTransformer.owns(target)
     ) {
       return;
     }
@@ -701,8 +802,8 @@ export class CollageRenderer {
   }
 
   /**
-   * Double-click on a photo starts crop mode for it; on a text it requests text editing. Nothing in
-   * swap and pick mode.
+   * Double-click on a photo starts crop mode for it; on a text or shape it requests editing.
+   * Nothing in swap and pick mode.
    */
   private onDoubleClick(target: Konva.Node): void {
     if (this.editsLocked) {
@@ -712,6 +813,12 @@ export class CollageRenderer {
     if (textView) {
       this.select({ kind: 'text', id: textView.id });
       this.callbacks.onTextEditRequest(textView.id);
+      return;
+    }
+    const shapeView = this.shapeViewOf(target);
+    if (shapeView) {
+      this.select({ kind: 'shape', id: shapeView.id });
+      this.callbacks.onShapeEditRequest(shapeView.id);
       return;
     }
     const view = this.viewOf(target);
@@ -790,7 +897,7 @@ export class CollageRenderer {
 
   /**
    * One step of a helper line drag: the position for the pointer position `positionMm`, snapped to
-   * the page, the photos and the texts within `SNAP_DISTANCE_PX` (at the current zoom). No snap with
+   * the page and the elements within `SNAP_DISTANCE_PX` (at the current zoom). No snap with
    * Alt/Option held.
    */
   private dragHelperLine(line: HelperLine, positionMm: number, event: Event | undefined): number {
@@ -820,7 +927,7 @@ export class CollageRenderer {
   }
 
   /**
-   * Reports the toolbar anchor if it changed: bottom centre of the selected photo or text, or
+   * Reports the toolbar anchor if it changed: bottom centre of the selected element, or
    * `null` (see `RendererCallbacks.onToolbarAnchorChange`). Also called during construction (zoom
    * change of the navigator), before the crop mode exists.
    */
@@ -841,13 +948,15 @@ export class CollageRenderer {
     return group ? bottomCentreOf(group) : null;
   }
 
-  /** The Konva group of a selected photo or text; none for a helper line (it has its own popup). */
+  /** The Konva group of a selected photo, text or shape; none for a helper line (it has its own popup). */
   private elementGroup(selection: NonNullable<EditorSelection>): Konva.Group | undefined {
     switch (selection.kind) {
       case 'photo':
         return this.views.get(selection.id)?.group;
       case 'text':
         return this.textViews.get(selection.id)?.group;
+      case 'shape':
+        return this.shapeViews.get(selection.id)?.group;
       case 'helperLine':
         return undefined;
     }
@@ -861,14 +970,14 @@ export class CollageRenderer {
   }
 
   /**
-   * One step of a photo or text move: shifts the group so that per axis the nearest bounding-box
+   * One step of an element move: shifts the group so that per axis the nearest bounding-box
    * edge or centre lies on a helper line, or else the nearer edge on the snap grid, if that line is
    * within `SNAP_DISTANCE_PX` (at the current zoom). Free move on an axis without such a line, or
    * when Alt/Option is held.
    * Konva sets the drag position again from the pointer at the next step, so the shift does not add
    * up; the position of the last step is the one `dragend` commits.
    */
-  private snapMove(view: PhotoView | TextView, event: Event | undefined): void {
+  private snapMove(view: PhotoView | TextView | ShapeView, event: Event | undefined): void {
     const targets = this.scene?.snapTargets ?? null;
     if (!targets || isAltPressed(event)) {
       return;
@@ -897,6 +1006,51 @@ export class CollageRenderer {
     view.endGesture();
     this.commitTextBox(view, view.textBox());
     this.endElementGesture();
+  }
+
+  /** A shape move starts: an unselected shape is selected first; scene updates keep the position. */
+  private onShapeDragStart(view: ShapeView): void {
+    view.beginGesture();
+    this.startElementGesture();
+    this.select({ kind: 'shape', id: view.id });
+  }
+
+  private onShapeDragEnd(view: ShapeView): void {
+    view.endGesture();
+    this.commitShapeBox(view, view.frameBox());
+    this.endElementGesture();
+  }
+
+  /** Live preview of a shape transform: redrawn with the box it would get (no scale). */
+  private previewShapeBox(view: ShapeView, box: FrameBox): void {
+    const shape = this.sceneShape(view.id);
+    if (shape) {
+      view.showProps(applyShapeBox(shape.props, box));
+    }
+  }
+
+  /** Commits a moved/transformed shape box, as `commitTextBox`. */
+  private commitShapeBox(view: ShapeView, box: FrameBox): void {
+    const shape = this.sceneShape(view.id);
+    if (!shape) {
+      return;
+    }
+    const props = applyShapeBox(shape.props, box);
+    view.showProps(props);
+    this.shapeTransformer.refresh();
+    this.layer.batchDraw();
+    if (!sameShapeBox(props, shape.props)) {
+      this.callbacks.onShapeChange(view.id, props);
+    }
+  }
+
+  /** True if a resize handle of the selected photo or shape is at the point (container px). */
+  private isResizeHandleAt(point: Point): boolean {
+    const node = this.stage.getIntersection(point);
+    return (
+      node !== null &&
+      (this.transformer.isResizeHandle(node) || this.shapeTransformer.isResizeHandle(node))
+    );
   }
 
   /** Live preview of a transform: the photo is redrawn with the props it would get (no scale). */

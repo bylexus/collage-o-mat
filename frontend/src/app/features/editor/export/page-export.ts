@@ -1,6 +1,7 @@
 // Export of the collage page as an image file: types and pure size math. No Angular, no Konva.
 import type { CollageSettings, PageSize } from '../../../core/models/collage';
 import type { Photo } from '../../../core/models/photo';
+import type { CollageShape } from '../../../core/models/shape';
 import type { CollageText } from '../../../core/models/text';
 
 export type ExportFormat = 'png' | 'jpg';
@@ -27,6 +28,7 @@ export interface ExportContent {
   /** Not placed photos are skipped. */
   photos: readonly Photo[];
   texts: readonly CollageText[];
+  shapes: readonly CollageShape[];
 }
 
 export interface PixelSize {

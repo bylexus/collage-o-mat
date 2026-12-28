@@ -11,7 +11,7 @@
   >
     <mat-icon>swap_horiz</mat-icon>
   </button>
-} @else if (kind() === 'text' && picking()) {
+} @else if (kind() !== 'photo' && picking()) {
   <!-- Pick mode: only the active button; a click ends the mode. -->
   <button
     matIconButton
@@ -20,7 +20,7 @@
     [attr.aria-pressed]="true"
     (click)="pickPhoto.emit()"
     [attr.aria-label]="pickPhotoLabel"
-    [matTooltip]="pickPhotoHint"
+    [matTooltip]="kind() === 'shape' ? pickShapePhotoHint : pickPhotoHint"
   >
     <mat-icon>image</mat-icon>
   </button>
@@ -91,7 +91,7 @@
     >
       <mat-icon>tune</mat-icon>
     </button>
-  } @else {
+  } @else if (kind() === 'text') {
     <button
       matIconButton
       type="button"
@@ -129,6 +129,49 @@
       aria-haspopup="dialog"
       [attr.aria-expanded]="isOpen('textShadow')"
       (click)="togglePopover('textShadow', textShadowOrigin)"
+      [attr.aria-label]="shadowLabel"
+      [matTooltip]="shadowLabel"
+    >
+      <mat-icon>shadow</mat-icon>
+    </button>
+  } @else {
+    <button
+      matIconButton
+      type="button"
+      cdkOverlayOrigin
+      #editShapeOrigin="cdkOverlayOrigin"
+      [class.toolbar-active]="isOpen('shapeEdit')"
+      aria-haspopup="dialog"
+      [attr.aria-expanded]="isOpen('shapeEdit')"
+      (click)="togglePopover('shapeEdit', editShapeOrigin)"
+      [attr.aria-label]="editShapeLabel"
+      [matTooltip]="editShapeLabel"
+    >
+      <mat-icon>edit</mat-icon>
+    </button>
+    <button
+      matIconButton
+      type="button"
+      cdkOverlayOrigin
+      #shapeBorderOrigin="cdkOverlayOrigin"
+      [class.toolbar-active]="isOpen('shapeBorder')"
+      aria-haspopup="dialog"
+      [attr.aria-expanded]="isOpen('shapeBorder')"
+      (click)="togglePopover('shapeBorder', shapeBorderOrigin)"
+      [attr.aria-label]="borderLabel"
+      [matTooltip]="borderLabel"
+    >
+      <mat-icon>border_style</mat-icon>
+    </button>
+    <button
+      matIconButton
+      type="button"
+      cdkOverlayOrigin
+      #shapeShadowOrigin="cdkOverlayOrigin"
+      [class.toolbar-active]="isOpen('shapeShadow')"
+      aria-haspopup="dialog"
+      [attr.aria-expanded]="isOpen('shapeShadow')"
+      (click)="togglePopover('shapeShadow', shapeShadowOrigin)"
       [attr.aria-label]="shadowLabel"
       [matTooltip]="shadowLabel"
     >
@@ -213,8 +256,8 @@
       matIconButton
       type="button"
       (click)="delete.emit()"
-      [attr.aria-label]="deleteTextLabel"
-      [matTooltip]="deleteTextLabel"
+      [attr.aria-label]="kind() === 'shape' ? deleteShapeLabel : deleteTextLabel"
+      [matTooltip]="kind() === 'shape' ? deleteShapeLabel : deleteTextLabel"
     >
       <mat-icon>delete</mat-icon>
     </button>
@@ -334,6 +377,42 @@
             [lengthUnit]="lengthUnit()"
             (preview)="textPreview.emit($event)"
             (propsChange)="textChange.emit($event)"
+          />
+        }
+      }
+      @case ('shapeEdit') {
+        @if (shape(); as shape) {
+          <app-shape-edit-section
+            class="popover-body"
+            [shape]="shape"
+            [lengthUnit]="lengthUnit()"
+            [collageId]="collageId()"
+            [photos]="collagePhotos()"
+            (pickPhoto)="pickPhoto.emit()"
+            (preview)="shapePreview.emit($event)"
+            (propsChange)="shapeChange.emit($event)"
+          />
+        }
+      }
+      @case ('shapeBorder') {
+        @if (shape(); as shape) {
+          <app-shape-border-section
+            class="popover-body"
+            [shape]="shape"
+            [lengthUnit]="lengthUnit()"
+            (preview)="shapePreview.emit($event)"
+            (propsChange)="shapeChange.emit($event)"
+          />
+        }
+      }
+      @case ('shapeShadow') {
+        @if (shape(); as shape) {
+          <app-shape-shadow-section
+            class="popover-body"
+            [shape]="shape"
+            [lengthUnit]="lengthUnit()"
+            (preview)="shapePreview.emit($event)"
+            (propsChange)="shapeChange.emit($event)"
           />
         }
       }

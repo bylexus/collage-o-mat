@@ -21,7 +21,7 @@ import {
   defaultGradient,
   defaultImageFill,
   ImageFillSettings,
-  TextFillSettings,
+  ElementFillSettings,
 } from '../../../core/models/collage';
 import { isPlaced, Photo, photoFileUrl } from '../../../core/models/photo';
 import {
@@ -37,11 +37,15 @@ import { colorOpacityPercent } from '../fields/color-alpha';
 import { ColorField } from '../fields/color-field';
 import { FillOption, fillOption, FillSelect } from '../fields/fill-select';
 import { GradientFields, gradientFormGroup } from '../fields/gradient-fields';
-import { ImageFillFields, imageFillFormGroup } from '../fields/image-fill-fields';
+import {
+  ImageFillFields,
+  imageFillFormGroup,
+  toImageFillFormValue,
+} from '../fields/image-fill-fields';
 import { NumberField } from '../fields/number-field';
 import { OpacityField } from '../fields/opacity-field';
 import { syncFromInput } from '../fields/sync-from-input';
-import { isTextFillTransparent, sameTextFill } from '../fill';
+import { isElementFillTransparent, sameElementFill } from '../fill';
 import { textFillAspect } from '../canvas/text-measure';
 import { imageAspect } from '../geometry/crop';
 import { canMoveImageFill } from '../geometry/image-fill';
@@ -55,7 +59,7 @@ type FontStyle = 'bold' | 'italic';
 type ImageFillFormValue = Omit<ImageFillSettings, 'photoId'>;
 
 /** Values of the edit form: text, font, size, fill, style and alignment. */
-interface TextEditFormValue extends Omit<TextFillSettings, 'imageFill'> {
+interface TextEditFormValue extends Omit<ElementFillSettings, 'imageFill'> {
   imageFill: ImageFillFormValue;
   text: string;
   fontFamily: TextFontFamily;
@@ -133,7 +137,7 @@ export class TextEditSection {
     text: [''],
     fontFamily: this.fb.control<TextFontFamily>('Inter'),
     fontSizePt: [0, limitValidators(TEXT_LIMITS.fontSizePt)],
-    fillType: this.fb.control<TextFillSettings['fillType']>('color'),
+    fillType: this.fb.control<ElementFillSettings['fillType']>('color'),
     color: [''],
     gradient: gradientFormGroup(this.fb, defaultGradient()),
     imageFill: imageFillFormGroup(this.fb, defaultImageFill()),
@@ -197,7 +201,7 @@ export class TextEditSection {
     const { outline } = this.text().props;
     const outlined = outline.enabled && outline.widthMm > 0;
     const fill = withPhotoId(this.formValue(), this.fillPhoto()?.id ?? null);
-    return isTextFillTransparent(fill) || (outlined && colorOpacityPercent(outline.color) < 100);
+    return isElementFillTransparent(fill) || (outlined && colorOpacityPercent(outline.color) < 100);
   });
 
   /** Changes only when another text is shown or the shown values change (not on a move). */
@@ -304,18 +308,8 @@ function toFormValue(props: TextProps): TextEditFormValue {
   };
 }
 
-function toImageFillFormValue({
-  zoom,
-  xPercent,
-  yPercent,
-  opacityPercent,
-  blurMm,
-}: ImageFillSettings): ImageFillFormValue {
-  return { zoom, xPercent, yPercent, opacityPercent, blurMm };
-}
-
 /** The fill of the form value with the photo `photoId` (the form does not have it). */
-function withPhotoId(value: TextEditFormValue, photoId: number | null): TextFillSettings {
+function withPhotoId(value: TextEditFormValue, photoId: number | null): ElementFillSettings {
   return { ...value, imageFill: { ...value.imageFill, photoId } };
 }
 
@@ -344,7 +338,7 @@ function applyFormValue(base: TextProps, value: TextEditFormValue): TextProps {
 function sameShownText(a: ShownText, b: ShownText): boolean {
   return (
     a.id === b.id &&
-    sameTextFill(withPhotoId(a.value, null), withPhotoId(b.value, null)) &&
+    sameElementFill(withPhotoId(a.value, null), withPhotoId(b.value, null)) &&
     JSON.stringify(withoutFill(a.value)) === JSON.stringify(withoutFill(b.value))
   );
 }

@@ -31,9 +31,9 @@ const (
 // MaxNameLength is the maximum length of a collage name in characters.
 const MaxNameLength = 200
 
-// MaxTextIDLength is the maximum length of a text id in bytes (the frontend
-// sends UUIDs).
-const MaxTextIDLength = 64
+// MaxElementIDLength is the maximum length of a text or shape id in bytes
+// (the frontend sends UUIDs).
+const MaxElementIDLength = 64
 
 // Store is the persistence the service needs (implemented by GormStore).
 type Store interface {
@@ -62,6 +62,14 @@ type Store interface {
 	// ReplaceTexts makes texts the complete text list of the collage
 	// (create, replace props, delete the texts that are not listed).
 	ReplaceTexts(ctx context.Context, collageID uint, texts []CollageText) error
+	// ListShapes returns the shapes of a collage, never nil.
+	ListShapes(ctx context.Context, collageID uint) ([]CollageShape, error)
+	// ShapeIDsInOtherCollages returns those of ids that belong to another
+	// collage than collageID.
+	ShapeIDsInOtherCollages(ctx context.Context, collageID uint, ids []string) ([]string, error)
+	// ReplaceShapes makes shapes the complete shape list of the collage
+	// (create, replace props, delete the shapes that are not listed).
+	ReplaceShapes(ctx context.Context, collageID uint, shapes []CollageShape) error
 }
 
 // Photos is the part of the photo domain that the collage service needs.
@@ -166,20 +174,29 @@ type PhotoView struct {
 	Props         jsoncol.JSON `json:"props"`
 }
 
-// TextData is one text of a collage as the API shows it (collage detail)
-// and saves it (layout save).
-type TextData struct {
+// ElementData is one canvas element with a props document (text or shape)
+// as the API shows it (collage detail) and saves it (layout save).
+type ElementData struct {
 	ID    string       `json:"id"`
 	Props jsoncol.JSON `json:"props"`
 }
 
+// TextData is one text of a collage.
+type TextData = ElementData
+
+// ShapeData is one shape of a collage.
+type ShapeData = ElementData
+
 // Layout is the editor state that a layout save replaces: the settings, the
-// props of the listed photos and the complete text list. Photos and Texts
-// must not be nil (empty lists are allowed).
+// props of the listed photos and the complete text and shape lists. Photos
+// and Texts must not be nil (empty lists are allowed). A nil Shapes keeps
+// the stored shapes (a client that does not know shapes); an empty list
+// deletes them.
 type Layout struct {
 	Settings jsoncol.JSON
 	Photos   []PhotoPropsUpdate
 	Texts    []TextData
+	Shapes   []ShapeData
 }
 
 // PhotoStats is the number of photos of a collage and the sum of their
@@ -197,11 +214,12 @@ type Summary struct {
 	SizeBytes  int64
 }
 
-// Detail is a collage with its photos and texts (editor view).
+// Detail is a collage with its photos, texts and shapes (editor view).
 type Detail struct {
 	Collage
 	Photos []PhotoView
 	Texts  []TextData
+	Shapes []ShapeData
 }
 
 // Service contains the business rules for collages. Every method takes the
@@ -293,7 +311,7 @@ func (s *Service) Get(ctx context.Context, userID, id uint) (*Collage, error) {
 	return s.store.FindForUser(ctx, userID, id)
 }
 
-// Detail returns one collage of the user with its photos and texts.
+// Detail returns one collage of the user with its photos, texts and shapes.
 func (s *Service) Detail(ctx context.Context, userID, id uint) (*Detail, error) {
 	c, err := s.store.FindForUser(ctx, userID, id)
 	if err != nil {
@@ -307,7 +325,11 @@ func (s *Service) Detail(ctx context.Context, userID, id uint) (*Detail, error) 
 	if err != nil {
 		return nil, err
 	}
-	return &Detail{Collage: *c, Photos: photos, Texts: textData(texts)}, nil
+	shapes, err := s.store.ListShapes(ctx, c.ID)
+	if err != nil {
+		return nil, err
+	}
+	return &Detail{Collage: *c, Photos: photos, Texts: textData(texts), Shapes: shapeData(shapes)}, nil
 }
 
 // Rename validates name and sets it as the new name of the collage.
@@ -336,8 +358,8 @@ func summary(c Collage, st PhotoStats) Summary {
 	return Summary{Collage: c, PhotoCount: st.Count, SizeBytes: st.SizeBytes}
 }
 
-// Delete deletes the collage with all its photos and texts (the texts by
-// the foreign key ON DELETE CASCADE).
+// Delete deletes the collage with all its photos, texts and shapes (texts
+// and shapes by the foreign key ON DELETE CASCADE).
 func (s *Service) Delete(ctx context.Context, userID, id uint) error {
 	c, err := s.store.FindForUser(ctx, userID, id)
 	if err != nil {
@@ -416,12 +438,13 @@ func (s *Service) OpenThumbnail(ctx context.Context, userID, id uint) (io.ReadSe
 // changes. It replaces the settings and the props of the listed photos
 // (photos that are not listed keep their props) and makes layout.Texts the
 // complete text list of the collage (new texts are created, listed texts get
-// the new props, texts that are not listed are deleted).
+// the new props, texts that are not listed are deleted). layout.Shapes does
+// the same for the shapes; if it is nil, the stored shapes stay unchanged.
 //
 // Settings and each props must be JSON objects ({} is an unplaced photo); a
-// photo id may be listed only once and must belong to the collage. A text id
-// must be 1–MaxTextIDLength bytes, may be listed only once and must not
-// belong to another collage.
+// photo id may be listed only once and must belong to the collage. A text or
+// shape id must be 1–MaxElementIDLength bytes, may be listed only once (per
+// list) and must not belong to another collage.
 func (s *Service) SaveLayout(ctx context.Context, userID, id uint, layout Layout) error {
 	if err := validLayout(layout); err != nil {
 		return err
@@ -436,27 +459,52 @@ func (s *Service) SaveLayout(ctx context.Context, userID, id uint, layout Layout
 		if err := s.photos.UpdateProps(ctx, id, layout.Photos); err != nil {
 			return fmt.Errorf("update photo props of collage %d: %w", id, err)
 		}
-		return s.replaceTexts(ctx, id, layout.Texts)
+		if err := s.replaceTexts(ctx, id, layout.Texts); err != nil {
+			return err
+		}
+		if layout.Shapes == nil {
+			return nil
+		}
+		return s.replaceShapes(ctx, id, layout.Shapes)
 	})
 }
 
 // replaceTexts makes texts the text list of the collage. A text id of
 // another collage gives a validation error.
 func (s *Service) replaceTexts(ctx context.Context, collageID uint, texts []TextData) error {
-	ids := make([]string, len(texts))
-	rows := make([]CollageText, len(texts))
-	for i, t := range texts {
-		ids[i] = t.ID
-		rows[i] = CollageText{ID: t.ID, CollageID: collageID, Props: t.Props}
+	if err := checkOwnElements(ctx, "text", collageID, texts, s.store.TextIDsInOtherCollages); err != nil {
+		return err
 	}
-	foreign, err := s.store.TextIDsInOtherCollages(ctx, collageID, ids)
+	return s.store.ReplaceTexts(ctx, collageID, textRows(collageID, texts))
+}
+
+// replaceShapes makes shapes the shape list of the collage. A shape id of
+// another collage gives a validation error.
+func (s *Service) replaceShapes(ctx context.Context, collageID uint, shapes []ShapeData) error {
+	if err := checkOwnElements(ctx, "shape", collageID, shapes, s.store.ShapeIDsInOtherCollages); err != nil {
+		return err
+	}
+	return s.store.ReplaceShapes(ctx, collageID, shapeRows(collageID, shapes))
+}
+
+// checkOwnElements gives a validation error if an id of elements belongs to
+// another collage (inOtherCollages). kind names the element in the error.
+func checkOwnElements(
+	ctx context.Context, kind string, collageID uint, elements []ElementData,
+	inOtherCollages func(ctx context.Context, collageID uint, ids []string) ([]string, error),
+) error {
+	ids := make([]string, len(elements))
+	for i, e := range elements {
+		ids[i] = e.ID
+	}
+	foreign, err := inOtherCollages(ctx, collageID, ids)
 	if err != nil {
 		return err
 	}
 	if len(foreign) > 0 {
-		return apperr.Validation(apperr.KeyInvalidRequest, nil, "text id %q belongs to another collage", foreign[0])
+		return apperr.Validation(apperr.KeyInvalidRequest, nil, "%s id %q belongs to another collage", kind, foreign[0])
 	}
-	return s.store.ReplaceTexts(ctx, collageID, rows)
+	return nil
 }
 
 // validLayout checks the input of SaveLayout that does not need the
@@ -468,7 +516,14 @@ func validLayout(layout Layout) error {
 	if err := validPhotoUpdates(layout.Photos); err != nil {
 		return err
 	}
-	return validTexts(layout.Texts)
+	if layout.Texts == nil {
+		return apperr.Validation(apperr.KeyInvalidRequest, nil, "texts must be a list")
+	}
+	if err := validElements("text", layout.Texts); err != nil {
+		return err
+	}
+	// Shapes are optional (nil = unchanged).
+	return validElements("shape", layout.Shapes)
 }
 
 // validPhotoUpdates checks the photo list of a layout save.
@@ -489,25 +544,23 @@ func validPhotoUpdates(photos []PhotoPropsUpdate) error {
 	return nil
 }
 
-// validTexts checks the text list of a layout save.
-func validTexts(texts []TextData) error {
-	if texts == nil {
-		return apperr.Validation(apperr.KeyInvalidRequest, nil, "texts must be a list")
-	}
-	seen := make(map[string]bool, len(texts))
-	for _, t := range texts {
-		if t.ID == "" {
-			return apperr.Validation(apperr.KeyInvalidRequest, nil, "text id is required")
+// validElements checks the text or shape list of a layout save. kind names
+// the element in the errors.
+func validElements(kind string, elements []ElementData) error {
+	seen := make(map[string]bool, len(elements))
+	for _, e := range elements {
+		if e.ID == "" {
+			return apperr.Validation(apperr.KeyInvalidRequest, nil, "%s id is required", kind)
 		}
-		if len(t.ID) > MaxTextIDLength {
-			return apperr.Validation(apperr.KeyInvalidRequest, nil, "text id must be at most %d characters", MaxTextIDLength)
+		if len(e.ID) > MaxElementIDLength {
+			return apperr.Validation(apperr.KeyInvalidRequest, nil, "%s id must be at most %d characters", kind, MaxElementIDLength)
 		}
-		if seen[t.ID] {
-			return apperr.Validation(apperr.KeyInvalidRequest, nil, "duplicate text id %q", t.ID)
+		if seen[e.ID] {
+			return apperr.Validation(apperr.KeyInvalidRequest, nil, "duplicate %s id %q", kind, e.ID)
 		}
-		seen[t.ID] = true
-		if !t.Props.IsObject() {
-			return apperr.Validation(apperr.KeyInvalidRequest, nil, "props of text %q must be a JSON object", t.ID)
+		seen[e.ID] = true
+		if !e.Props.IsObject() {
+			return apperr.Validation(apperr.KeyInvalidRequest, nil, "props of %s %q must be a JSON object", kind, e.ID)
 		}
 	}
 	return nil
@@ -520,6 +573,33 @@ func textData(texts []CollageText) []TextData {
 		out[i] = TextData{ID: t.ID, Props: t.Props}
 	}
 	return out
+}
+
+// shapeData returns the API views of shapes, never nil.
+func shapeData(shapes []CollageShape) []ShapeData {
+	out := make([]ShapeData, len(shapes))
+	for i, sh := range shapes {
+		out[i] = ShapeData{ID: sh.ID, Props: sh.Props}
+	}
+	return out
+}
+
+// textRows returns the rows of texts in the collage collageID.
+func textRows(collageID uint, texts []TextData) []CollageText {
+	rows := make([]CollageText, len(texts))
+	for i, t := range texts {
+		rows[i] = CollageText{ID: t.ID, CollageID: collageID, Props: t.Props}
+	}
+	return rows
+}
+
+// shapeRows returns the rows of shapes in the collage collageID.
+func shapeRows(collageID uint, shapes []ShapeData) []CollageShape {
+	rows := make([]CollageShape, len(shapes))
+	for i, sh := range shapes {
+		rows[i] = CollageShape{ID: sh.ID, CollageID: collageID, Props: sh.Props}
+	}
+	return rows
 }
 
 // validName returns the trimmed name or a validation error if it is empty

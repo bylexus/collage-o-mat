@@ -3,7 +3,7 @@ import type {
   FillSettings,
   GradientSettings,
   ImageFillSettings,
-  TextFillSettings,
+  ElementFillSettings,
 } from '../../core/models/collage';
 import { colorOpacityPercent, joinColorAlpha } from './fields/color-alpha';
 
@@ -55,13 +55,13 @@ export function sameFill(a: FillSettings, b: FillSettings): boolean {
  * The fill of a text without its image: the colour or gradient in use, or the solid colour for the
  * type `image` (drawn while there is no image).
  */
-export function fillWithoutImage(fill: TextFillSettings): FillSettings {
+export function fillWithoutImage(fill: ElementFillSettings): FillSettings {
   const { fillType, color, gradient } = fill;
   return { fillType: fillType === 'image' ? 'color' : fillType, color, gradient };
 }
 
 /** True if the type is `image` and a photo is selected. */
-export function hasImageFill(fill: TextFillSettings): boolean {
+export function hasImageFill(fill: ElementFillSettings): boolean {
   return fill.fillType === 'image' && fill.imageFill.photoId !== null;
 }
 
@@ -69,7 +69,7 @@ export function hasImageFill(fill: TextFillSettings): boolean {
  * True if something shows through the letters: the image in use, or without an image a colour in
  * use, is not opaque.
  */
-export function isTextFillTransparent(fill: TextFillSettings): boolean {
+export function isElementFillTransparent(fill: ElementFillSettings): boolean {
   return hasImageFill(fill)
     ? fill.imageFill.opacityPercent < 100
     : isFillTransparent(fillWithoutImage(fill));
@@ -88,7 +88,7 @@ export function sameImageFill(a: ImageFillSettings, b: ImageFillSettings): boole
 }
 
 /** True if all values of the text fills are equal (also the values that are not in use). */
-export function sameTextFill(a: TextFillSettings, b: TextFillSettings): boolean {
+export function sameElementFill(a: ElementFillSettings, b: ElementFillSettings): boolean {
   return (
     a.fillType === b.fillType &&
     a.color === b.color &&

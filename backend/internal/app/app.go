@@ -212,6 +212,7 @@ func models() []any {
 		&passkey.Passkey{},
 		&collage.Collage{},
 		&collage.CollageText{},
+		&collage.CollageShape{},
 		&connector.Connector{},
 		&photo.Photo{},
 		&profile.Avatar{},

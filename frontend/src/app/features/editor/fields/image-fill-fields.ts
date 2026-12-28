@@ -1,4 +1,4 @@
-import { Component, computed, input, output } from '@angular/core';
+import { booleanAttribute, Component, computed, input, output } from '@angular/core';
 import { FormControl, FormGroup, NonNullableFormBuilder } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
@@ -16,6 +16,17 @@ export type ImageFillFormGroup = FormGroup<{
   opacityPercent: FormControl<number>;
   blurMm: FormControl<number>;
 }>;
+
+/** The values of an image fill without the photo (the values of the form group). */
+export function toImageFillFormValue({
+  zoom,
+  xPercent,
+  yPercent,
+  opacityPercent,
+  blurMm,
+}: ImageFillSettings): Omit<ImageFillSettings, 'photoId'> {
+  return { zoom, xPercent, yPercent, opacityPercent, blurMm };
+}
 
 /** An image fill form group, filled with `fill`. The sliders keep the values in their limits. */
 export function imageFillFormGroup(
@@ -50,9 +61,15 @@ export function imageFillFormGroup(
         </button>
       </div>
     } @else {
-      <p class="settings-note" i18n="@@editor.imageFill.noPhoto">
-        Without a photo the letters show the colour below.
-      </p>
+      @if (forShape()) {
+        <p class="settings-note" i18n="@@editor.shape.noPhoto">
+          Without a photo the shape shows the colour below.
+        </p>
+      } @else {
+        <p class="settings-note" i18n="@@editor.imageFill.noPhoto">
+          Without a photo the letters show the colour below.
+        </p>
+      }
       <button
         matButton="outlined"
         type="button"
@@ -205,6 +222,8 @@ export class ImageFillFields {
   readonly group = input.required<ImageFillFormGroup>();
   /** File URL of the photo (thumbnail); `null` without a photo. */
   readonly imageUrl = input.required<string | null>();
+  /** For a shape: the hint without a photo names the shape, not the letters. */
+  readonly forShape = input(false, { transform: booleanAttribute });
   /** A photo can be selected (else the button is disabled with a hint). */
   readonly canPick = input.required<boolean>();
   /** Axes with free image space; the position slider of another axis is disabled. */

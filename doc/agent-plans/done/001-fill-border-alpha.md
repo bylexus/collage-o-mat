@@ -24,7 +24,7 @@ selection should just add an alpha channel"
 **Out of scope:**
 - Photo corners colour, page background colour, gradient from/to, background overlay colour (has its
   own opacity), tint colour (has a strength slider), shadow colour (has its own opacity).
-- Geometric shapes (plan [004-geometric-shapes.md](../004-geometric-shapes.md)), border gradients (plan
+- Geometric shapes (plan [004-geometric-shapes.md](004-geometric-shapes.md)), border gradients (plan
   [003-border-gradient-transparency.md](003-border-gradient-transparency.md)).
 - Any change of the photo shadow technique (see decision log: known limitation).
 - Backend changes (none needed).

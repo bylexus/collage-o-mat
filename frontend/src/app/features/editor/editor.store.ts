@@ -10,6 +10,7 @@ import {
   HelperLineOrientation,
   normalizeSettings,
   defaultImageFill,
+  ElementFillSettings,
 } from '../../core/models/collage';
 import { SaveLayoutRequest } from '../../core/models/layout';
 import {
@@ -20,6 +21,7 @@ import {
   PhotoProps,
 } from '../../core/models/photo';
 import type { Shadow } from '../../core/models/shadow';
+import type { CollageShape, ShapeKind, ShapeProps } from '../../core/models/shape';
 import { CollageText, TextProps } from '../../core/models/text';
 import { ConfirmService } from '../../shared/confirm-dialog/confirm.service';
 import { errorMessage } from '../../shared/error-message';
@@ -56,10 +58,12 @@ import {
   sameSelection,
   selectedHelperLineIdOf,
   selectedPhotoIdOf,
+  selectedShapeIdOf,
   selectedTextIdOf,
 } from './selection';
 import { swapFrames } from './swap-frames';
 import { sameShadow } from './shadow';
+import { newShapeProps, normalizeShape, sameShapeProps } from './shape-props';
 import { isBlankText, newTextProps, normalizeText, sameTextProps } from './text-props';
 import { UndoHistory } from './undo-history';
 import { backZ, frontZ, nextFrontZ, shiftToFront } from './z-order';
@@ -99,12 +103,12 @@ type RestackRule = (z: number, others: readonly number[]) => number | null;
 
 /**
  * State of the editor of one collage (provided by the editor page, lives as long as the page).
- * Holds settings, photos, overlay texts and the selection in signals. Every committed change goes
+ * Holds settings, photos, overlay texts, shapes and the selection in signals. Every committed change goes
  * through `commit()`: it is recorded for undo/redo and saved by the auto-save (full layout).
  * A photo is on the canvas (placed) or only in the photo stash (`props` is `{}`). Arrangements
- * overwrite the frames of all placed photos (texts stay); they ask first if the current layout may
+ * overwrite the frames of all placed photos (texts and shapes stay); they ask first if the current layout may
  * contain work of the user (see `layoutIsArrangement`). Deleting a photo is not undoable (the file
- * is deleted at once); removing it from the canvas, and adding and deleting texts is.
+ * is deleted at once); removing it from the canvas, and adding and deleting texts and shapes is.
  */
 @Injectable()
 export class EditorStore {
@@ -117,6 +121,7 @@ export class EditorStore {
   private readonly settingsSignal = signal<CollageSettings | null>(null);
   private readonly photosSignal = signal<readonly Photo[]>([]);
   private readonly textsSignal = signal<readonly CollageText[]>([]);
+  private readonly shapesSignal = signal<readonly CollageShape[]>([]);
   private readonly selectionSignal = signal<EditorSelection>(null);
   private readonly loadErrorSignal = signal<string | null>(null);
   private readonly copyingPhotoSignal = signal(false);
@@ -125,6 +130,8 @@ export class EditorStore {
   private readonly adjustPreviewSignal = signal<AdjustPreview | null>(null);
   /** Text shown on the canvas before it is committed (panel edit in progress). */
   private readonly textPreviewSignal = signal<CollageText | null>(null);
+  /** Shape shown on the canvas before it is committed (edit in progress). */
+  private readonly shapePreviewSignal = signal<CollageShape | null>(null);
   /** Settings shown on the canvas before they are committed (colour picker open). */
   private readonly settingsPreviewSignal = signal<CollageSettings | null>(null);
 
@@ -143,7 +150,7 @@ export class EditorStore {
   readonly photos = this.photosSignal.asReadonly();
   /** Overlay texts (any order; drawn by `props.z`). */
   readonly texts = this.textsSignal.asReadonly();
-  /** The selected element (photo, text, helper line or nothing). */
+  /** The selected element (photo, text, shape, helper line or nothing). */
   readonly selection = this.selectionSignal.asReadonly();
   /** Id of the selected photo; `null` if no photo is selected. */
   readonly selectedPhotoId = computed(() => selectedPhotoIdOf(this.selectionSignal()));
@@ -165,8 +172,19 @@ export class EditorStore {
    * part of the undo history.
    */
   readonly displayedTexts = computed(() =>
-    withTextPreview(this.textsSignal(), this.textPreviewSignal()),
+    withPreview(this.textsSignal(), this.textPreviewSignal()),
   );
+  /** Shapes (any order; drawn by `props.z`). */
+  readonly shapes = this.shapesSignal.asReadonly();
+  /** Shapes as the canvas draws them, as `displayedTexts`. */
+  readonly displayedShapes = computed(() =>
+    withPreview(this.shapesSignal(), this.shapePreviewSignal()),
+  );
+  /** The selected shape with its committed props; `null` if no shape is selected. */
+  readonly selectedShape = computed(() => {
+    const id = selectedShapeIdOf(this.selectionSignal());
+    return id === null ? null : (this.shapesSignal().find((shape) => shape.id === id) ?? null);
+  });
   /** The selected photo; `null` if no photo is selected. */
   readonly selectedPhoto = computed(
     () => this.photosSignal().find((photo) => photo.id === this.selectedPhotoId()) ?? null,
@@ -218,6 +236,7 @@ export class EditorStore {
       settings,
       photos: this.photosSignal(),
       texts: this.textsSignal(),
+      shapes: this.shapesSignal(),
     };
   });
 
@@ -284,6 +303,7 @@ export class EditorStore {
       this.settingsSignal.set(normalizeSettings(detail.settings));
       this.photosSignal.set(detail.photos);
       this.textsSignal.set((detail.texts ?? []).map(normalizeText));
+      this.shapesSignal.set((detail.shapes ?? []).map(normalizeShape));
       this.history.reset(this.snapshot());
       this.thumbnailStale =
         detail.thumbnailUpdatedAt === null ||
@@ -617,21 +637,7 @@ export class EditorStore {
    * default zoom and position; the opacity stays. One undo step.
    */
   setTextFillPhoto(id: string, photoId: number): void {
-    this.editText(id, (props) => {
-      const { imageFill, fillType } = props;
-      const samePhoto = imageFill.photoId === photoId;
-      if (samePhoto && fillType === 'image') {
-        return null;
-      }
-      const { opacityPercent, blurMm } = imageFill;
-      return {
-        ...props,
-        fillType: 'image',
-        imageFill: samePhoto
-          ? imageFill
-          : { ...defaultImageFill(), photoId, opacityPercent, blurMm },
-      };
-    });
+    this.editText(id, (props) => withFillPhoto(props, photoId));
   }
 
   /** Deletes a text (no confirm; one undo step). */
@@ -654,6 +660,61 @@ export class EditorStore {
   /** Puts a text behind all other elements. */
   sendTextToBack(id: string): void {
     this.restackText(id, backZ);
+  }
+
+  /**
+   * Adds a shape with the default props (see `newShapeProps`) in front of all elements and selects
+   * it. One undo step. Returns the id of the new shape.
+   */
+  addShape(kind: ShapeKind): string {
+    const id = crypto.randomUUID();
+    const { page } = this.requireSettings();
+    const props = newShapeProps(kind, page, nextFrontZ(this.zValues()));
+    this.shapesSignal.update((shapes) => [...shapes, { id, props }]);
+    this.select({ kind: 'shape', id });
+    this.commit();
+    return id;
+  }
+
+  /**
+   * Shows shape props on the canvas without committing them (edit in progress). The next commit,
+   * undo/redo or selection change removes the preview.
+   */
+  previewShape(id: string, props: ShapeProps): void {
+    this.shapePreviewSignal.set({ id, props });
+  }
+
+  /** Replaces the props of a shape (committed edit, move or rotation). */
+  updateShapeProps(id: string, props: ShapeProps): void {
+    this.shapePreviewSignal.set(null);
+    this.editShape(id, (current) => (sameShapeProps(current, props) ? null : props));
+  }
+
+  /** Fills a shape with a photo, as `setTextFillPhoto`. */
+  setShapeFillPhoto(id: string, photoId: number): void {
+    this.editShape(id, (props) => withFillPhoto(props, photoId));
+  }
+
+  /** Deletes a shape (no confirm; one undo step). */
+  deleteShape(id: string): void {
+    if (!this.shapesSignal().some((shape) => shape.id === id)) {
+      return;
+    }
+    this.shapesSignal.update((shapes) => shapes.filter((shape) => shape.id !== id));
+    if (selectedShapeIdOf(this.selectionSignal()) === id) {
+      this.selectionSignal.set(null);
+    }
+    this.commit();
+  }
+
+  /** Puts a shape in front of all other elements. */
+  bringShapeToFront(id: string): void {
+    this.restackShape(id, frontZ);
+  }
+
+  /** Puts a shape behind all other elements. */
+  sendShapeToBack(id: string): void {
+    this.restackShape(id, backZ);
   }
 
   /** Shows the layout before the last committed change (deleted photos stay deleted). */
@@ -872,6 +933,12 @@ export class EditorStore {
       this.textsSignal.set(resetTexts);
       this.autoSaver.schedule();
     }
+    const shapes = this.shapesSignal();
+    const resetShapes = withoutMissingFillPhotos(shapes, this.photosSignal());
+    if (resetShapes !== shapes) {
+      this.shapesSignal.set(resetShapes);
+      this.autoSaver.schedule();
+    }
     this.notification.success($localize`:@@editor.deletePhoto.done:Photo deleted`);
   }
 
@@ -905,6 +972,20 @@ export class EditorStore {
     this.commit();
   }
 
+  /**
+   * Replaces the props of a shape with `edit(props)` and commits it. Unknown shapes and `edit`
+   * returning `null` change nothing.
+   */
+  private editShape(id: string, edit: (props: ShapeProps) => ShapeProps | null): void {
+    const shape = this.shapesSignal().find((s) => s.id === id);
+    const props = shape ? edit(shape.props) : null;
+    if (!props) {
+      return;
+    }
+    this.shapesSignal.update((shapes) => shapes.map((s) => (s.id === id ? { ...s, props } : s)));
+    this.commit();
+  }
+
   /** Gives a placed photo the z computed by `rule` from its z and the z of all other elements. */
   private restackPhoto(id: number, rule: RestackRule): void {
     this.editPlacedPhoto(id, (props) => {
@@ -921,9 +1002,17 @@ export class EditorStore {
     });
   }
 
+  /** Gives a shape the z computed by `rule` from its z and the z of all other elements. */
+  private restackShape(id: string, rule: RestackRule): void {
+    this.editShape(id, (props) => {
+      const z = rule(props.z, this.zValues({ kind: 'shape', id }));
+      return z === null ? null : { ...props, z };
+    });
+  }
+
   /**
-   * z values of all elements on the page (placed photos and texts share one z scale), optionally
-   * without one element. The one place that collects z values.
+   * z values of all elements on the page (placed photos, texts and shapes share one z scale),
+   * optionally without one element. The one place that collects z values.
    */
   private zValues(except: EditorSelection = null): number[] {
     const photoZs = this.photosSignal().flatMap((photo) =>
@@ -934,7 +1023,10 @@ export class EditorStore {
     const textZs = this.textsSignal().flatMap((text) =>
       sameSelection(except, { kind: 'text', id: text.id }) ? [] : [text.props.z],
     );
-    return [...photoZs, ...textZs];
+    const shapeZs = this.shapesSignal().flatMap((shape) =>
+      sameSelection(except, { kind: 'shape', id: shape.id }) ? [] : [shape.props.z],
+    );
+    return [...photoZs, ...textZs, ...shapeZs];
   }
 
   /** The photo if it is in the collage but not on the canvas, else `undefined`. */
@@ -1054,11 +1146,16 @@ export class EditorStore {
       return;
     }
     this.clearPreviews();
-    const { settings, photos, texts } = restoreSnapshot(snapshot, this.photosSignal());
+    const { settings, photos, texts, shapes } = restoreSnapshot(snapshot, this.photosSignal());
     const { displayUnit } = this.requireSettings();
     this.settingsSignal.set({ ...settings, displayUnit });
     this.photosSignal.set(photos);
     this.textsSignal.set(texts);
+    this.shapesSignal.set(shapes);
+    const selectedShapeId = selectedShapeIdOf(this.selectionSignal());
+    if (selectedShapeId !== null && !shapes.some((shape) => shape.id === selectedShapeId)) {
+      this.selectionSignal.set(null);
+    }
     const selectedTextId = selectedTextIdOf(this.selectionSignal());
     if (selectedTextId !== null && !texts.some((text) => text.id === selectedTextId)) {
       this.selectionSignal.set(null);
@@ -1084,11 +1181,16 @@ export class EditorStore {
   }
 
   private snapshot(): LayoutSnapshot {
-    return takeSnapshot(this.requireSettings(), this.photosSignal(), this.textsSignal());
+    return takeSnapshot(
+      this.requireSettings(),
+      this.photosSignal(),
+      this.textsSignal(),
+      this.shapesSignal(),
+    );
   }
 
   /**
-   * Removes the settings, border, shadow, adjustment and text previews (the canvas shows the
+   * Removes the settings, border, shadow, adjustment, text and shape previews (the canvas shows the
    * committed state again).
    */
   private clearPreviews(): void {
@@ -1097,6 +1199,7 @@ export class EditorStore {
     this.shadowPreviewSignal.set(null);
     this.adjustPreviewSignal.set(null);
     this.textPreviewSignal.set(null);
+    this.shapePreviewSignal.set(null);
   }
 
   private async saveLayout(): Promise<void> {
@@ -1104,6 +1207,7 @@ export class EditorStore {
       settings: this.requireSettings(),
       photos: this.photosSignal().map(({ id, props }) => ({ id, props })),
       texts: this.textsSignal().map(({ id, props }) => ({ id, props })),
+      shapes: this.shapesSignal().map(({ id, props }) => ({ id, props })),
     };
     await firstValueFrom(this.collageApi.saveLayout(this.requireCollage().id, request));
     this.thumbnails.markChanged();
@@ -1169,6 +1273,24 @@ function withAdjustPreview(
       ? { ...photo, props: { ...photo.props, adjust: preview.adjust } }
       : photo,
   );
+}
+
+/**
+ * The fill with the photo as image (type `image`): another photo starts with the default zoom and
+ * position, opacity and blur stay. `null` if the photo is the fill already.
+ */
+function withFillPhoto<T extends ElementFillSettings>(props: T, photoId: number): T | null {
+  const { imageFill, fillType } = props;
+  const samePhoto = imageFill.photoId === photoId;
+  if (samePhoto && fillType === 'image') {
+    return null;
+  }
+  const { opacityPercent, blurMm } = imageFill;
+  return {
+    ...props,
+    fillType: 'image',
+    imageFill: samePhoto ? imageFill : { ...defaultImageFill(), photoId, opacityPercent, blurMm },
+  };
 }
 
 /** True if both are `null` or both are adjustments with the same values. */
@@ -1247,15 +1369,15 @@ function keepLook(frames: FrameMap, photos: readonly Photo[]): FrameMap {
   return kept;
 }
 
-/** The texts with the props of the preview text replaced (same array without a preview). */
-function withTextPreview(
-  texts: readonly CollageText[],
-  preview: CollageText | null,
-): readonly CollageText[] {
+/** The elements (texts or shapes) with the preview one replaced (same array without a preview). */
+function withPreview<T extends { id: string }>(
+  elements: readonly T[],
+  preview: T | null,
+): readonly T[] {
   if (!preview) {
-    return texts;
+    return elements;
   }
-  return texts.map((text) => (text.id === preview.id ? { ...text, props: preview.props } : text));
+  return elements.map((element) => (element.id === preview.id ? preview : element));
 }
 
 /**

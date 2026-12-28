@@ -48,7 +48,7 @@ export interface PhotoProps {
   widthMm: number;
   heightMm: number;
   rotationDeg: number;
-  /** Stacking order, shared with texts; higher is in front. */
+  /** Stacking order, shared with texts and shapes; higher is in front. */
   z: number;
   /**
    * Part of the source image shown in the frame. Its centre is the image point at the frame centre;

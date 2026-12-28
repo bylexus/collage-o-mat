@@ -29,7 +29,7 @@ can configure circle photos / borders), both individually per photo and globally
 - Radius with photo corners (border type `corners`).
 - A change of the radial gradient: To stays at the frame corners.
 - Selection box, snapping, arrangements, crop grid: they stay rectangular.
-- Geometric shapes ([004-geometric-shapes.md](../004-geometric-shapes.md)).
+- Geometric shapes ([004-geometric-shapes.md](004-geometric-shapes.md)).
 - Backend changes (settings and props are JSON that the backend does not check in detail).
 
 ## Rough Architecture / Concept

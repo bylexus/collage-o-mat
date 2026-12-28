@@ -5,6 +5,7 @@
 
 import type { Photo } from './photo';
 import type { Shadow } from './shadow';
+import type { CollageShape } from './shape';
 import type { CollageText } from './text';
 import { mmToPx } from './units';
 
@@ -304,11 +305,11 @@ export interface FillSettings {
   gradient: GradientSettings;
 }
 
-/** What fills the letters of a text: a `FillType`, or a photo of the collage. */
-export type TextFillType = FillType | 'image';
+/** What fills an element (letters of a text, a shape): a `FillType`, or a photo of the collage. */
+export type ElementFillType = FillType | 'image';
 
-/** All fill types of a text. */
-export const TEXT_FILL_TYPES: readonly TextFillType[] = [...FILL_TYPES, 'image'];
+/** All fill types of an element. */
+export const ELEMENT_FILL_TYPES: readonly ElementFillType[] = [...FILL_TYPES, 'image'];
 
 /**
  * Image fill: a collage photo (original image, without its adjustments) covers the filled area and
@@ -330,11 +331,11 @@ export interface ImageFillSettings {
 }
 
 /**
- * Fill of the letters of a text: a `FillSettings` that can also be an image. The values of all types
- * are kept. Without an image (none selected, still loading) the solid `color` is drawn.
+ * Fill of an element (letters of a text, a shape): a `FillSettings` that can also be an image. The
+ * values of all types are kept. Without an image (none selected, still loading) the solid `color` is drawn.
  */
-export interface TextFillSettings extends Omit<FillSettings, 'fillType'> {
-  fillType: TextFillType;
+export interface ElementFillSettings extends Omit<FillSettings, 'fillType'> {
+  fillType: ElementFillType;
   imageFill: ImageFillSettings;
 }
 
@@ -418,6 +419,8 @@ export interface CollageDetail {
   photos: Photo[];
   /** Overlay texts (any order; drawn by `props.z`). */
   texts: CollageText[];
+  /** Geometric shapes (any order; drawn by `props.z`). */
+  shapes: CollageShape[];
 }
 
 /** Body of `POST /api/collages`. */
@@ -707,12 +710,15 @@ export function normalizeFill(raw: unknown, defaults: FillSettings): FillSetting
   };
 }
 
-/** Text fill merged field by field: a missing or wrongly typed value comes from `defaults`. */
-export function normalizeTextFill(raw: unknown, defaults: TextFillSettings): TextFillSettings {
+/** Element fill merged field by field: a missing or wrongly typed value comes from `defaults`. */
+export function normalizeElementFill(
+  raw: unknown,
+  defaults: ElementFillSettings,
+): ElementFillSettings {
   const source = asRecord(raw);
   const image = asRecord(source['imageFill']);
   return {
-    fillType: oneOf(source['fillType'], TEXT_FILL_TYPES, defaults.fillType),
+    fillType: oneOf(source['fillType'], ELEMENT_FILL_TYPES, defaults.fillType),
     color: stringOr(source['color'], defaults.color),
     gradient: normalizeGradient(source['gradient'], defaults.gradient),
     imageFill: {
@@ -791,7 +797,7 @@ function normalizeBorder(raw: unknown, defaults: BorderSettings): BorderSettings
   };
 }
 
-function normalizeShadow(raw: unknown, defaults: Shadow): Shadow {
+export function normalizeShadow(raw: unknown, defaults: Shadow): Shadow {
   const source = asRecord(raw);
   return {
     enabled: booleanOr(source['enabled'], defaults.enabled),
@@ -904,7 +910,7 @@ function normalizeHelperLines(raw: unknown, defaults: HelperLinesSettings): Help
 }
 
 /** The value as a record of fields if it is a plain object (not `null`, not an array), else `{}`. */
-function asRecord(value: unknown): Record<string, unknown> {
+export function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : {};
@@ -916,7 +922,7 @@ function isFiniteNumber(value: unknown): value is number {
 }
 
 /** The value if it is a finite number, else `fallback`. */
-function numberOr(value: unknown, fallback: number): number {
+export function numberOr(value: unknown, fallback: number): number {
   return isFiniteNumber(value) ? value : fallback;
 }
 
@@ -926,7 +932,7 @@ function nullableNumberOr(value: unknown, fallback: number | null): number | nul
 }
 
 /** The value if it is a boolean, else `fallback`. */
-function booleanOr(value: unknown, fallback: boolean): boolean {
+export function booleanOr(value: unknown, fallback: boolean): boolean {
   return typeof value === 'boolean' ? value : fallback;
 }
 
@@ -936,7 +942,7 @@ function stringOr(value: unknown, fallback: string): string {
 }
 
 /** The value if it is one of `allowed`, else `fallback`. */
-function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
+export function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
   return allowed.find((item) => item === value) ?? fallback;
 }
 

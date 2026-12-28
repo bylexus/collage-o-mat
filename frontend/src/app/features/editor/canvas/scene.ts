@@ -2,6 +2,7 @@
 import type {
   BackgroundSettings,
   BorderSettings,
+  ElementFillSettings,
   HelperLine,
   PageSize,
 } from '../../../core/models/collage';
@@ -13,13 +14,14 @@ import type {
   PhotoProps,
 } from '../../../core/models/photo';
 import type { Shadow } from '../../../core/models/shadow';
+import type { CollageShape, ShapeProps } from '../../../core/models/shape';
 import type { CollageText, TextProps } from '../../../core/models/text';
 import { hasImageFill } from '../fill';
 import type { EditorSelection } from '../selection';
 import { finiteOr } from '../geometry/numbers';
 import type { SnapTargets } from '../geometry/snap-grid';
 import { normalizeRotationDeg } from '../geometry/transform';
-import type { ImageSize } from '../geometry/transform';
+import type { FrameBox, ImageSize } from '../geometry/transform';
 
 /** A placed photo as the renderer needs it. */
 export interface ScenePhoto {
@@ -41,6 +43,14 @@ export interface SceneText {
   imageFile?: { photoId: number; url: string };
 }
 
+/** A geometric shape as the renderer needs it. */
+export interface SceneShape {
+  id: string;
+  props: ShapeProps;
+  /** Photo and file URL of the image fill, as `SceneText.imageFile`. */
+  imageFile?: { photoId: number; url: string };
+}
+
 /** The page background as the renderer needs it. */
 export interface SceneBackground extends BackgroundSettings {
   /**
@@ -59,8 +69,9 @@ export interface Scene {
   defaultShadow: Shadow;
   /** Only placed photos; drawn in `props.z` order. */
   photos: readonly ScenePhoto[];
-  /** Overlay texts; photos and texts are drawn together in `props.z` order. */
+  /** Overlay texts; photos, texts and shapes are drawn together in `props.z` order. */
   texts: readonly SceneText[];
+  shapes: readonly SceneShape[];
   selection: EditorSelection;
   /**
    * Snap grid and helper lines for moving and resizing elements by hand; `null` = free (both off or
@@ -122,27 +133,50 @@ export function sceneTexts(
   photos: readonly Photo[],
   collageId: number,
 ): SceneText[] {
-  return texts.map(({ id, props }): SceneText => {
-    const photoId = hasImageFill(props) ? props.imageFill.photoId : null;
-    if (photoId === null || !photos.some((photo) => photo.id === photoId)) {
-      return { id, props };
-    }
-    return { id, props, imageFile: { photoId, url: photoFileUrl(collageId, photoId) } };
-  });
+  return texts.map(({ id, props }) => ({ id, props, ...fillImage(props, photos, collageId) }));
 }
 
-/** A photo or a text of the scene (photos and texts share one z scale). */
-export type SceneElement = { kind: 'photo'; photo: ScenePhoto } | { kind: 'text'; text: SceneText };
+/** The shapes as scene shapes, with `imageFile` as in `sceneTexts`. */
+export function sceneShapes(
+  shapes: readonly CollageShape[],
+  photos: readonly Photo[],
+  collageId: number,
+): SceneShape[] {
+  return shapes.map(({ id, props }) => ({ id, props, ...fillImage(props, photos, collageId) }));
+}
+
+/** The `imageFile` of an element with the fill, if the type is `image` and the photo exists. */
+function fillImage(
+  fill: ElementFillSettings,
+  photos: readonly Photo[],
+  collageId: number,
+): Pick<SceneText, 'imageFile'> {
+  const photoId = hasImageFill(fill) ? fill.imageFill.photoId : null;
+  if (photoId === null || !photos.some((photo) => photo.id === photoId)) {
+    return {};
+  }
+  return { imageFile: { photoId, url: photoFileUrl(collageId, photoId) } };
+}
+
+/** A photo, text or shape of the scene (all share one z scale). */
+export type SceneElement =
+  | { kind: 'photo'; photo: ScenePhoto }
+  | { kind: 'text'; text: SceneText }
+  | { kind: 'shape'; shape: SceneShape };
 
 /**
- * All photos and texts in drawing order: ascending `props.z` (back to front). Equal z keeps the
- * input order, photos before texts.
+ * All photos, texts and shapes in drawing order: ascending `props.z` (back to front). Equal z keeps
+ * the input order: photos, then shapes, then texts.
  */
-export function elementsByZ(scene: Pick<Scene, 'photos' | 'texts'>): SceneElement[] {
+export function elementsByZ(scene: Pick<Scene, 'photos' | 'texts' | 'shapes'>): SceneElement[] {
   const elements: { z: number; element: SceneElement }[] = [
     ...scene.photos.map((photo) => ({
       z: photo.props.z,
       element: { kind: 'photo', photo } as const,
+    })),
+    ...scene.shapes.map((shape) => ({
+      z: shape.props.z,
+      element: { kind: 'shape', shape } as const,
     })),
     ...scene.texts.map((text) => ({ z: text.props.z, element: { kind: 'text', text } as const })),
   ];
@@ -207,6 +241,36 @@ export function sameTextBox(a: TextProps, b: TextProps): boolean {
     a.cxMm === b.cxMm &&
     a.cyMm === b.cyMm &&
     a.widthMm === b.widthMm &&
+    a.rotationDeg === b.rotationDeg
+  );
+}
+
+/** Smallest box side (mm) of a shape on the canvas. */
+export const MIN_SHAPE_SIZE_MM = 5;
+
+/**
+ * Props of a shape after a move, rotation or resize on the canvas: the box values replace the ones
+ * of `props` (non-finite values keep the old ones), the sides are at least `MIN_SHAPE_SIZE_MM` and
+ * the rotation is normalized.
+ */
+export function applyShapeBox(props: ShapeProps, box: FrameBox): ShapeProps {
+  return {
+    ...props,
+    cxMm: finiteOr(box.cxMm, props.cxMm),
+    cyMm: finiteOr(box.cyMm, props.cyMm),
+    widthMm: Math.max(MIN_SHAPE_SIZE_MM, finiteOr(box.widthMm, props.widthMm)),
+    heightMm: Math.max(MIN_SHAPE_SIZE_MM, finiteOr(box.heightMm, props.heightMm)),
+    rotationDeg: normalizeRotationDeg(finiteOr(box.rotationDeg, props.rotationDeg)),
+  };
+}
+
+/** True if both props have the same box (centre, size, rotation); all other props are ignored. */
+export function sameShapeBox(a: ShapeProps, b: ShapeProps): boolean {
+  return (
+    a.cxMm === b.cxMm &&
+    a.cyMm === b.cyMm &&
+    a.widthMm === b.widthMm &&
+    a.heightMm === b.heightMm &&
     a.rotationDeg === b.rotationDeg
   );
 }

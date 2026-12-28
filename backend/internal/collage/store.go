@@ -127,74 +127,123 @@ func (s *GormStore) Delete(ctx context.Context, id uint) error {
 // ListTexts returns the texts of a collage in creation order (created_at,
 // then id), never nil.
 func (s *GormStore) ListTexts(ctx context.Context, collageID uint) ([]CollageText, error) {
-	texts := []CollageText{}
-	err := db.Conn(ctx, s.db).
-		Where("collage_id = ?", collageID).
-		Order("created_at ASC, id ASC").
-		Find(&texts).Error
-	if err != nil {
-		return nil, fmt.Errorf("list texts of collage %d: %w", collageID, err)
-	}
-	return texts, nil
+	return listElements[CollageText](ctx, s.db, "texts", collageID)
 }
 
 // TextIDsInOtherCollages returns those of ids that belong to a collage other
 // than collageID.
 func (s *GormStore) TextIDsInOtherCollages(ctx context.Context, collageID uint, ids []string) ([]string, error) {
-	found := []string{}
-	if len(ids) == 0 {
-		return found, nil
-	}
-	err := db.Conn(ctx, s.db).Model(&CollageText{}).
-		Where("id IN ? AND collage_id <> ?", ids, collageID).
-		Order("id ASC").
-		Pluck("id", &found).Error
-	if err != nil {
-		return nil, fmt.Errorf("find texts of other collages: %w", err)
-	}
-	return found, nil
+	return elementIDsInOtherCollages[CollageText](ctx, s.db, "texts", collageID, ids)
 }
 
-// ReplaceTexts makes texts the complete text list of the collage: it
-// creates the texts that do not exist, replaces the props of the existing
-// ones and deletes the texts of the collage that are not in texts. The
-// caller must make sure that no id of texts belongs to another collage; an
-// upsert never changes a row of another collage. Run it in a transaction
-// (see db.Transactor) so that the steps are atomic.
+// ReplaceTexts makes texts the complete text list of the collage (see
+// replaceElements).
 func (s *GormStore) ReplaceTexts(ctx context.Context, collageID uint, texts []CollageText) error {
-	conn := db.Conn(ctx, s.db)
 	ids := make([]string, len(texts))
 	for i := range texts {
 		texts[i].CollageID = collageID
 		ids[i] = texts[i].ID
 	}
+	return replaceElements(ctx, s.db, "texts", CollageText{}.TableName(), collageID, ids, texts)
+}
 
+// ListShapes returns the shapes of a collage in creation order (created_at,
+// then id), never nil.
+func (s *GormStore) ListShapes(ctx context.Context, collageID uint) ([]CollageShape, error) {
+	return listElements[CollageShape](ctx, s.db, "shapes", collageID)
+}
+
+// ShapeIDsInOtherCollages returns those of ids that belong to a collage
+// other than collageID.
+func (s *GormStore) ShapeIDsInOtherCollages(ctx context.Context, collageID uint, ids []string) ([]string, error) {
+	return elementIDsInOtherCollages[CollageShape](ctx, s.db, "shapes", collageID, ids)
+}
+
+// ReplaceShapes makes shapes the complete shape list of the collage (see
+// replaceElements).
+func (s *GormStore) ReplaceShapes(ctx context.Context, collageID uint, shapes []CollageShape) error {
+	ids := make([]string, len(shapes))
+	for i := range shapes {
+		shapes[i].CollageID = collageID
+		ids[i] = shapes[i].ID
+	}
+	return replaceElements(ctx, s.db, "shapes", CollageShape{}.TableName(), collageID, ids, shapes)
+}
+
+// The element helpers work on the tables of the canvas elements with a
+// props document (CollageText, CollageShape). E is the model; plural is the
+// element name in error messages.
+
+// listElements returns the elements of a collage in creation order
+// (created_at, then id), never nil.
+func listElements[E any](ctx context.Context, gdb *gorm.DB, plural string, collageID uint) ([]E, error) {
+	elements := []E{}
+	err := db.Conn(ctx, gdb).
+		Where("collage_id = ?", collageID).
+		Order("created_at ASC, id ASC").
+		Find(&elements).Error
+	if err != nil {
+		return nil, fmt.Errorf("list %s of collage %d: %w", plural, collageID, err)
+	}
+	return elements, nil
+}
+
+// elementIDsInOtherCollages returns those of ids that belong to a collage
+// other than collageID.
+func elementIDsInOtherCollages[E any](
+	ctx context.Context, gdb *gorm.DB, plural string, collageID uint, ids []string,
+) ([]string, error) {
+	found := []string{}
+	if len(ids) == 0 {
+		return found, nil
+	}
+	err := db.Conn(ctx, gdb).Model(new(E)).
+		Where("id IN ? AND collage_id <> ?", ids, collageID).
+		Order("id ASC").
+		Pluck("id", &found).Error
+	if err != nil {
+		return nil, fmt.Errorf("find %s of other collages: %w", plural, err)
+	}
+	return found, nil
+}
+
+// replaceElements makes elements (with the ids ids, all of collage
+// collageID) the complete list of the collage in table: it creates the
+// elements that do not exist, replaces the props of the existing ones and
+// deletes the elements of the collage that are not listed. The caller must
+// make sure that no id belongs to another collage; an upsert never changes a
+// row of another collage. Run it in a transaction (see db.Transactor) so
+// that the steps are atomic.
+func replaceElements[E any](
+	ctx context.Context, gdb *gorm.DB, plural, table string, collageID uint, ids []string, elements []E,
+) error {
+	conn := db.Conn(ctx, gdb)
 	del := conn.Where("collage_id = ?", collageID)
 	if len(ids) > 0 {
 		del = del.Where("id NOT IN ?", ids)
 	}
-	if err := del.Delete(&CollageText{}).Error; err != nil {
-		return fmt.Errorf("delete removed texts of collage %d: %w", collageID, err)
+	if err := del.Delete(new(E)).Error; err != nil {
+		return fmt.Errorf("delete removed %s of collage %d: %w", plural, collageID, err)
 	}
 
-	if len(texts) == 0 {
+	if len(elements) == 0 {
 		return nil
 	}
 	upsert := clause.OnConflict{
 		Columns:   []clause.Column{{Name: "id"}},
 		DoUpdates: clause.AssignmentColumns([]string{"props", "updated_at"}),
-		// Never take over a text of another collage.
+		// Never take over an element of another collage.
 		Where: clause.Where{Exprs: []clause.Expression{
-			clause.Expr{SQL: "collage_texts.collage_id = excluded.collage_id"},
+			clause.Expr{SQL: table + ".collage_id = excluded.collage_id"},
 		}},
 	}
-	err := conn.Omit(clause.Associations).Clauses(upsert).CreateInBatches(texts, textBatchSize).Error
+	err := conn.Omit(clause.Associations).Clauses(upsert).CreateInBatches(elements, elementBatchSize).Error
 	if err != nil {
-		return fmt.Errorf("save texts of collage %d: %w", collageID, err)
+		return fmt.Errorf("save %s of collage %d: %w", plural, collageID, err)
 	}
 	return nil
 }
 
-// textBatchSize is the number of rows per INSERT of ReplaceTexts (keeps the
-// number of SQL parameters small).
-const textBatchSize = 100
+// elementBatchSize is the number of rows per INSERT of replaceElements (keeps
+// the number of SQL parameters small).
+const elementBatchSize = 100

@@ -1,23 +1,20 @@
 // Konva nodes of one overlay text. Plain class without Angular; owned by `CollageRenderer`.
 import type { Context } from 'konva/lib/Context';
 import Konva from 'konva/lib/Core';
-import { Shape, ShapeConfig } from 'konva/lib/Shape';
+import { Shape } from 'konva/lib/Shape';
 import { Text as KonvaText } from 'konva/lib/shapes/Text';
 import type { FillSettings, PageSize } from '../../../core/models/collage';
-import type { NormalizedRect } from '../../../core/models/photo';
 import { TextProps } from '../../../core/models/text';
 import { colorOpacityPercent } from '../fields/color-alpha';
 import { fillWithoutImage, glassFade, hasImageFill, isFillTransparent } from '../fill';
-import { imageAspect } from '../geometry/crop';
-import { IMAGE_FILL_LIMITS, imageFillCrop } from '../geometry/image-fill';
 import { clamp } from '../geometry/numbers';
 import { pageRect, Rect } from '../geometry/rect';
 import type { FrameBox } from '../geometry/transform';
 import { BackdropBlur } from './backdrop-blur';
-import { blurredImage } from './blurred-image';
 import { DRAG_THRESHOLD_PX } from './canvas-theme';
 import { fillAttrs } from './fill-attrs';
 import { isLoaded } from './image-cache';
+import { BlurredFill, imageFillAttrs } from './image-pattern';
 import type { TextBox } from './scene';
 import { imageFillArea, textLayoutAttrs, visibleTextRect } from './text-measure';
 
@@ -30,23 +27,6 @@ const FONT_FACE_SIZE_PX = 16;
  * of the Konva box (line height 1, italic and script fonts). Glyph parts outside get no glass.
  */
 const GLYPH_OVERHANG_EM = 0.5;
-/**
- * Border (in px of the copy) around a blurred fill image. The copy is drawn scaled up and is not
- * repeated: without the border its edge would fade out inside the outermost letters.
- */
-const BLUR_BORDER_PX = 2;
-
-/** A blurred copy of the visible part of a fill image and what it was built from. */
-interface BlurredFill {
-  source: HTMLImageElement;
-  crop: NormalizedRect;
-  widthMm: number;
-  heightMm: number;
-  blurMm: number;
-  /** The copy with `BLUR_BORDER_PX` on each side. */
-  canvas: HTMLCanvasElement;
-}
-
 /** The text group that contains the node (or is the node), or `null`. */
 export function textGroupOf(node: Konva.Node): Konva.Node | null {
   return node.findAncestor(`.${TEXT_NAME}`, true) ?? null;
@@ -92,7 +72,7 @@ export interface TextViewEvents {
  * not repeated pattern that covers the visible text (`imageFillArea`), and the node opacity of
  * `text` is the image opacity (fill and shadow; an outline is then drawn by the ring, so it keeps
  * its own opacity). With `blurMm` > 0 the pattern is a blurred copy of the visible part
- * (`blurredFill`). Without a loaded image the letters are drawn with the solid colour. All
+ * (`imageFillAttrs`). Without a loaded image the letters are drawn with the solid colour. All
  * "transparent" decisions (ring, glass) use what is really drawn.
  *
  * Frosted text (`backdropBlurMm` > 0 and the image, a colour of the fill or the drawn outline
@@ -428,112 +408,15 @@ export class TextView {
     }
   }
 
-  /**
-   * Fills the letters with the part `imageFillCrop` of the image, or with the blurred copy of this
-   * part, over `area`.
-   */
+  /** Fills the letters with the visible part of the image over `area` (see `imageFillAttrs`). */
   private applyImageFill(props: TextProps, image: HTMLImageElement, area: Rect): void {
-    const { naturalWidth, naturalHeight } = image;
-    const crop = imageFillCrop(
-      props.imageFill,
-      imageAspect(naturalWidth, naturalHeight),
-      imageAspect(area.width, area.height),
-    );
-    const { min, max } = IMAGE_FILL_LIMITS.blurMm;
-    const blurMm = clamp(props.imageFill.blurMm, min, max);
-    if (blurMm > 0) {
-      this.blurred = blurredFill(image, crop, area, blurMm, this.blurred);
-      const { canvas } = this.blurred;
-      const part = {
-        x: BLUR_BORDER_PX,
-        y: BLUR_BORDER_PX,
-        width: canvas.width - 2 * BLUR_BORDER_PX,
-        height: canvas.height - 2 * BLUR_BORDER_PX,
-      };
-      this.text.setAttrs(patternAttrs(props.color, canvas, part, area));
-      return;
-    }
-    this.blurred = null;
-    const part = {
-      x: crop.x * naturalWidth,
-      y: crop.y * naturalHeight,
-      width: crop.width * naturalWidth,
-      height: crop.height * naturalHeight,
-    };
-    this.text.setAttrs(patternAttrs(props.color, image, part, area));
+    const { attrs, blurred } = imageFillAttrs(props, image, area, this.blurred);
+    this.blurred = blurred;
+    this.text.setAttrs(attrs);
   }
 
   /** Puts the group origin at the box centre (rotation around the centre). */
   private centreOrigin(): void {
     this.group.offset({ x: this.text.width() / 2, y: this.text.height() / 2 });
   }
-}
-
-/**
- * Konva attributes that fill the letters with `image`: its part `part` (px) maps exactly onto `area`
- * (coordinates of the text). `fill` stays a colour (hit detection).
- */
-function patternAttrs(
-  color: string,
-  image: HTMLImageElement | HTMLCanvasElement,
-  part: Rect,
-  area: Rect,
-): ShapeConfig {
-  return {
-    fill: color,
-    fillPriority: 'pattern',
-    // Canvas patterns accept a canvas too; the Konva type knows only the image element.
-    fillPatternImage: image as HTMLImageElement,
-    fillPatternRepeat: 'no-repeat',
-    fillPatternOffsetX: part.x,
-    fillPatternOffsetY: part.y,
-    fillPatternScaleX: area.width / part.width,
-    fillPatternScaleY: area.height / part.height,
-    fillPatternX: area.x,
-    fillPatternY: area.y,
-  };
-}
-
-/**
- * The blurred copy of the part `crop` of `image` for `area` (mm); returns `last` if it was built from
- * the same values.
- */
-function blurredFill(
-  image: HTMLImageElement,
-  crop: NormalizedRect,
-  area: Rect,
-  blurMm: number,
-  last: BlurredFill | null,
-): BlurredFill {
-  const { width: widthMm, height: heightMm } = area;
-  if (
-    last?.source === image &&
-    last.widthMm === widthMm &&
-    last.heightMm === heightMm &&
-    last.blurMm === blurMm &&
-    last.crop.x === crop.x &&
-    last.crop.y === crop.y &&
-    last.crop.width === crop.width &&
-    last.crop.height === crop.height
-  ) {
-    return last;
-  }
-  const canvas = withBorder(blurredImage(image, crop, { widthMm, heightMm }, blurMm));
-  return { source: image, crop, widthMm, heightMm, blurMm, canvas };
-}
-
-/** A copy of `source` with a border of `BLUR_BORDER_PX` in the colours of its edges. */
-function withBorder(source: HTMLCanvasElement): HTMLCanvasElement {
-  const { width, height } = source;
-  const canvas = document.createElement('canvas');
-  canvas.width = width + 2 * BLUR_BORDER_PX;
-  canvas.height = height + 2 * BLUR_BORDER_PX;
-  const context = canvas.getContext('2d');
-  if (context) {
-    // The stretched image gives the border; the inner part is then replaced by the image itself.
-    context.drawImage(source, 0, 0, canvas.width, canvas.height);
-    context.clearRect(BLUR_BORDER_PX, BLUR_BORDER_PX, width, height);
-    context.drawImage(source, BLUR_BORDER_PX, BLUR_BORDER_PX);
-  }
-  return canvas;
 }

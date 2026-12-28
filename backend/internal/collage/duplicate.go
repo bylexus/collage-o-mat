@@ -26,8 +26,8 @@ type DuplicateResult struct {
 // Duplicate copies the collage id of the user into a new collage of the
 // same user with the given name (validated like Rename). The copy gets the
 // settings, all photos (rows with props and a copy of each file) and all
-// texts (with new text ids). The photo ids in the settings and in the text
-// props are changed to the ids of the copied photos (see remapPhotoIDs).
+// texts and shapes (with new ids). The photo ids in the settings and in the
+// text and shape props are changed to the ids of the copied photos (see remapPhotoIDs).
 //
 // A photo whose file is missing is skipped and counted in SkippedPhotos.
 // All other errors fail the whole copy: the database changes are rolled
@@ -80,6 +80,9 @@ func (s *Service) Duplicate(ctx context.Context, userID, id uint, name string) (
 			}
 		}
 		if err := s.copyTexts(ctx, src.ID, c.ID, copies.IDs); err != nil {
+			return err
+		}
+		if err := s.copyShapes(ctx, src.ID, c.ID, copies.IDs); err != nil {
 			return err
 		}
 
@@ -166,38 +169,62 @@ func (s *Service) copyThumbnail(ctx context.Context, src, dst *Collage) error {
 	return nil
 }
 
-// copyTexts copies the texts of collage srcID into collage dstID with new
-// text ids. The props are the same, except for the photo ids at
-// textPhotoIDPaths, which are changed by idMap (see remapPhotoIDs).
+// copyTexts copies the texts of collage srcID into collage dstID (see
+// copyElements).
 func (s *Service) copyTexts(ctx context.Context, srcID, dstID uint, idMap map[uint]uint) error {
 	texts, err := s.store.ListTexts(ctx, srcID)
 	if err != nil {
 		return err
 	}
-	rows := make([]CollageText, len(texts))
-	for i, t := range texts {
-		props, _, err := remapPhotoIDs(t.Props, textPhotoIDPaths, idMap)
-		if err != nil {
-			return fmt.Errorf("remap photo ids in text %s of collage %d: %w", t.ID, srcID, err)
-		}
-		rows[i] = CollageText{ID: uuid.NewV4().String(), CollageID: dstID, Props: props}
+	copied, err := copyElements("text", srcID, textData(texts), idMap)
+	if err != nil {
+		return err
 	}
-	return s.store.ReplaceTexts(ctx, dstID, rows)
+	return s.store.ReplaceTexts(ctx, dstID, textRows(dstID, copied))
 }
 
-// settingsPhotoIDPaths and textPhotoIDPaths are the paths of the photo ids
-// in the collage settings and in the props of an overlay text. They mirror
-// the models of the frontend (frontend/src/app/core/models/collage.ts:
-// CenterSettings.centerPhotoId, ImageBackgroundSettings.photoId and
-// ImageFillSettings.photoId, the imageFill of a text); a new photo id field
-// there must be added here too, else a duplicate keeps the id of the source
-// collage.
+// copyShapes copies the shapes of collage srcID into collage dstID (see
+// copyElements).
+func (s *Service) copyShapes(ctx context.Context, srcID, dstID uint, idMap map[uint]uint) error {
+	shapes, err := s.store.ListShapes(ctx, srcID)
+	if err != nil {
+		return err
+	}
+	copied, err := copyElements("shape", srcID, shapeData(shapes), idMap)
+	if err != nil {
+		return err
+	}
+	return s.store.ReplaceShapes(ctx, dstID, shapeRows(dstID, copied))
+}
+
+// copyElements returns copies of the texts or shapes of collage srcID with
+// new ids. The props are the same, except for the photo ids at
+// elementPhotoIDPaths, which are changed by idMap (see remapPhotoIDs).
+func copyElements(kind string, srcID uint, elements []ElementData, idMap map[uint]uint) ([]ElementData, error) {
+	out := make([]ElementData, len(elements))
+	for i, e := range elements {
+		props, _, err := remapPhotoIDs(e.Props, elementPhotoIDPaths, idMap)
+		if err != nil {
+			return nil, fmt.Errorf("remap photo ids in %s %s of collage %d: %w", kind, e.ID, srcID, err)
+		}
+		out[i] = ElementData{ID: uuid.NewV4().String(), Props: props}
+	}
+	return out, nil
+}
+
+// settingsPhotoIDPaths and elementPhotoIDPaths are the paths of the photo ids
+// in the collage settings and in the props of an overlay text or a shape.
+// They mirror the models of the frontend
+// (frontend/src/app/core/models/collage.ts: CenterSettings.centerPhotoId,
+// ImageBackgroundSettings.photoId and ImageFillSettings.photoId, the
+// imageFill of a text or shape); a new photo id field there must be added
+// here too, else a duplicate keeps the id of the source collage.
 var (
 	settingsPhotoIDPaths = [][]string{
 		{"center", "centerPhotoId"},
 		{"background", "image", "photoId"},
 	}
-	textPhotoIDPaths = [][]string{
+	elementPhotoIDPaths = [][]string{
 		{"imageFill", "photoId"},
 	}
 )

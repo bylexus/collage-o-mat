@@ -1,4 +1,4 @@
-// Stacking order (`z`) of the elements on the page. Photos and texts share one z scale (higher is
+// Stacking order (`z`) of the elements on the page. Photos, texts and shapes share one z scale (higher is
 // in front), so callers pass the z values of all elements. Pure functions: no Angular, no DOM.
 
 /** z for a new element in front of all others: highest z + 1; 0 without elements. */

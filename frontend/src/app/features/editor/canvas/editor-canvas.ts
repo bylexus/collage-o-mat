@@ -17,12 +17,13 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { CollageSettings, PageSize } from '../../../core/models/collage';
 import type { Photo, PhotoProps } from '../../../core/models/photo';
+import type { CollageShape, ShapeProps } from '../../../core/models/shape';
 import type { CollageText, TextProps } from '../../../core/models/text';
 import { isApplePlatform } from '../platform';
 import type { EditorSelection } from '../selection';
 import { CollageRenderer, CropModeState, HelperLineAnchor, Scene } from './collage-renderer';
 import type { MirrorAxis } from './crop-mode';
-import { sceneBackground, scenePhotos, sceneTexts } from './scene';
+import { sceneBackground, scenePhotos, sceneShapes, sceneTexts } from './scene';
 import { snapTargetsOf } from '../geometry/snap-grid';
 import { CropModeControls } from './crop-mode-controls';
 import type { Point } from './viewport';
@@ -41,6 +42,13 @@ export interface TextChange {
   props: TextProps;
 }
 
+/** A committed change of one shape made on the canvas (move, rotation). */
+export interface ShapeChange {
+  id: string;
+  /** The complete new props. */
+  props: ShapeProps;
+}
+
 /** A committed drag of a helper line. */
 export interface HelperLineChange {
   id: string;
@@ -48,9 +56,10 @@ export interface HelperLineChange {
 }
 
 /**
- * Konva canvas of the editor (presentational): draws the page, the placed photos and the overlay
- * texts, reports the selection, committed photo edits (move, rotate, resize, crop), committed text
- * edits (move, rotate, box width), committed drags of helper lines, text edit requests (double-click) and the target photo of the
+ * Konva canvas of the editor (presentational): draws the page, the placed photos, the overlay
+ * texts and the shapes, reports the selection, committed photo edits (move, rotate, resize, crop), committed text
+ * edits (move, rotate, box width), committed shape edits (move, rotate), committed drags of helper
+ * lines, text and shape edit requests (double-click) and the target photo of the
  * swap mode and the photo of the pick mode, reports the anchors of the selection toolbar and of the helper line popup, and shows the zoom controls with a pan hint and the crop
  * mode panel (zoom, rotation, mirror). Fills its container. The view is zoomed to fit on the first render and when the
  * page size or orientation changes. All canvas input is handled by the renderer (see
@@ -205,17 +214,23 @@ export class EditorCanvas {
   readonly collageId = input.required<number>();
   /** All texts of the collage, with a live preview of the panel already applied. */
   readonly texts = input.required<readonly CollageText[]>();
+  /** All shapes of the collage, with a live preview already applied. */
+  readonly shapes = input.required<readonly CollageShape[]>();
   readonly selection = input<EditorSelection>(null);
-  /** Click on a photo, a text, a helper line, or the empty area (`null`). */
+  /** Click on a photo, a text, a shape, a helper line, or the empty area (`null`). */
   readonly selectionChange = output<EditorSelection>();
   /** A committed move, rotation, resize or crop change (once per gesture, never during it). */
   readonly photoChange = output<PhotoChange>();
   /** A committed move, rotation or box width change of a text (once per gesture, never during it). */
   readonly textChange = output<TextChange>();
+  /** A committed move or rotation of a shape (once per gesture, never during it). */
+  readonly shapeChange = output<ShapeChange>();
   /** A committed drag of a helper line (once per drag, never during it). */
   readonly helperLineChange = output<HelperLineChange>();
   /** Double-click on a text (its id): the owner shows the text for editing. */
   readonly textEditRequest = output<string>();
+  /** Double-click on a shape (its id): the owner shows the shape for editing. */
+  readonly shapeEditRequest = output<string>();
   /**
    * Swap mode: no canvas edits, the selected photo shows only its selection frame and a click on
    * another photo emits `swapTarget`. Pan and zoom stay.
@@ -232,7 +247,7 @@ export class EditorCanvas {
   readonly pickTarget = output<number>();
   /**
    * Position of the selection toolbar in px of this component (bottom centre of the selected
-   * element), or `null` when it must be hidden (no photo or text selected, gesture, crop mode). In swap mode
+   * element), or `null` when it must be hidden (no photo, text or shape selected, gesture, crop mode). In swap mode
    * it is the anchor of the source photo.
    */
   readonly toolbarAnchorChange = output<Point | null>();
@@ -277,6 +292,7 @@ export class EditorCanvas {
       defaultShadow: settings.defaultShadow,
       photos: scenePhotos(this.photos(), collageId),
       texts: sceneTexts(this.texts(), this.photos(), collageId),
+      shapes: sceneShapes(this.shapes(), this.photos(), collageId),
       selection: this.selection(),
       snapTargets: snapTargetsOf(settings),
       helperLines: settings.helperLines.enabled ? settings.helperLines.lines : [],
@@ -390,6 +406,8 @@ export class EditorCanvas {
       onZoomChange: (zoom) => this.zoom.set(zoom),
       onPhotoChange: (id, props) => this.photoChange.emit({ id, props }),
       onTextChange: (id, props) => this.textChange.emit({ id, props }),
+      onShapeChange: (id, props) => this.shapeChange.emit({ id, props }),
+      onShapeEditRequest: (id) => this.shapeEditRequest.emit(id),
       onHelperLineChange: (id, positionMm) => this.helperLineChange.emit({ id, positionMm }),
       onTextEditRequest: (id) => this.textEditRequest.emit(id),
       onCropModeChange: (state) => this.cropMode.set(state),

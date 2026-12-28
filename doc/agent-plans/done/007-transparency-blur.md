@@ -23,7 +23,7 @@ Developer's original wording: "transparent text/borders are fine, now they shoul
 - Same result in the editor, the PNG/JPG export and the collage thumbnail.
 
 **Out of scope:**
-- Blur behind photo corners, shapes (plan [004-geometric-shapes.md](../004-geometric-shapes.md)), page
+- Blur behind photo corners, shapes (plan [004-geometric-shapes.md](004-geometric-shapes.md)), page
   background overlay.
 - Fixing the other known limitations of 001 when blur = 0 (photo shadow helper rect shows through a
   transparent border; the outline of a transparent text casts no shadow).

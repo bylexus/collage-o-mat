@@ -21,9 +21,12 @@ import {
   sceneBackground,
   ScenePhoto,
   scenePhotos,
+  SceneShape,
+  sceneShapes,
   SceneText,
   sceneTexts,
 } from './scene';
+import { ShapeView } from './shape-view';
 import { textFontFace, TextView } from './text-view';
 import { frameBounds, rectsOverlap } from './viewport';
 
@@ -46,7 +49,7 @@ function loadedOrLoad(
 /** Photo id → loaded source image. */
 type LoadedImages = ReadonlyMap<number, HTMLImageElement>;
 
-/** The loaded source images of the scene: photos (also of text fills) and bg photo (`null`: none). */
+/** The loaded source images of the scene: photos (also of image fills) and bg photo (`null`: none). */
 interface SceneImages {
   photos: LoadedImages;
   background: HTMLImageElement | null;
@@ -56,9 +59,9 @@ interface SceneImages {
  * Renders the page (only the page area, no selection, no workspace) at `options.dpi` and encodes it
  * as PNG or JPG. Rejects with `ExportError` (`tooLarge`, `browserLimit`, `imageLoad`).
  *
- * Steps: size check → load the photo images (also of text fills), the bg photo image and the text
+ * Steps: size check → load the photo images (also of image fills), the bg photo image and the text
  * fonts → draw the scene with the editor's
- * views (`PhotoView`, `TextView`) on an offscreen Konva stage of exactly the image size → encode.
+ * views (`PhotoView`, `TextView`, `ShapeView`) on an offscreen Konva stage of exactly the image size → encode.
  * Elements beside the page are outside the canvas and so not in the image; photos that do not
  * touch the page are not even loaded.
  */
@@ -85,10 +88,7 @@ export const THUMBNAIL_JPEG_QUALITY = 0.8;
  * also for the bg photo, e.g. `EditorCanvas.loadedImages()`); they are only drawn. Images that are
  * missing or not loaded are loaded as in the export. Rejects with `ExportError`.
  */
-export function renderThumbnail(
-  content: ExportContent,
-  images?: PreloadedImages,
-): Promise<Blob> {
+export function renderThumbnail(content: ExportContent, images?: PreloadedImages): Promise<Blob> {
   const { widthMm, heightMm } = content.settings.page;
   const scale = THUMBNAIL_MAX_EDGE_PX / Math.max(widthMm, heightMm);
   const size: PixelSize = {
@@ -101,7 +101,7 @@ export function renderThumbnail(
 /**
  * Core of the page rendering: the export scene at exactly `size` px, encoded as `mimeType`.
  * Steps: load the images that are not in `preloaded` (or not loaded there), load the text fonts →
- * draw the scene with the editor's views (`PhotoView`, `TextView`) on an offscreen Konva stage →
+ * draw the scene with the editor's views (`PhotoView`, `TextView`, `ShapeView`) on an offscreen Konva stage →
  * encode.
  */
 async function renderScene(
@@ -144,6 +144,7 @@ function exportScene(content: ExportContent): Scene {
       rectsOverlap(frameBounds(photo.props), page),
     ),
     texts: sceneTexts(content.texts, content.photos, content.collageId),
+    shapes: sceneShapes(content.shapes, content.photos, content.collageId),
     selection: null,
     snapTargets: null,
     helperLines: [],
@@ -153,10 +154,10 @@ function exportScene(content: ExportContent): Scene {
 /** A photo source file to load. */
 type PhotoFile = Pick<ScenePhoto, 'id' | 'url'>;
 
-/** The source files of the drawn photos and of the text image fills, each photo once. */
+/** The source files of the drawn photos and of the image fills, each photo once. */
 function photoFiles(scene: Scene): PhotoFile[] {
   const urls = new Map(scene.photos.map((photo) => [photo.id, photo.url]));
-  for (const { imageFile } of scene.texts) {
+  for (const { imageFile } of [...scene.texts, ...scene.shapes]) {
     if (imageFile) {
       urls.set(imageFile.photoId, imageFile.url);
     }
@@ -244,7 +245,7 @@ function createStage(size: PixelSize): Konva.Stage {
 }
 
 /**
- * Draws page background, photos and texts (stacked by `props.z`) into the layer. The stage scale
+ * Draws page background, photos, texts and shapes (stacked by `props.z`) into the layer. The stage scale
  * is px per mm per axis, so the page fills the image exactly (both scales are `dpi / 25.4` up to
  * the rounding of the pixel size).
  */
@@ -258,11 +259,17 @@ function drawScene(layer: Konva.Layer, scene: Scene, images: SceneImages, size: 
   background.update(scene.page, scene.background);
   layer.add(background.group);
   for (const element of elementsByZ(scene)) {
-    layer.add(
-      element.kind === 'photo'
-        ? photoGroup(element.photo, scene, images.photos)
-        : textGroup(element.text, scene, images.photos),
-    );
+    switch (element.kind) {
+      case 'photo':
+        layer.add(photoGroup(element.photo, scene, images.photos));
+        break;
+      case 'text':
+        layer.add(textGroup(element.text, scene, images.photos));
+        break;
+      case 'shape':
+        layer.add(shapeGroup(element.shape, scene, images.photos));
+        break;
+    }
   }
   layer.draw();
 }
@@ -296,6 +303,15 @@ function textGroup(text: SceneText, scene: Scene, images: LoadedImages): Konva.G
   const image = text.imageFile ? images.get(text.imageFile.photoId) : undefined;
   view.setImage(image ?? null);
   view.relayout();
+  return view.group;
+}
+
+/** A static shape view with the loaded image of its image fill. */
+function shapeGroup(shape: SceneShape, scene: Scene, images: LoadedImages): Konva.Group {
+  const view = new ShapeView(shape.id);
+  view.update(shape.props, scene.page);
+  const image = shape.imageFile ? images.get(shape.imageFile.photoId) : undefined;
+  view.setImage(image ?? null);
   return view.group;
 }
 

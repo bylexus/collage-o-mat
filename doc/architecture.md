@@ -541,12 +541,12 @@ Angular i18n (`i18n="@@<feature>.<key>"`, `$localize`). One bundle; the translat
 | `src/app/core/desktop-links.ts` | `openExternalLinksInBrowser`: desktop mode only, registered once by the root `App` component. One document click listener: a click on an `<a>` (`closest('a')`) with an absolute `http` / `https` URL to another origin, or with `target="_blank"`, → `preventDefault()` + `DesktopApi.openUrl` (system browser; errors only `console.warn`). Router links (same origin) stay in the app. *Why:* the webview opens no new windows |
 | `src/app/core/webauthn.ts` | Small wrapper of the WebAuthn browser API with the browser JSON helpers (`PublicKeyCredential.parseCreationOptionsFromJSON` / `parseRequestOptionsFromJSON`, `credential.toJSON()`), no library: `isWebAuthnSupported()`, `createPasskeyCredential(options)`, `getPasskeyAssertion(options)` (both resolve `null` on cancel: `NotAllowedError`, `AbortError`), `isCancelError`, `isAlreadyRegisteredError` (`InvalidStateError`). `AuthService.loginWithPasskey(username?)` uses it |
 | `src/app/core/i18n/` | UI language: supported languages, resolution, loading of translations and locale data (see [UI language](#ui-language-runtime-i18n)) |
-| `src/app/core/models/` | Typed DTOs (incl. `api-error.ts`: error body) and JSON props models (`collage.ts`, `photo.ts`, `text.ts`, `shadow.ts`, `layout.ts`); connector DTOs (`connector.ts`, `immich.ts`, `synology.ts`, `google-photos.ts`), passkey DTOs (`passkey.ts`) and the neutral import types `SourceAlbum`, `SourceAsset`, `SourceAssetPage` (`source.ts`) |
+| `src/app/core/models/` | Typed DTOs (incl. `api-error.ts`: error body) and JSON props models (`collage.ts`, `photo.ts`, `text.ts`, `shape.ts`, `shadow.ts`, `layout.ts`); connector DTOs (`connector.ts`, `immich.ts`, `synology.ts`, `google-photos.ts`), passkey DTOs (`passkey.ts`) and the neutral import types `SourceAlbum`, `SourceAsset`, `SourceAssetPage` (`source.ts`) |
 | `src/app/features/editor/` | Editor page and store (`editor.store.ts`), undo history, auto save, thumbnail job (`thumbnail-updater.ts`) and leave guard (`editor-leave.guard.ts`) |
 | `features/editor/canvas/` | Konva rendering, transformers, crop mode, viewport, export renderer, adjusted/blurred image copies, `backdrop-blur.ts` (frosted glass, see [Backdrop blur](#data-model)) |
 | `features/editor/arrange/` | Pure arrangement functions (grid, center with its layouts blocks / masonry / grid, random heap, masonry, blocks, lanes, justified lines) |
-| `features/editor/toolbar/` | `SelectionToolbar`: floating toolbar below the selected photo or text (anchor from `CollageRenderer`, hidden during gestures, crop mode and a drag from the photo stash, only the Swap button in swap mode); actions and movable CDK overlay popovers; the text popover starts the photo pick mode (see Image fill) |
-| `features/editor/photo-panel/`, `text-panel/` | Popover sections of the selection toolbar (photo: border, shadow, adjustments, frame ratio; text: edit, outline, shadow) |
+| `features/editor/toolbar/` | `SelectionToolbar`: floating toolbar below the selected photo, text or shape (anchor from `CollageRenderer`, hidden during gestures, crop mode and a drag from the photo stash, only the Swap button in swap mode); actions and movable CDK overlay popovers; the text and shape popovers start the photo pick mode (see Image fill) |
+| `features/editor/photo-panel/`, `text-panel/`, `shape-panel/` | Popover sections of the selection toolbar (photo: border, shadow, adjustments, frame ratio; text: edit, outline, shadow; shape: edit, border, shadow) |
 | `features/editor/settings-panel/` | Collage settings in the left panel, grouped in an accordion (tab "Settings" of the side panel) |
 | `features/editor/sidebar/` | Resize handle and width of the side panel (see [Photo stash and canvas](#photo-stash-and-canvas)) |
 | `features/editor/photo-stash/` | `PhotoStash` (tab "Photos" of the side panel), see [Photo stash and canvas](#photo-stash-and-canvas) |
@@ -626,12 +626,13 @@ All tables have `created_at`, `updated_at` (except `passkeys`: `created_at` only
 | `user_avatars` | `user_id` PK + FK (`ON DELETE CASCADE`), `data` BLOB (JPEG, square, ≤ 500×500 px), `mime_type`. Own table, because `RequireAuth` loads the `users` row on each request |
 | `collages` | `id`, `user_id` FK, `name`, `settings` JSON, `thumbnail_updated_at` (nullable; version of the file `<DATA_DIR>/thumbs/<id>.jpg`, null = no thumbnail; set by the thumbnail upload without a change of `updated_at`) |
 | `collage_texts` | `id` (UUID from frontend), `collage_id` FK, `props` JSON (`TextProps`; `imageFill.photoId` refers to a photo of the collage, no FK) |
+| `collage_shapes` | `id` (UUID from frontend), `collage_id` FK, `props` JSON (`ShapeProps`; `imageFill.photoId` as for texts) |
 | `connectors` | `id`, `user_id` FK, `type` (`immich`, `synology`, `googlephotos`), `name`, `config` (encrypted JSON) |
 | `photos` | `id`, `collage_id` FK, `connector_id` (NULL for uploads and photo copies), `source_asset_id` (Immich id, Synology item id, `s:<albumId>:<itemId>` for a Synology shared album photo, `t:<itemId>` for a Synology Shared Space photo, Google media item id, or `sha256:<hex>`), `file_name`, `size_bytes` (bytes of the stored file, default 0), `mime_type`, `width_px`, `height_px`, `props` JSON |
 
 Units: page and element geometry in mm (frame centre `cxMm/cyMm`, rotation around the centre), font size
-in pt, crop as normalized rectangle (0..1) of the source image. `z` is shared between photos and texts.
-A re-arrangement (see [Photo stash and canvas](#photo-stash-and-canvas)) puts all texts in front of the photos (their own order stays).
+in pt, crop as normalized rectangle (0..1) of the source image. `z` is shared between photos, texts and shapes.
+A re-arrangement (see [Photo stash and canvas](#photo-stash-and-canvas)) puts all texts in front of the photos (their own order stays) and does not change shapes.
 The centre of a crop is the image point at the frame centre. `width * widthPx` and `height * heightPx` are
 the visible frame sides in source px along the frame axes. With an image rotation the rectangle is turned
 around its centre, so `x` / `y` can be negative and `width` / `height` greater than 1.
@@ -660,8 +661,8 @@ soft shadow (black, 35 %, blur 8 % / offset 3 % of the leg, down-right). With co
 reports the frame as its client rect (`PhotoGroup` in `photo-view.ts`), so the selection handles,
 resize snapping and the toolbar anchor use the frame only, as for the other types. `BorderFields`
 (type select + fields of the type) is used in the Border settings and in the photo border popover. An own
-`shadow` with `enabled: false` = no shadow for this photo. Texts and photos use the same `Shadow` type.
-`Shadow.spreadMm` (missing = 0, 0-20 mm, photos only; the text shadow form has no Spread field) enlarges
+`shadow` with `enabled: false` = no shadow for this photo. Texts, photos and shapes use the same `Shadow` type.
+`Shadow.spreadMm` (missing = 0, 0-20 mm, photos and shapes; the text shadow form has no Spread field) enlarges
 the photo shadow by this length on each side. The spread rotates with the photo, the offset does not.
 Re-arrange sets new frames but keeps each photo's own border, shadow, adjustment, image rotation and
 mirror (see Photo rotation and mirror).
@@ -701,7 +702,8 @@ Fills (solid colour or gradient): the colour border, the Polaroid card and the t
 in use are kept. Missing values = solid colour and the default gradient (linear, white to black, 180°), set
 by `normalizeFill` (from `normalizeBorder`, `ownBorder` and `normalizeText`): no migration, no backend
 change. The page background has the same `gradient`, but its own `type` (`color`/`gradient`/`image`).
-Text letters can also show a photo: `TextProps` has a `TextFillSettings` (see Image fill); borders cannot.
+Text letters and shapes can also show a photo: their props have an `ElementFillSettings` (see Image fill); borders
+cannot.
 
 - **Drawing:** `geometry/gradient.ts` gives the gradient line or circle of a rect, `canvas/fill-attrs.ts`
   (`fillAttrs`) the Konva fill attributes; used by `PageBackgroundView`, `PhotoView` and `TextView`.
@@ -720,7 +722,8 @@ Text letters can also show a photo: `TextProps` has a `TextFillSettings` (see Im
   blocks a border or text edit only while a linear gradient is in use. Texts also have Image.
 - **Not covered:** text outline and photo corners (solid colour only).
 
-Image fill (text letters as a mask): `TextFillSettings` is a `FillSettings` whose `fillType` can also be
+Image fill (text letters or a shape as a mask; described here for texts, for shapes see Geometric shapes):
+`ElementFillSettings` is a `FillSettings` whose `fillType` can also be
 `image`, plus `imageFill` (`ImageFillSettings`: `photoId` (number or `null`), `zoom` 1..5, `xPercent` /
 `yPercent` 0..100 of the free image space (50 = centre), `opacityPercent` 0..100,
 `blurMm` 0..10). The values of all types are kept. Missing values = no photo, centred, zoom 1, opaque, no blur (`normalizeText`): no migration.
@@ -851,6 +854,30 @@ opaque (all colours in use of the border/card fill, or of the text fill and the 
      editor down.
   7. Not covered: blur behind photo corners, shapes, the page background overlay.
 
+Geometric shapes: ovals, polygons and stars (`ShapeProps` in `core/models/shape.ts`), built like texts: UUID from the
+frontend, saved as a full list with the layout, completed on load by `normalizeShape` (`shape-props.ts`). The type
+(`form.kind`) is fixed; polygons have `corners` (3-24), stars `spikes` (3-50) and `depthPercent` (5-95, inner radius in %
+of the outer radius). Border and shadow are own values of each shape; there are no collage defaults.
+
+- **Contour:** `geometry/shape-contour.ts` (`traceContour`) gives one outline for fill, border, shadow, glass and click
+  area. The regular form (polygon: flat bottom edge; star: first spike up) is stretched to the box, so 4 corners give
+  the exact rectangle. The corner radius applies to all corners after the stretch and is limited per corner.
+- **Drawing:** `canvas/shape-view.ts`, for editor, export and thumbnail. The border is the inner half of a stroke of
+  double width, in an isolated buffer: the fill is cut out below it, so it does not show through a transparent border.
+  `canvas/contour-shadow.ts` draws the shadow (same technique as `rect-shadow.ts`; miter limit 10 for the spread).
+  `canvas/image-pattern.ts` has the photo fill of texts and shapes. The bounds of the group are the box
+  (`canvas/frame-group.ts`, also used by photos).
+- **Resize (photos and shapes):** `canvas/frame-transformer.ts` is the base of the photo and shape handles, with the maths
+  in `geometry/resize-box.ts`. A corner handle follows the pointer (both sides), an edge handle changes one side. Keys on
+  all resize handles: Shift = keep the ratio from before the drag; Cmd (Apple) / Ctrl (others) = regular form (photo:
+  square frame; shape: `regularRatio`, not always a square box), wins over Shift; Alt = around the centre, no snapping.
+  Cmd / Ctrl is also the pan key: `StageNavigator` does not pan if the press is on a resize handle (`ignoresPanKey`). A
+  photo keeps its crop while the ratio is the same; else the crop is computed again as "cover". A change of corners, spikes or depth keeps a regular shape regular (width
+  stays); all other boxes stay (`withShapeForm`).
+- **Blur:** one `backdropBlurMm` for fill and border; its slider is in the edit and in the border popover.
+- **Limitations:** the shadow shows through a transparent shape. A re-arrangement renumbers only the photos, so with
+  more photos than before a shape can be behind some of them.
+
 Photo adjustments: each photo's props can have `adjust` (`brightness`, `contrast` -100..100,
 `tintColor`, `tintStrength` 0..100 %); missing or `null` = none, there is no collage default. They are
 non-destructive: `PhotoView` draws an adjusted copy of the source (`canvas/adjusted-image.ts`, own pixel
@@ -912,8 +939,8 @@ The desktop mode does not register the login, logout, passkey, password, admin a
 | GET, PATCH, DELETE | `/api/collages/{id}` | Load full collage (also `updatedAt` and `thumbnailUpdatedAt`, for the stale check of the thumbnail), rename, delete (rows + photo dir + thumbnail file) |
 | PUT | `/api/collages/{id}/thumbnail` | Set the thumbnail (raw image body `image/jpeg\|png\|webp`, max. 1 MB; re-encoded to JPEG ≤ 512 px) → 204; sets `thumbnailUpdatedAt`, not `updatedAt`; foreign or unknown collage → 404; > 1 MB → 413 |
 | GET | `/api/collages/{id}/thumbnail?v=<unix ms of thumbnailUpdatedAt>` | Thumbnail JPEG (`Cache-Control: private, max-age=31536000, immutable`); foreign collage or no thumbnail → 404 |
-| POST | `/api/collages/{id}/duplicate` | Copy the collage (settings and text props with remapped photo ids, photo rows + files, texts with new ids) in one transaction, then the thumbnail file + `thumbnailUpdatedAt`; skips photos with a missing file (`skippedPhotos`); over the storage limit → 409 |
-| PUT | `/api/collages/{id}/layout` | Save settings + photo props + texts in one transaction |
+| POST | `/api/collages/{id}/duplicate` | Copy the collage (settings, text and shape props with remapped photo ids, photo rows + files, texts and shapes with new ids) in one transaction, then the thumbnail file + `thumbnailUpdatedAt`; skips photos with a missing file (`skippedPhotos`); over the storage limit → 409 |
+| PUT | `/api/collages/{id}/layout` | Save settings + photo props + texts + shapes in one transaction; missing `shapes` = the stored shapes stay (old client) |
 | POST | `/api/collages/{id}/import` | Import connector assets (Immich, Synology or Google Photos; `connectorId`, `assetIds`, `size` = `"preview"` (default) or `"original"`) → `photos`, `skipped`, `previewFallbacks` (original requests that were answered with the preview); over the storage limit → 409 (photos imported before stay) |
 | POST | `/api/collages/{id}/uploads` | Upload one local image (raw body); duplicates are allowed (`skipped` is always 0); over the storage limit → 409 |
 | GET | `/api/collages/{id}/photos/{photoId}/file` | Image bytes (immutable cache) |
@@ -949,7 +976,7 @@ Unknown `/api/...` paths always return a JSON 404 (`notFound`), never the SPA. A
 
 ## Domain terms
 
-- **Collage / Page:** one page (size in mm, DPI for export) with photos and texts, owned by one user.
+- **Collage / Page:** one page (size in mm, DPI for export) with photos, texts and shapes, owned by one user.
 - **Frame:** the rectangle of a photo on the page. **Crop:** the visible part of the source image, along
   the frame axes (turned against the image if the photo is rotated in the frame).
 - **Cover:** crop with the frame aspect, as large as possible at the current image rotation (frame filled,
@@ -985,7 +1012,8 @@ Unknown `/api/...` paths always return a JSON 404 (`notFound`), never the SPA. A
 - **Ceremony (WebAuthn):** one begin/finish pair (registration or login), identified by a `ceremonyId`.
 - **User handle:** `WebAuthnID()` of the user, stored in the passkey: the user ID as 8-byte big-endian.
 - **Passkey-only:** `users.password_login_disabled = true`: the user can sign in only with a passkey.
-- **Layout:** collage settings + all photo props + all texts, saved together.
+- **Layout:** collage settings + all photo props + all texts + all shapes, saved together.
+- **Shape:** an oval, polygon or star on the canvas. **Regular:** all its sides are equal (circle, square, ...).
 - **Drop shadow (photo):** drawn by `shadowCaster` under the clipped photo content (`canvas/photo-view.ts`).
   It is a custom Konva `Shape` without size that draws the frame shape (with its corner radius), enlarged by
   `spreadMm` on each side, fully outside the canvas, so only its shadow is visible (never the shape itself).

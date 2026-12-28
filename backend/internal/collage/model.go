@@ -9,7 +9,7 @@ import (
 	"collageomat/internal/jsoncol"
 )
 
-// Collage is one page of a user with photos and texts. The layout settings
+// Collage is one page of a user with photos, texts and shapes. The layout settings
 // (page size, background, border, arrangement mode, ...) are one JSON
 // document owned by the frontend; the backend only checks that it is a JSON
 // object.
@@ -45,3 +45,19 @@ type CollageText struct {
 
 // TableName sets the table name.
 func (CollageText) TableName() string { return "collage_texts" }
+
+// CollageShape is one geometric shape (oval, polygon, star) of a collage.
+// Like a CollageText, it has a UUID made by the frontend and one JSON props
+// document (form, fill, border, shadow, position, z, ...) owned by the
+// frontend; the backend only checks that it is a JSON object.
+type CollageShape struct {
+	ID        string       `gorm:"primaryKey;size:64"`
+	CollageID uint         `gorm:"not null;index"`
+	Collage   Collage      `gorm:"constraint:OnDelete:CASCADE"`
+	Props     jsoncol.JSON `gorm:"not null"`
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+// TableName sets the table name.
+func (CollageShape) TableName() string { return "collage_shapes" }

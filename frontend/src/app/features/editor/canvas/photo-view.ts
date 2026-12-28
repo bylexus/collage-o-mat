@@ -4,9 +4,7 @@ import { Image as KonvaImage } from 'konva/lib/shapes/Image';
 import { Line as KonvaLine } from 'konva/lib/shapes/Line';
 import { Rect as KonvaRect } from 'konva/lib/shapes/Rect';
 import type { Context } from 'konva/lib/Context';
-import type { GetClientRectConfig } from 'konva/lib/Node';
 import { Shape } from 'konva/lib/Shape';
-import type { IRect } from 'konva/lib/types';
 import { BorderSettings, defaultCollageSettings, PageSize } from '../../../core/models/collage';
 import { imageOrientation } from '../../../core/models/photo';
 import type {
@@ -28,6 +26,7 @@ import { adjustedImage, isNeutralAdjust } from './adjusted-image';
 import { BackdropBlur } from './backdrop-blur';
 import { DRAG_THRESHOLD_PX } from './canvas-theme';
 import { fillAttrs } from './fill-attrs';
+import { FrameGroup } from './frame-group';
 import { isLoaded } from './image-cache';
 import { drawnPart, imagePlacement } from './image-placement';
 import type { ImageLayout } from './image-placement';
@@ -47,27 +46,6 @@ const FALLBACK_BORDER = defaultCollageSettings().defaultBorder;
  * not rotated with the frame, same as the photo drop shadow).
  */
 const CORNER_SHADOW = { color: '#000000', opacity: 0.35, blur: 0.08, offset: 0.03 } as const;
-
-/**
- * Outer group of a `PhotoView`. Konva measures a group by its children and ignores clips; photo
- * corners stick out of the frame, and so does the node of a rotated or mirrored image (it is the
- * whole source image). In these cases the group reports `frameBounds` (frame-local mm, without
- * shadows) instead. The selection transformer (box, handles, resize snapping and
- * scaling) and `bottomCentreOf` then see the frame only, as for the other border types. Measuring
- * for drawing (`_forDrawing`, isolated groups) keeps Konva's own result.
- */
-class PhotoGroup extends Konva.Group {
-  /** Rect to report as bounds in frame-local mm; `null` = Konva's measurement of the children. */
-  frameBounds: IRect | null = null;
-
-  override getClientRect(config: GetClientRectConfig = {}): IRect {
-    const bounds = this.frameBounds;
-    if (!bounds || config._forDrawing) {
-      return super.getClientRect(config);
-    }
-    return config.skipTransform ? { ...bounds } : this._transformedRect(bounds, config.relativeTo);
-  }
-}
 
 /** The photo group that contains the node (or is the node), or `null`. */
 export function photoGroupOf(node: Konva.Node): Konva.Node | null {
@@ -147,12 +125,12 @@ export interface FrameTransform {
  * cost) when the border has no blur.
  *
  * Frame-local coordinates are mm with the origin at the top-left frame corner (both groups).
- * The outer group is a `PhotoGroup`: with photo corners or a rotated / mirrored image its bounds
+ * The outer group is a `FrameGroup`: with photo corners or a rotated / mirrored image its bounds
  * (selection handles, `bottomCentreOf`) are the frame, without the parts outside it.
  */
 export class PhotoView {
   /** Outer group: position, rotation, drag (the node all other code uses). */
-  readonly group: PhotoGroup;
+  readonly group: FrameGroup;
   /** Inner group clipped to the frame (with its corner radius). */
   private readonly content: Konva.Group;
   /** Group of the image, clipped to the area inside the border (with its corner radius). */
@@ -201,7 +179,7 @@ export class PhotoView {
     readonly id: number,
     events?: PhotoViewEvents,
   ) {
-    this.group = new PhotoGroup({
+    this.group = new FrameGroup({
       name: PHOTO_NAME,
       draggable: events !== undefined,
       dragDistance: DRAG_THRESHOLD_PX,

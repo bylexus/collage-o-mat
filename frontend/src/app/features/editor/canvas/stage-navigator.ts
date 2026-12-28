@@ -1,7 +1,7 @@
 // Pan and zoom of the editor stage. Plain class without Angular; owned by `CollageRenderer`.
 import type Konva from 'konva/lib/Core';
 import type { KonvaEventObject } from 'konva/lib/Node';
-import { isApplePlatform } from '../platform';
+import { primaryModifierKey } from '../platform';
 import { pointInElement } from './pointer';
 import type { PressGestureTracker } from './press-gesture';
 import {
@@ -52,6 +52,11 @@ export interface StageNavigatorOptions {
    * `null`.
    */
   hoverCursor?: (target: Konva.Node) => string | null;
+  /**
+   * True if a press with the pan key held at this point (container px) belongs to the element there
+   * (resize handles: the key gives the regular form) and does not pan.
+   */
+  ignoresPanKey?: (point: Point) => boolean;
 }
 
 /** A press of the primary button that can become a pan (empty workspace, or pan key held). */
@@ -74,8 +79,8 @@ interface PressGesture {
  * - Dragging the empty workspace (page included, photos excluded) pans; the cursor shows grab /
  *   grabbing. A press without movement stays a click (a pan is marked in `PressGestureTracker`).
  * - Dragging with the pan key held (Cmd on Apple platforms, else Ctrl) pans from everywhere, also over
- *   photos, texts, handles and in crop mode. Konva does not get such a press, so it selects and moves
- *   nothing; without movement it does nothing.
+ *   photos, texts and in crop mode, but not on the resize handles (`ignoresPanKey`). Konva does not get
+ *   such a press, so it selects and moves nothing; without movement it does nothing.
  * - Zoom buttons zoom around the view centre.
  * - Resize: until the user moves the view (and again after each "zoom to fit") the content is
  *   fitted again; after a manual pan or zoom, the zoom stays and the view centre stays in place.
@@ -86,6 +91,8 @@ export class StageNavigator {
   private fitted = false;
   /** True when the user panned or zoomed since the last "zoom to fit". */
   private navigated = false;
+  /** The latest press with the pan key is one for the element below (see `ignoresPanKey`). */
+  private panKeyIgnored = false;
 
   constructor(
     private readonly stage: Konva.Stage,
@@ -209,15 +216,23 @@ export class StageNavigator {
   /** A press with the pan key held: pans, whatever is below the pointer. */
   private readonly onPanKeyPointerDown = (event: PointerEvent): void => {
     if (event.button === PRIMARY_BUTTON && isPanKeyHeld(event)) {
+      this.panKeyIgnored =
+        this.options.ignoresPanKey?.(pointInElement(this.container, event)) ?? false;
+      if (this.panKeyIgnored) {
+        return;
+      }
       event.stopPropagation();
       this.startPress(event);
     }
   };
 
-  /** Keeps the mouse / touch event of a press with the pan key from Konva (no drag, no click). */
+  /**
+   * Keeps the mouse / touch event of a press with the pan key from Konva (no drag, no click). It comes
+   * after the `pointerdown` of the same press.
+   */
   private readonly onPanKeyPress = (event: MouseEvent | TouchEvent): void => {
     const primary = !('button' in event) || event.button === PRIMARY_BUTTON;
-    if (primary && isPanKeyHeld(event)) {
+    if (primary && isPanKeyHeld(event) && !this.panKeyIgnored) {
       event.stopPropagation();
     }
   };
@@ -311,7 +326,7 @@ function wheelDeltaPx(delta: number, deltaMode: number, pagePx: number): number 
 
 /** True if the key that pans from everywhere is held: Cmd on Apple platforms, Ctrl on others. */
 function isPanKeyHeld(event: MouseEvent | TouchEvent): boolean {
-  return isApplePlatform() ? event.metaKey : event.ctrlKey;
+  return event[primaryModifierKey()];
 }
 
 function clientPoint(event: MouseEvent): Point {

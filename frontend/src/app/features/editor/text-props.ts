@@ -2,11 +2,11 @@
 import {
   defaultGradient,
   defaultImageFill,
-  normalizeTextFill,
+  normalizeElementFill,
   PageSize,
 } from '../../core/models/collage';
 import type { CollageText, TextOutline, TextProps } from '../../core/models/text';
-import { sameTextFill } from './fill';
+import { sameElementFill } from './fill';
 import { sameShadow } from './shadow';
 
 /** Width of the text box of a new text as part of the page width. */
@@ -56,13 +56,13 @@ export function normalizeText(text: CollageText): CollageText {
   const { props } = text;
   const blurMm: unknown = props.backdropBlurMm;
   const hasBlur = typeof blurMm === 'number' && Number.isFinite(blurMm);
-  const fill = normalizeTextFill(props, {
+  const fill = normalizeElementFill(props, {
     fillType: 'color',
     color: '#000000',
     gradient: defaultGradient(),
     imageFill: defaultImageFill(),
   });
-  if (hasBlur && props.gradient && props.imageFill && sameTextFill(fill, props)) {
+  if (hasBlur && props.gradient && props.imageFill && sameElementFill(fill, props)) {
     return text;
   }
   return { ...text, props: { ...props, ...fill, backdropBlurMm: hasBlur ? blurMm : 0 } };
@@ -80,7 +80,7 @@ export function sameTextProps(a: TextProps, b: TextProps): boolean {
     (a.text === b.text &&
       a.fontFamily === b.fontFamily &&
       a.fontSizePt === b.fontSizePt &&
-      sameTextFill(a, b) &&
+      sameElementFill(a, b) &&
       a.bold === b.bold &&
       a.italic === b.italic &&
       a.align === b.align &&

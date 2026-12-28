@@ -1,4 +1,4 @@
-// Konva fill attributes of a solid or gradient fill. Pure: no Angular, no Konva nodes.
+// Konva fill attributes and canvas paint of a solid or gradient fill. Pure: no Angular, no Konva nodes.
 import type { ShapeConfig } from 'konva/lib/Shape';
 import type { FillSettings } from '../../../core/models/collage';
 import { linearGradientLine, radialGradientCircle } from '../geometry/gradient';
@@ -39,4 +39,33 @@ export function fillAttrs(fill: FillSettings, area: Rect, radialStartRadius = 0)
     fillLinearGradientEndPoint: end,
     fillLinearGradientColorStops: colorStops,
   };
+}
+
+/**
+ * The paint of `fill` for plain canvas drawing, e.g. the stroke of a shape border (Konva has no
+ * radial gradient for strokes): the colour, or a gradient across `area` like `fillAttrs`.
+ */
+export function fillPaint(
+  context: Pick<CanvasRenderingContext2D, 'createLinearGradient' | 'createRadialGradient'>,
+  fill: FillSettings,
+  area: Rect,
+  radialStartRadius = 0,
+): string | CanvasGradient {
+  if (fill.fillType === 'color') {
+    return fill.color;
+  }
+  const { kind, from, to, angleDeg } = fill.gradient;
+  let gradient: CanvasGradient;
+  if (kind === 'radial') {
+    const { center, radius } = radialGradientCircle(area);
+    const startRadius = clamp(radialStartRadius, 0, radius);
+    const { x, y } = center;
+    gradient = context.createRadialGradient(x, y, startRadius, x, y, radius);
+  } else {
+    const { start, end } = linearGradientLine(area, angleDeg);
+    gradient = context.createLinearGradient(start.x, start.y, end.x, end.y);
+  }
+  gradient.addColorStop(0, from);
+  gradient.addColorStop(1, to);
+  return gradient;
 }

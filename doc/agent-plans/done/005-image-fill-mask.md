@@ -18,7 +18,7 @@ transparency of the image"
 **In scope:** image fill of overlay texts: select the photo by a click on the page, zoom, position, opacity,
 blur behind transparent letters, export, thumbnail, duplicate, undo / redo, German texts.
 
-**Out of scope:** geometric shapes (they do not exist yet; [004-geometric-shapes.md](../004-geometric-shapes.md)
+**Out of scope:** geometric shapes (they do not exist yet; [004-geometric-shapes.md](004-geometric-shapes.md)
 adds the image fill to them later with the same types), photo borders and Polaroid cards, photos that are
 hidden from the page, a separate upload for fill images, a crop mode for the letters on the canvas.
 

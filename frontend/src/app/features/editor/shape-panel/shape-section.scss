@@ -1,0 +1,17 @@
+// Shared layout of the shape sections in the selection toolbar popovers.
+@use '../fields/panel-section';
+@use '../fields/panel-heading';
+
+.slider {
+  display: flex;
+  flex-direction: column;
+}
+
+.slider-label {
+  font: var(--mat-sys-body-medium);
+}
+
+mat-slider {
+  width: 100%;
+  margin: 0;
+}

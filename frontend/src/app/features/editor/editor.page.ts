@@ -5,15 +5,7 @@ import {
   ComponentType,
   ConnectedPosition,
 } from '@angular/cdk/overlay';
-import {
-  Component,
-  computed,
-  DestroyRef,
-  effect,
-  inject,
-  signal,
-  viewChild,
-} from '@angular/core';
+import { Component, computed, DestroyRef, effect, inject, signal, viewChild } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDividerModule } from '@angular/material/divider';
 import { MatDialog } from '@angular/material/dialog';
@@ -155,6 +147,12 @@ export class EditorPage {
    */
   protected readonly pendingTextEdit = signal<TextEditRequest | null>(null);
 
+  /**
+   * Shape whose "Edit shape" popover the selection toolbar opens as soon as it shows the shape
+   * (double-click, end of the pick mode), as `pendingTextEdit`.
+   */
+  protected readonly pendingShapeEdit = signal<string | null>(null);
+
   protected readonly pageLabel = computed(() => {
     const settings = this.store.settings();
     return settings ? pageLabel(settings.page, settings.displayUnit) : '';
@@ -185,6 +183,7 @@ export class EditorPage {
   protected readonly redoLabel = $localize`:@@editor.redo:Redo (${this.shortcuts.redo}:shortcut:)`;
   protected readonly exportLabel = $localize`:@@editor.export.button:Export`;
   protected readonly addTextLabel = $localize`:@@editor.text.addButton:Add text`;
+  protected readonly addShapeLabel = $localize`:@@editor.shape.addButton:Add shape`;
   protected readonly importLabel = $localize`:@@editor.importMenu.button:Import`;
   protected readonly snapGridLabel = $localize`:@@editor.snapGrid.button:Snap grid`;
   protected readonly helperLinesLabel = $localize`:@@editor.helperLines.button:Helper lines`;
@@ -297,16 +296,21 @@ export class EditorPage {
   });
 
   /**
-   * Id of the text of the pick mode (the selected text when the mode started), or `null`. Reset by
-   * the auto-end effect (see constructor), so the mode cannot come back. Swap and pick mode need a
-   * different selection (photo / text), so they are never on together.
+   * Text or shape of the pick mode (the selected element when the mode started), or `null`. Reset
+   * by the auto-end effect (see constructor), so the mode cannot come back. Swap and pick mode need
+   * a different selection (photo / text or shape), so they are never on together.
    */
-  private readonly pickTextId = signal<string | null>(null);
+  private readonly pickElement = signal<{ kind: 'text' | 'shape'; id: string } | null>(null);
 
-  /** Pick mode (click on a photo sets the fill photo) is on: its text is still selected. */
+  /** Pick mode (click on a photo sets the fill photo) is on: its element is still selected. */
   protected readonly picking = computed(() => {
-    const textId = this.pickTextId();
-    return textId !== null && this.store.selectedText()?.id === textId;
+    const element = this.pickElement();
+    if (element === null) {
+      return false;
+    }
+    const selected =
+      element.kind === 'text' ? this.store.selectedText() : this.store.selectedShape();
+    return selected?.id === element.id;
   });
 
   constructor() {
@@ -317,6 +321,13 @@ export class EditorPage {
         this.pendingTextEdit.set(null);
       }
     });
+    // A pending "Edit shape" request ends when its shape is no longer selected.
+    effect(() => {
+      const pending = this.pendingShapeEdit();
+      if (pending !== null && this.store.selectedShape()?.id !== pending) {
+        this.pendingShapeEdit.set(null);
+      }
+    });
     // Auto-end of the swap mode: the selection is no longer the placed source photo (e.g. "Add
     // text", delete, undo/redo).
     effect(() => {
@@ -324,10 +335,10 @@ export class EditorPage {
         this.swapSourceId.set(null);
       }
     });
-    // Auto-end of the pick mode: the text is no longer selected (e.g. "Add text", undo/redo).
+    // Auto-end of the pick mode: the element is no longer selected (e.g. "Add text", undo/redo).
     effect(() => {
-      if (this.pickTextId() !== null && !this.picking()) {
-        this.pickTextId.set(null);
+      if (this.pickElement() !== null && !this.picking()) {
+        this.pickElement.set(null);
       }
     });
     // The thumbnail job draws the images that the canvas has loaded already.
@@ -602,8 +613,8 @@ export class EditorPage {
   }
 
   /**
-   * Starts the pick mode for the selected text, or ends it. The text can be gone already: the
-   * commit before the start deletes a text without visible characters.
+   * Starts the pick mode for the selected text or shape, or ends it. A text can be gone already:
+   * the commit before the start deletes a text without visible characters.
    */
   protected togglePickPhoto(): void {
     if (this.picking()) {
@@ -611,19 +622,28 @@ export class EditorPage {
       return;
     }
     const text = this.store.selectedText();
+    const shape = this.store.selectedShape();
     if (text) {
       this.pendingTextEdit.set(null);
-      this.pickTextId.set(text.id);
+      this.pickElement.set({ kind: 'text', id: text.id });
+    } else if (shape) {
+      this.pendingShapeEdit.set(null);
+      this.pickElement.set({ kind: 'shape', id: shape.id });
     }
   }
 
-  /** Pick mode: a photo was clicked; it becomes the fill photo of the text and the mode ends. */
+  /** Pick mode: a photo was clicked; it becomes the fill photo of the element and the mode ends. */
   protected pickFillPhoto(photoId: number): void {
-    const textId = this.pickTextId();
-    if (textId !== null && this.picking()) {
-      this.store.setTextFillPhoto(textId, photoId);
-      this.endPick();
+    const element = this.pickElement();
+    if (element === null || !this.picking()) {
+      return;
     }
+    if (element.kind === 'text') {
+      this.store.setTextFillPhoto(element.id, photoId);
+    } else {
+      this.store.setShapeFillPhoto(element.id, photoId);
+    }
+    this.endPick();
   }
 
   /**
@@ -657,6 +677,12 @@ export class EditorPage {
   protected editText(id: string): void {
     this.store.select({ kind: 'text', id });
     this.pendingTextEdit.set({ id, focus: true });
+  }
+
+  /** Double-click on a shape: selects it and opens its "Edit shape" popover. */
+  protected editShape(id: string): void {
+    this.store.select({ kind: 'shape', id });
+    this.pendingShapeEdit.set(id);
   }
 
   /** Keyboard shortcuts of the editor. */
@@ -696,7 +722,7 @@ export class EditorPage {
   }
 
   /**
-   * Deletes the selected element (one undo step): a helper line or a text is removed, a photo goes
+   * Deletes the selected element (one undo step): a helper line, text or shape is removed, a photo goes
    * to the stash (the photo itself is never deleted). Returns false if there is nothing to delete
    * (also for a photo that is only in the stash), while the element is dragged, rotated or resized,
    * or while the crop mode is on (no anchor).
@@ -717,6 +743,11 @@ export class EditorPage {
     const text = this.store.selectedText();
     if (text) {
       this.store.deleteText(text.id);
+      return true;
+    }
+    const shape = this.store.selectedShape();
+    if (shape) {
+      this.store.deleteShape(shape.id);
       return true;
     }
     const photo = this.store.selectedPhoto();
@@ -746,7 +777,9 @@ export class EditorPage {
         }),
       ]);
       if (result === 'timeout') {
-        console.warn(`Editor leave: save and thumbnail update not done after ${LEAVE_TIMEOUT_MS} ms`);
+        console.warn(
+          `Editor leave: save and thumbnail update not done after ${LEAVE_TIMEOUT_MS} ms`,
+        );
       }
     } catch (err) {
       console.warn('Editor leave: save and thumbnail update failed', err);
@@ -769,12 +802,14 @@ export class EditorPage {
     }
   }
 
-  /** Ends the pick mode and opens the "Edit text" popover again, without the focus in the text. */
+  /** Ends the pick mode and opens the edit popover again (text: without the focus in the text). */
   private endPick(): void {
-    const id = this.pickTextId();
-    this.pickTextId.set(null);
-    if (id !== null) {
-      this.pendingTextEdit.set({ id, focus: false });
+    const element = this.pickElement();
+    this.pickElement.set(null);
+    if (element?.kind === 'text') {
+      this.pendingTextEdit.set({ id: element.id, focus: false });
+    } else if (element) {
+      this.pendingShapeEdit.set(element.id);
     }
   }
 

@@ -40,8 +40,8 @@ const FRAME_CENTER: Readonly<NormalizedPoint> = { x: 0.5, y: 0.5 };
 
 /**
  * Applies a moved/rotated/resized frame to the props.
- * - `keepAspect` (corner handles): the crop stays the same.
- * - otherwise (edge handles, frame aspect changed): the crop is recomputed as "cover" around the current
+ * - `keepAspect` (move, rotation, resize with the same aspect): the crop stays the same.
+ * - otherwise (frame aspect changed): the crop is recomputed as "cover" around the current
  *   crop centre, so the frame stays filled.
  * z and border are kept.
  *

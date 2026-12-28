@@ -28,6 +28,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { BorderSettings } from '../../../core/models/collage';
 import { Photo, PhotoAdjust } from '../../../core/models/photo';
 import type { Shadow } from '../../../core/models/shadow';
+import type { CollageShape, ShapeProps } from '../../../core/models/shape';
 import { CollageText, TextProps } from '../../../core/models/text';
 import { FrameRatio } from '../geometry/frame-ratio';
 import { LengthUnit } from '../geometry/length-unit';
@@ -35,12 +36,15 @@ import { PhotoAdjustSection } from '../photo-panel/photo-adjust-section';
 import { PhotoBorderSection } from '../photo-panel/photo-border-section';
 import { PhotoFrameRatioSection } from '../photo-panel/photo-frame-ratio-section';
 import { PhotoShadowSection } from '../photo-panel/photo-shadow-section';
+import { ShapeBorderSection } from '../shape-panel/shape-border-section';
+import { ShapeEditSection } from '../shape-panel/shape-edit-section';
+import { ShapeShadowSection } from '../shape-panel/shape-shadow-section';
 import { TextEditSection } from '../text-panel/text-edit-section';
 import { TextOutlineSection } from '../text-panel/text-outline-section';
 import { TextShadowSection } from '../text-panel/text-shadow-section';
 
 /** Kind of the selected element the toolbar is for. */
-export type SelectionToolbarKind = 'photo' | 'text';
+export type SelectionToolbarKind = 'photo' | 'text' | 'shape';
 
 /** Request to open the "Edit text" popover of a text. */
 export interface TextEditRequest {
@@ -57,7 +61,10 @@ type ToolbarPopoverId =
   | 'photoAdjust'
   | 'textEdit'
   | 'textOutline'
-  | 'textShadow';
+  | 'textShadow'
+  | 'shapeEdit'
+  | 'shapeBorder'
+  | 'shapeShadow';
 
 /** The open popover and the toolbar button it is connected to. */
 interface OpenPopover {
@@ -114,6 +121,9 @@ const POPOVER_POSITIONS: ConnectedPosition[] = [
     PhotoBorderSection,
     PhotoFrameRatioSection,
     PhotoShadowSection,
+    ShapeBorderSection,
+    ShapeEditSection,
+    ShapeShadowSection,
     TextEditSection,
     TextOutlineSection,
     TextShadowSection,
@@ -122,7 +132,7 @@ const POPOVER_POSITIONS: ConnectedPosition[] = [
   styleUrl: './selection-toolbar.scss',
   host: {
     role: 'toolbar',
-    '[attr.aria-label]': "kind() === 'photo' ? photoToolbarLabel : textToolbarLabel",
+    '[attr.aria-label]': 'toolbarLabels[kind()]',
     '(window:resize)': 'placePopover()',
   },
 })
@@ -136,17 +146,24 @@ export class SelectionToolbar {
   readonly defaultShadow = input<Shadow | null>(null);
   /** Text only: the selected text with its committed props (input of the text popovers). */
   readonly text = input<CollageText | null>(null);
+  /** Shape only: the selected shape with its committed props. */
+  readonly shape = input<CollageShape | null>(null);
   /**
    * Text only: request to open the "Edit text" popover of a text as soon as the toolbar shows that
    * text; `textEditOpened` reports that it is open.
    */
   readonly openTextEditFor = input<TextEditRequest | null>(null);
-  /** Text only: id of the collage (input of the "Edit text" popover). */
+  /**
+   * Shape only: id of a shape whose "Edit shape" popover is to be opened as soon as the toolbar
+   * shows it; `shapeEditOpened` reports that it is open.
+   */
+  readonly openShapeEditFor = input<string | null>(null);
+  /** Text and shape: id of the collage (fill photo in the edit popover). */
   readonly collageId = input(0);
-  /** Text only: photos of the collage (image fill in the "Edit text" popover). */
+  /** Text and shape: photos of the collage (image fill in the edit popover). */
   readonly collagePhotos = input<readonly Photo[]>([]);
   /**
-   * Text only: pick mode (selection of the fill photo) is on. The toolbar then shows only the
+   * Text and shape: pick mode (selection of the fill photo) is on. The toolbar then shows only the
    * active button of the mode (a click ends it); an open popover closes.
    */
   readonly picking = input(false);
@@ -182,7 +199,7 @@ export class SelectionToolbar {
   readonly setCentre = output<void>();
   /** Photo only: take the photo off the canvas (it stays in the photo stash). */
   readonly removeFromCanvas = output<void>();
-  /** Text only: delete the text. */
+  /** Text and shape only: delete the element. */
   readonly delete = output<void>();
   /** Photo only: see `PhotoFrameRatioSection`. */
   readonly frameRatioChange = output<FrameRatio>();
@@ -199,17 +216,23 @@ export class SelectionToolbar {
   readonly textChange = output<TextProps>();
   /** Text only: full props while a text popover field is edited (not committed). */
   readonly textPreview = output<TextProps>();
-  /** Text only: start the pick mode for the fill photo, or end it in pick mode. */
+  /** Text and shape: start the pick mode for the fill photo, or end it in pick mode. */
   readonly pickPhoto = output<void>();
   /** Text only: the popover requested with `openTextEditFor` is open. */
   readonly textEditOpened = output<void>();
+  /** Shape only: full props of a committed edit in a shape popover (see `ShapeEditSection`). */
+  readonly shapeChange = output<ShapeProps>();
+  /** Shape only: full props while a shape popover field is edited (not committed). */
+  readonly shapePreview = output<ShapeProps>();
+  /** Shape only: the popover requested with `openShapeEditFor` is open. */
+  readonly shapeEditOpened = output<void>();
 
   protected readonly popoverPositions = POPOVER_POSITIONS;
   protected readonly popoverViewportMargin = POPOVER_VIEWPORT_MARGIN;
 
   /** Kind and id of the selected element; changes only when another element is selected. */
   private readonly elementKey = computed(
-    () => `${this.kind()}:${this.photo()?.id ?? this.text()?.id ?? ''}`,
+    () => `${this.kind()}:${this.photo()?.id ?? this.text()?.id ?? this.shape()?.id ?? ''}`,
   );
 
   /** The open popover; `null` if none. Closed when another element is selected. */
@@ -223,6 +246,8 @@ export class SelectionToolbar {
   private readonly popoverDrag = viewChild(CdkDrag);
   /** Origin of the "Edit text" button (text toolbar only). */
   private readonly editTextOrigin = viewChild<CdkOverlayOrigin>('editTextOrigin');
+  /** Origin of the "Edit shape" button (shape toolbar only). */
+  private readonly editShapeOrigin = viewChild<CdkOverlayOrigin>('editShapeOrigin');
   /** The section of the open "Edit text" popover. */
   private readonly textEditSection = viewChild(TextEditSection);
   /** The text area of the next "Edit text" section gets the focus (popover opened on request). */
@@ -244,6 +269,19 @@ export class SelectionToolbar {
         this.openPopover.set({ id: 'textEdit', origin });
         this.focusTextPending.set(request.focus);
         this.textEditOpened.emit();
+      });
+    });
+    // Opens the requested "Edit shape" popover, as for texts.
+    effect(() => {
+      const shape = this.shape();
+      const origin = this.editShapeOrigin();
+      const requested = this.openShapeEditFor();
+      if (this.kind() !== 'shape' || !shape || !origin || requested !== shape.id) {
+        return;
+      }
+      untracked(() => {
+        this.openPopover.set({ id: 'shapeEdit', origin });
+        this.shapeEditOpened.emit();
       });
     });
     // Focuses the text area after the popover with the section is rendered.
@@ -278,9 +316,11 @@ export class SelectionToolbar {
       case 'photoFrameRatio':
         return this.frameRatioLabel;
       case 'photoBorder':
+      case 'shapeBorder':
         return this.borderLabel;
       case 'photoShadow':
       case 'textShadow':
+      case 'shapeShadow':
         return this.shadowLabel;
       case 'photoAdjust':
         return this.adjustLabel;
@@ -288,6 +328,8 @@ export class SelectionToolbar {
         return this.editTextLabel;
       case 'textOutline':
         return this.outlineLabel;
+      case 'shapeEdit':
+        return this.editShapeLabel;
       default:
         return null;
     }
@@ -377,8 +419,11 @@ export class SelectionToolbar {
     this.closePopover();
   }
 
-  protected readonly photoToolbarLabel = $localize`:@@editor.toolbar.photo:Selected photo`;
-  protected readonly textToolbarLabel = $localize`:@@editor.toolbar.text:Selected text`;
+  protected readonly toolbarLabels: Record<SelectionToolbarKind, string> = {
+    photo: $localize`:@@editor.toolbar.photo:Selected photo`,
+    text: $localize`:@@editor.toolbar.text:Selected text`,
+    shape: $localize`:@@editor.shape.toolbar:Selected shape`,
+  };
   protected readonly cropLabel = $localize`:@@editor.toolbar.crop:Crop`;
   protected readonly frameRatioLabel = $localize`:@@editor.frameRatio.heading:Frame ratio`;
   protected readonly borderLabel = $localize`:@@editor.toolbar.border:Border`;
@@ -396,5 +441,8 @@ export class SelectionToolbar {
   protected readonly movePopoverLabel = $localize`:@@editor.toolbar.movePopover:Move`;
   protected readonly pickPhotoLabel = $localize`:@@editor.imageFill.pickLabel:Select photo`;
   protected readonly pickPhotoHint = $localize`:@@editor.imageFill.pickActiveHint:Click the photo for the letters (Esc to cancel)`;
+  protected readonly editShapeLabel = $localize`:@@editor.shape.edit:Edit shape`;
+  protected readonly pickShapePhotoHint = $localize`:@@editor.shape.pickActiveHint:Click the photo for the shape (Esc to cancel)`;
   protected readonly deleteTextLabel = $localize`:@@editor.toolbar.deleteText:Delete text`;
+  protected readonly deleteShapeLabel = $localize`:@@editor.shape.delete:Delete shape`;
 }

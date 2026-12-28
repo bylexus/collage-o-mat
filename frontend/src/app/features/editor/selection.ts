@@ -1,9 +1,10 @@
 // Selected element of the editor. Pure types and helpers: no Angular, no DOM.
 
-/** The selected element on the canvas: one photo, one text, one helper line, or nothing (`null`). */
+/** The selected element on the canvas: one photo, one text, one shape, one helper line, or nothing (`null`). */
 export type EditorSelection =
   | { kind: 'photo'; id: number }
   | { kind: 'text'; id: string }
+  | { kind: 'shape'; id: string }
   | { kind: 'helperLine'; id: string }
   | null;
 
@@ -20,6 +21,11 @@ export function selectedPhotoIdOf(selection: EditorSelection): number | null {
 /** Id of the selected text, or `null` if no text is selected. */
 export function selectedTextIdOf(selection: EditorSelection): string | null {
   return selection?.kind === 'text' ? selection.id : null;
+}
+
+/** Id of the selected shape, or `null` if no shape is selected. */
+export function selectedShapeIdOf(selection: EditorSelection): string | null {
+  return selection?.kind === 'shape' ? selection.id : null;
 }
 
 /** Id of the selected helper line, or `null` if no helper line is selected. */
