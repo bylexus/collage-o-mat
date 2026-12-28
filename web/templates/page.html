@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="{{.Lang.Code}}">
+<head>
+  {{- template "assets" .}}
+  <title>{{t "meta.title"}}</title>
+  <meta name="description" content="{{t "meta.description"}}">
+  <link rel="canonical" href="{{.Lang.URL}}">
+  <link rel="alternate" hreflang="en" href="{{.English.URL}}">
+  <link rel="alternate" hreflang="de" href="{{.German.URL}}">
+  <link rel="alternate" hreflang="x-default" href="{{.English.URL}}">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Collage-o-mat">
+  <meta property="og:title" content="{{t "meta.title"}}">
+  <meta property="og:description" content="{{t "meta.description"}}">
+  <meta property="og:url" content="{{.Lang.URL}}">
+  <meta property="og:locale" content="{{.Lang.Locale}}">
+  <meta property="og:locale:alternate" content="{{.Other.Locale}}">
+  <meta property="og:image" content="{{.BaseURL}}{{asset "img/og.jpg"}}">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="{{t "meta.imageAlt"}}">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">{{jsonLD}}</script>
+  <script type="module" src="{{asset "js/gallery.js"}}"></script>
+  <script type="module" src="{{asset "js/contact.js"}}"></script>
+</head>
+<body>
+{{template "header" .}}
+
+<main id="main" tabindex="-1">
+  <section class="hero">
+    <picture>
+      <source media="(max-width: 719px)" type="image/avif" srcset="{{srcset "hero-portrait" "avif" 480 860}}" sizes="100vw" width="860" height="1150">
+      <source media="(max-width: 719px)" type="image/webp" srcset="{{srcset "hero-portrait" "webp" 860}}" sizes="100vw" width="860" height="1150">
+      <source type="image/avif" srcset="{{srcset "hero" "avif" 960 1440 1920}}" sizes="100vw">
+      <source type="image/webp" srcset="{{srcset "hero" "webp" 960 1920}}" sizes="100vw">
+      <img class="hero-image" src="{{asset "img/hero-1920.webp"}}" alt="" width="1920" height="1150" fetchpriority="high">
+    </picture>
+    <div class="hero-content">
+      <h1><span>{{t "hero.title1"}}</span> <span>{{t "hero.title2"}}</span> <span>{{t "hero.title3"}}</span></h1>
+      <p>{{t "hero.text"}}</p>
+      <div class="actions">
+        <a class="button button-light" href="?contact=login#contact" data-request-login>{{t "hero.requestLogin"}}</a>
+        <a class="button button-on-photo" href="#examples">{{t "hero.examples"}}</a>
+      </div>
+    </div>
+    <p class="hero-copyright">© Alexander Schenkel</p>
+  </section>
+
+  <section id="examples" class="examples" aria-labelledby="examples-title">
+    <div class="container">
+      <h2 id="examples-title">{{t "examples.title"}}</h2>
+      <ul class="gallery">
+        {{- range .Examples}}
+        <li class="tile{{if .Size}} tile-{{.Size}}{{end}}">
+          <a href="{{asset "img/" .Name "-1600.webp"}}" data-example data-caption="{{t "examples." .Key ".caption"}}">
+            <picture>
+              <source type="image/avif" srcset="{{if .Size}}{{srcset .Name "avif" 640 960 1200 1600}}{{else}}{{srcset .Name "avif" 360 640 960 1600}}{{end}}" sizes="{{template "tile-sizes" .}}">
+              <source type="image/webp" srcset="{{srcset .Name "webp" 640 1600}}" sizes="{{template "tile-sizes" .}}">
+              <img src="{{asset "img/" .Name "-640.webp"}}" alt="{{t "examples." .Key ".alt"}}" width="{{.Width}}" height="{{.Height}}" loading="lazy" decoding="async">
+            </picture>
+            <span class="tile-caption">{{t "examples." .Key ".caption"}} <span class="visually-hidden">– {{t "examples.large"}}</span>{{template "icon-expand"}}</span>
+          </a>
+        </li>
+        {{- end}}
+      </ul>
+      <p class="credit">{{t "examples.credit"}} <a href="https://unsplash.com/">Unsplash</a>, via <a href="https://picsum.photos/">Lorem Picsum</a></p>
+    </div>
+  </section>
+
+  <section class="features container" aria-labelledby="features-title">
+    <h2 id="features-title">{{t "features.title"}}</h2>
+    <ul class="feature-list">
+      {{- range .Features}}
+      <li>
+        <span class="feature-icon">{{template "icon" .}}</span>
+        <div>
+          <h3>{{t "features." . ".title"}}</h3>
+          <p>{{t "features." . ".text"}}</p>
+        </div>
+      </li>
+      {{- end}}
+    </ul>
+  </section>
+
+  <section class="container" aria-labelledby="get-title">
+    <div class="get">
+      <div>
+        <h2 id="get-title">{{t "get.title"}}</h2>
+        <p>{{t "get.text"}}</p>
+        <div class="actions">
+          <a class="button button-filled" href="{{.ReleasesURL}}">{{template "icon-export"}}{{t "get.releases"}}</a>
+          <a class="button button-outlined" href="{{.RepositoryURL}}">{{template "icon-code"}}{{t "get.repository"}}</a>
+        </div>
+      </div>
+      <svg class="get-art" viewBox="0 0 300 260" aria-hidden="true">
+        <rect class="art-white" x="0" y="0" width="150" height="260" rx="22"/>
+        <path class="art-hill" d="M0 196 55 132l38 42 19-19 38 41v42a22 22 0 0 1-22 22H22a22 22 0 0 1-22-22Z"/>
+        <circle class="art-sun" cx="100" cy="58" r="21"/>
+        <rect class="art-pale" x="168" y="0" width="132" height="121" rx="22"/>
+        <rect class="art-blue" x="168" y="139" width="132" height="121" rx="22"/>
+      </svg>
+    </div>
+  </section>
+
+  <section id="contact" class="contact container" aria-labelledby="contact-title">
+    <div class="contact-intro">
+      <h2 id="contact-title" tabindex="-1">{{t "contact.title"}}</h2>
+      <p>{{t "contact.privacy"}}</p>
+    </div>
+    <div class="contact-card">
+      <p id="contact-no-script" class="notice">{{t "contact.noScript"}}</p>
+      {{template "contact-form" .}}
+    </div>
+  </section>
+</main>
+
+{{template "footer" .}}
+
+<dialog id="viewer" class="viewer" aria-labelledby="viewer-caption">
+  <div class="viewer-bar">
+    <p id="viewer-caption" class="viewer-caption" aria-live="polite"></p>
+    <p id="viewer-count" class="viewer-count"></p>
+    <button id="viewer-close" class="viewer-button" type="button" aria-label="{{t "examples.close"}}">{{template "icon-close"}}</button>
+  </div>
+  <div id="viewer-stage" class="viewer-stage"></div>
+  <button id="viewer-previous" class="viewer-button viewer-previous" type="button" aria-label="{{t "examples.previous"}}">{{template "icon-previous"}}</button>
+  <button id="viewer-next" class="viewer-button viewer-next" type="button" aria-label="{{t "examples.next"}}">{{template "icon-next"}}</button>
+</dialog>
+</body>
+</html>
+
+{{define "tile-sizes"}}
+{{- if eq .Size "large"}}(min-width: 1248px) 796px, (min-width: 960px) 64vw, 92vw
+{{- else if eq .Size "wide"}}(min-width: 1248px) 440px, (min-width: 960px) 37vw, 92vw
+{{- else}}(min-width: 1248px) 400px, (min-width: 960px) 33vw, 45vw
+{{- end}}
+{{- end}}
+
+{{/* The form is hidden until contact.js runs. All its texts are here; contact.js has none. */}}
+{{define "contact-form"}}
+<p id="contact-needs-https" class="notice" hidden>{{t "contact.needsHttps"}}</p>
+<p id="contact-load-error" class="notice notice-error" role="alert" hidden></p>
+
+<form id="contact-form" class="form" action="/api/contact" method="post" novalidate hidden
+      data-altcha-js="{{asset "vendor/altcha/altcha.min.js"}}"
+      data-altcha-german="{{asset "vendor/altcha/de.js"}}"
+      data-altcha-css="{{asset "vendor/altcha/altcha.css"}}"
+      data-altcha-worker="{{asset "vendor/altcha/pbkdf2.js"}}">
+  <fieldset id="contact-fields" class="form-fields">
+    <legend class="visually-hidden">{{t "contact.title"}}</legend>
+    <fieldset class="segments">
+      <legend class="visually-hidden">{{t "contact.type"}}</legend>
+      <label><input type="radio" name="type" value="feedback" checked><span>{{t "contact.typeFeedback"}}</span></label>
+      <label><input type="radio" name="type" value="login"><span>{{t "contact.typeLogin"}}</span></label>
+    </fieldset>
+
+    <div class="field">
+      <label for="contact-name">{{t "contact.name"}}</label>
+      <input id="contact-name" name="name" type="text" autocomplete="name" maxlength="{{.MaxName}}" aria-describedby="contact-name-error">
+      <p id="contact-name-error" class="field-error" hidden
+         data-invalid="{{tmax "contact.nameError" .MaxName}}"></p>
+    </div>
+
+    <div class="field">
+      <label for="contact-email" data-feedback="{{t "contact.emailOptional"}}" data-login="{{t "contact.email"}}">{{t "contact.emailOptional"}}</label>
+      <input id="contact-email" name="email" type="email" autocomplete="email" maxlength="{{.MaxEmail}}" aria-describedby="contact-email-error">
+      <p id="contact-email-error" class="field-error" hidden
+         data-required="{{t "contact.emailRequired"}}"
+         data-invalid="{{t "contact.emailInvalid"}}"></p>
+    </div>
+
+    <div class="field">
+      <label for="contact-message" data-feedback="{{t "contact.message"}}" data-login="{{t "contact.messageOptional"}}">{{t "contact.message"}}</label>
+      <textarea id="contact-message" name="message" rows="6" maxlength="{{.MaxMessage}}" required aria-describedby="contact-message-error"></textarea>
+      <div class="field-support">
+        <p id="contact-message-error" class="field-error" hidden
+           data-required="{{t "contact.messageRequired"}}"
+           data-invalid="{{tmax "contact.messageTooLong" .MaxMessage}}"></p>
+        <p id="contact-counter" class="field-counter">0 / {{.MaxMessage}}</p>
+      </div>
+    </div>
+
+    <div id="contact-captcha" class="captcha"></div>
+
+    <p id="contact-error" class="notice notice-error" role="alert" hidden></p>
+    <p id="contact-hint" class="form-hint" role="status"
+       data-unverified="{{t "contact.captchaNeeded"}}"
+       data-verifying="{{t "contact.captchaRunning"}}"
+       data-expired="{{t "contact.captchaExpired"}}"
+       data-error="{{t "contact.captchaFailed"}}"></p>
+
+    <button id="contact-send" class="button button-filled button-send" type="submit" aria-describedby="contact-hint" disabled>
+      <span class="spinner" aria-hidden="true"></span>{{t "contact.send"}}
+    </button>
+  </fieldset>
+</form>
+
+<div id="contact-sent" class="sent" role="status" tabindex="-1" hidden>
+  {{template "icon-check"}}
+  <p>{{t "contact.sent"}}</p>
+  <button id="contact-another" class="button button-outlined" type="button">{{t "contact.another"}}</button>
+</div>
+
+<template id="contact-error-texts" data-load-error="{{t "contact.loadError"}}">
+  {{- range $key, $text := errorTexts}}
+  <p data-key="{{$key}}">{{$text}}</p>
+  {{- end}}
+</template>
+{{end}}

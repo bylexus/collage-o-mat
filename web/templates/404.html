@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="{{.Lang.Code}}">
+<head>
+  {{- template "assets" .}}
+  <title>{{t "notFound.title"}} – Collage-o-mat</title>
+  <meta name="robots" content="noindex">
+</head>
+<body class="page-404">
+{{template "header" .}}
+<main id="main" class="missing" tabindex="-1">
+  <svg class="missing-art" viewBox="0 0 320 200" aria-hidden="true">
+    <rect class="tone-1" x="4" y="4" width="96" height="120" rx="14"/>
+    <rect class="tone-2" x="4" y="136" width="96" height="60" rx="14"/>
+    <rect class="gap" x="113" y="5" width="118" height="118" rx="14"/>
+    <rect class="tone-3" x="112" y="136" width="120" height="60" rx="14"/>
+    <rect class="tone-2" x="244" y="4" width="72" height="72" rx="14"/>
+    <rect class="tone-1" x="244" y="88" width="72" height="108" rx="14"/>
+    <text x="172" y="77" text-anchor="middle">404</text>
+  </svg>
+  <h1>{{t "notFound.title"}}</h1>
+  <p>{{t "notFound.text"}}</p>
+  <div class="actions">
+    <a class="button button-filled" href="{{.Lang.Path}}">{{t "notFound.home"}}</a>
+    <a class="button button-outlined" href="{{.AppURL}}/">{{t "notFound.app"}}</a>
+  </div>
+</main>
+{{template "footer" .}}
+</body>
+</html>
