@@ -1,6 +1,6 @@
 {
-  "meta.title": "Collage-o-mat – self-hosted photo collage maker",
-  "meta.description": "Self-hosted web app to make photo collages from Immich, Synology Photos, Google Photos or uploads. Export them as PNG or JPG in print resolution.",
+  "meta.title": "Collage-o-mat – Photo collages, self-hosted or as an app",
+  "meta.description": "App for photo collages from Immich, Synology Photos, Google Photos or uploads. Self-hosted (web app/Docker) or as a local app for macOS, Windows and Linux.",
   "meta.imageAlt": "Collage of eight photos with the name Collage-o-mat",
   "nav.skip": "Skip to the content",
   "nav.label": "Main navigation",

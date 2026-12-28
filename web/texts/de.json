@@ -1,6 +1,6 @@
 {
-  "meta.title": "Collage-o-mat – Fotocollagen auf dem eigenen Server",
-  "meta.description": "Selbst gehostete Web-App für Fotocollagen aus Immich, Synology Photos, Google Photos oder Uploads. Export als PNG oder JPG in Druckauflösung.",
+  "meta.title": "Collage-o-mat – Fotocollagen, selbst gehostet oder als App",
+  "meta.description": "App für Fotocollagen aus Immich, Synology Photos, Google Photos oder Uploads. Selbst gehostet (Web-App/Docker) oder als lokale App für macOS, Windows und Linux.",
   "meta.imageAlt": "Collage aus acht Fotos mit dem Namen Collage-o-mat",
   "nav.skip": "Zum Inhalt springen",
   "nav.label": "Hauptnavigation",
