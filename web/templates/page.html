@@ -38,7 +38,7 @@
       <img class="hero-image" src="{{asset "img/hero-1920.webp"}}" alt="" width="1920" height="1150" fetchpriority="high">
     </picture>
     <div class="hero-content">
-      <h1><span>{{t "hero.title1"}}</span> <span>{{t "hero.title2"}}</span> <span>{{t "hero.title3"}}</span></h1>
+      <h1><span>{{t "hero.title1"}}</span> <span>{{t "hero.title2"}}</span></h1>
       <p>{{t "hero.text"}}</p>
       <div class="actions">
         <a class="button button-light" href="?contact=login#contact" data-request-login>{{t "hero.requestLogin"}}</a>
@@ -65,7 +65,7 @@
         </li>
         {{- end}}
       </ul>
-      <p class="credit">{{t "examples.credit"}} <a href="https://unsplash.com/">Unsplash</a>, via <a href="https://picsum.photos/">Lorem Picsum</a></p>
+      <p class="credit">{{t "examples.credit"}} <a href="https://unsplash.com/">Unsplash</a>, via <a href="https://picsum.photos/">Lorem Picsum</a> {{t "examples.creditOwn"}}</p>
     </div>
   </section>
 
@@ -155,6 +155,8 @@
       <label><input type="radio" name="type" value="feedback" checked><span>{{t "contact.typeFeedback"}}</span></label>
       <label><input type="radio" name="type" value="login"><span>{{t "contact.typeLogin"}}</span></label>
     </fieldset>
+
+    <p id="contact-login-note" class="notice" role="status" hidden>{{t "contact.loginNote"}}</p>
 
     <div class="field">
       <label for="contact-name">{{t "contact.name"}}</label>

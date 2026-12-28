@@ -10,6 +10,7 @@ const form = byId('contact-form');
 const fields = byId('contact-fields');
 const { name, email, message } = form.elements;
 const captchaBox = byId('contact-captcha');
+const loginNote = byId('contact-login-note');
 const errorBox = byId('contact-error');
 const hint = byId('contact-hint');
 const sendButton = byId('contact-send');
@@ -80,6 +81,7 @@ function applyType() {
   const selected = type();
   email.required = selected === 'login';
   message.required = selected === 'feedback';
+  loginNote.hidden = selected !== 'login';
   for (const label of form.querySelectorAll('label[data-feedback]')) {
     label.textContent = label.dataset[selected];
   }

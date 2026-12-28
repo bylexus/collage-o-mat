@@ -189,7 +189,7 @@ The only Go dependency is `github.com/altcha-org/altcha-lib-go/v2` (MIT).
 ## Photo credits
 
 - Hero and preview image: © Alexander Schenkel
-- Example collages: photos from [Unsplash](https://unsplash.com/), via [Lorem Picsum](https://picsum.photos/)
+- Example collages: photos from [Unsplash](https://unsplash.com/), via [Lorem Picsum](https://picsum.photos/), and own photos, © Alexander Schenkel
 
 ## Image
 
