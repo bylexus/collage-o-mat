@@ -24,6 +24,7 @@ export function isDeleteShortcut(event: KeyboardEvent): boolean {
   );
 }
 
-function isInControlArea(target: EventTarget | null): boolean {
+/** True in an overlay or the side panel (see `CONTROL_AREAS`). */
+export function isInControlArea(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest(CONTROL_AREAS) !== null;
 }

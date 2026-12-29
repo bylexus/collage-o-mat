@@ -286,6 +286,11 @@ export class CollageRenderer {
     };
   }
 
+  /** Length in page mm of a length in screen px at the current zoom. */
+  screenToPageLength(px: number): number {
+    return px / this.stage.scaleX();
+  }
+
   /** Shows the page and all elements as large as possible. Returns false if there is nothing to fit. */
   zoomToFit(): boolean {
     return this.navigator.zoomToFit();

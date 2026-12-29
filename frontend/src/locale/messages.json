@@ -532,6 +532,7 @@
     "editor.swap": "Swap photos",
     "editor.setCentre": "Set as centre",
     "editor.toolbar.isBackground": "Background image",
+    "editor.toolbar.duplicate": "Duplicate ({$shortcut})",
     "editor.toolbar.removeFromCanvas": "Remove from canvas",
     "editor.toolbar.outline": "Outline",
     "editor.toolbar.movePopover": "Move",

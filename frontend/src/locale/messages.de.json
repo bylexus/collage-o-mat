@@ -525,6 +525,7 @@
     "editor.swap": "Fotos tauschen",
     "editor.setCentre": "Als Zentrum festlegen",
     "editor.toolbar.isBackground": "Hintergrundbild",
+    "editor.toolbar.duplicate": "Duplizieren ({$shortcut})",
     "editor.toolbar.removeFromCanvas": "Von der Arbeitsfläche entfernen",
     "editor.toolbar.outline": "Kontur",
     "editor.toolbar.movePopover": "Verschieben",

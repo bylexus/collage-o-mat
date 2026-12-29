@@ -54,13 +54,17 @@ import { readStoredSidebarWidth, storeSidebarWidth } from './sidebar/sidebar-wid
 import { HelperLinePopup } from './helper-lines/helper-line-popup';
 import { SnapGridPopover } from './snap-grid/snap-grid-popover';
 import { SelectionToolbar, TextEditRequest } from './toolbar/selection-toolbar';
-import { isDeleteShortcut } from './delete-shortcut';
+import { isDeleteShortcut, isInControlArea } from './delete-shortcut';
+import { isDuplicateShortcut } from './duplicate-shortcut';
 import { undoRedoCommand, undoRedoShortcutLabels } from './undo-shortcut';
 import { UPLOAD_MIME_TYPES, uploadBatch, UploadBatchState } from './upload/upload-batch';
 import { uploadFailureMessage } from './upload/upload-failure-message';
 
 /** Maximum time the leave guard waits for the save and the thumbnail update. */
 const LEAVE_TIMEOUT_MS = 5000;
+
+/** A duplicate is moved by this many screen px right and down. */
+const DUPLICATE_OFFSET_PX = 20;
 
 /** Tab of the side panel. */
 type SidebarTab = 'settings' | 'photos';
@@ -689,6 +693,7 @@ export class EditorPage {
   protected handleKey(event: KeyboardEvent): void {
     this.handleUndoRedoKey(event);
     this.handleDeleteKey(event);
+    this.handleDuplicateKey(event);
   }
 
   /** Undo/redo shortcuts; not while a dialog is open or a form field has the focus. */
@@ -718,6 +723,46 @@ export class EditorPage {
       this.deleteSelectedElement()
     ) {
       event.preventDefault();
+    }
+  }
+
+  /**
+   * Ctrl/Cmd+D: duplicates the selected element. The browser default (add bookmark) is blocked,
+   * except while a dialog is open or a form field has the focus. No duplicate for a held key, in an
+   * overlay or the side panel, in the swap or pick mode, or without the selection toolbar (nothing
+   * selected, drag, rotation, resize, crop mode).
+   */
+  private handleDuplicateKey(event: KeyboardEvent): void {
+    if (!isDuplicateShortcut(event) || this.dialog.openDialogs.length > 0) {
+      return;
+    }
+    event.preventDefault();
+    if (
+      !event.repeat &&
+      !isInControlArea(event.target) &&
+      !this.swapping() &&
+      !this.picking() &&
+      this.toolbarAnchor() !== null
+    ) {
+      this.duplicateSelected();
+    }
+  }
+
+  /** Duplicates the selected text, shape or photo (shortcut and button of the selection toolbar). */
+  protected duplicateSelected(): void {
+    const offsetMm = this.canvas()?.screenToPageLength(DUPLICATE_OFFSET_PX) ?? null;
+    if (offsetMm === null) {
+      return;
+    }
+    const text = this.store.selectedText();
+    const shape = this.store.selectedShape();
+    const photo = this.store.selectedPhoto();
+    if (text) {
+      this.store.duplicateText(text.id, offsetMm);
+    } else if (shape) {
+      this.store.duplicateShape(shape.id, offsetMm);
+    } else if (photo) {
+      void this.store.duplicatePhoto(photo.id, offsetMm);
     }
   }
 

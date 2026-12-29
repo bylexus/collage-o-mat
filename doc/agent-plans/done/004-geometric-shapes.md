@@ -23,7 +23,7 @@ gradient, photo) with opacity; corner radius; border; shadow; blur behind transp
 collage duplicate; German texts; documentation; landing page.
 
 **Out of scope:** Polaroid and photo-corner borders for shapes; collage defaults for shapes; change of the type of an
-existing shape; copy / paste ([024-copy-paste-elements.md](../024-copy-paste-elements.md)); lines, arrows, free paths;
+existing shape; copy / paste ([024-copy-paste-elements.md](024-copy-paste-elements.md)); lines, arrows, free paths;
 text inside shapes; photos cut to a shape (use the photo fill); new libraries; automated tests.
 
 ## Rough Architecture / Concept

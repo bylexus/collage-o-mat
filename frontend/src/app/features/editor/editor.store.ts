@@ -108,7 +108,8 @@ type RestackRule = (z: number, others: readonly number[]) => number | null;
  * A photo is on the canvas (placed) or only in the photo stash (`props` is `{}`). Arrangements
  * overwrite the frames of all placed photos (texts and shapes stay); they ask first if the current layout may
  * contain work of the user (see `layoutIsArrangement`). Deleting a photo is not undoable (the file
- * is deleted at once); removing it from the canvas, and adding and deleting texts and shapes is.
+ * is deleted at once); removing it from the canvas, adding and deleting texts and shapes, and
+ * duplicating an element is (the file of a duplicated photo stays in the stash).
  */
 @Injectable()
 export class EditorStore {
@@ -219,7 +220,7 @@ export class EditorStore {
   readonly hasPlacedPhotos = computed(() => this.placedPhotos().length > 0);
   /** Error text if loading failed for another reason than "not found". */
   readonly loadError = this.loadErrorSignal.asReadonly();
-  /** A photo copy is running (see `copyPhoto`). */
+  /** A photo copy is running (see `copyPhoto` and `duplicatePhoto`). */
   readonly copyingPhoto = this.copyingPhotoSignal.asReadonly();
   /**
    * What an export renders: the committed layout (no previews, no selection); `null` until the
@@ -611,6 +612,22 @@ export class EditorStore {
   }
 
   /**
+   * Adds a copy of a text with the same props, moved by `offsetMm` right and down, in front of all
+   * elements and selects it. Unknown texts change nothing. One undo step.
+   */
+  duplicateText(id: string, offsetMm: number): void {
+    const text = this.textsSignal().find((t) => t.id === id);
+    if (!text) {
+      return;
+    }
+    const copyId = crypto.randomUUID();
+    const props = movedToFront(text.props, offsetMm, this.zValues());
+    this.textsSignal.update((texts) => [...texts, { id: copyId, props }]);
+    this.select({ kind: 'text', id: copyId });
+    this.commit();
+  }
+
+  /**
    * Shows text props on the canvas without committing them (panel edit in progress). The next
    * commit, undo/redo or selection change removes the preview.
    */
@@ -674,6 +691,19 @@ export class EditorStore {
     this.select({ kind: 'shape', id });
     this.commit();
     return id;
+  }
+
+  /** Duplicates a shape, as `duplicateText`. */
+  duplicateShape(id: string, offsetMm: number): void {
+    const shape = this.shapesSignal().find((s) => s.id === id);
+    if (!shape) {
+      return;
+    }
+    const copyId = crypto.randomUUID();
+    const props = movedToFront(shape.props, offsetMm, this.zValues());
+    this.shapesSignal.update((shapes) => [...shapes, { id: copyId, props }]);
+    this.select({ kind: 'shape', id: copyId });
+    this.commit();
   }
 
   /**
@@ -871,21 +901,35 @@ export class EditorStore {
    * copy, or `null` on an error (shown as a notification) or while another copy runs.
    */
   async copyPhoto(id: number): Promise<Photo | null> {
-    if (this.copyingPhotoSignal()) {
-      return null;
-    }
-    this.copyingPhotoSignal.set(true);
-    try {
-      const copy = await firstValueFrom(this.photoApi.copyPhoto(this.requireCollage().id, id));
+    const copy = await this.requestPhotoCopy(id);
+    if (copy) {
       this.addToStash([copy]);
       this.notification.success($localize`:@@editor.copyPhoto.done:Photo copied`);
-      return copy;
-    } catch (err) {
-      this.notification.error(errorMessage(err));
-      return null;
-    } finally {
-      this.copyingPhotoSignal.set(false);
     }
+    return copy;
+  }
+
+  /**
+   * Puts an independent copy of a placed photo (own file, as `copyPhoto`) on the canvas with the
+   * same props, moved by `offsetMm` right and down, in front of all elements, and selects it. The
+   * props are those at the time of the call. A manual change of the layout; one undo step (the copy
+   * then stays in the stash). Unknown and not placed photos, an error (shown as a notification) and
+   * a call while another copy runs change nothing.
+   */
+  async duplicatePhoto(id: number, offsetMm: number): Promise<void> {
+    const props = this.photosSignal().find((photo) => photo.id === id)?.props;
+    if (!props || !isPlaced(props)) {
+      return;
+    }
+    const copy = await this.requestPhotoCopy(id);
+    if (!copy) {
+      return;
+    }
+    this.addToStash([copy]);
+    this.applyFrames(new Map([[copy.id, movedToFront(props, offsetMm, this.zValues())]]));
+    this.select({ kind: 'photo', id: copy.id });
+    this.markManualChange();
+    this.commit();
   }
 
   /**
@@ -1027,6 +1071,25 @@ export class EditorStore {
       sameSelection(except, { kind: 'shape', id: shape.id }) ? [] : [shape.props.z],
     );
     return [...photoZs, ...textZs, ...shapeZs];
+  }
+
+  /**
+   * Lets the server copy the photo (new row and file) and returns the copy; it is not added to the
+   * photos. `null` on an error (shown as a notification) or while another copy runs.
+   */
+  private async requestPhotoCopy(id: number): Promise<Photo | null> {
+    if (this.copyingPhotoSignal()) {
+      return null;
+    }
+    this.copyingPhotoSignal.set(true);
+    try {
+      return await firstValueFrom(this.photoApi.copyPhoto(this.requireCollage().id, id));
+    } catch (err) {
+      this.notification.error(errorMessage(err));
+      return null;
+    } finally {
+      this.copyingPhotoSignal.set(false);
+    }
   }
 
   /** The photo if it is in the collage but not on the canvas, else `undefined`. */
@@ -1228,6 +1291,20 @@ export class EditorStore {
     }
     return settings;
   }
+}
+
+/** The props of a duplicate: centre moved by `offsetMm` right and down, in front of `zValues`. */
+function movedToFront<T extends { cxMm: number; cyMm: number; z: number }>(
+  props: T,
+  offsetMm: number,
+  zValues: readonly number[],
+): T {
+  return {
+    ...props,
+    cxMm: props.cxMm + offsetMm,
+    cyMm: props.cyMm + offsetMm,
+    z: nextFrontZ(zValues),
+  };
 }
 
 /** The photos with the border of the preview photo replaced (same array without a preview). */

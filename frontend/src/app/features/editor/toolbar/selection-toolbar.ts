@@ -30,6 +30,7 @@ import { Photo, PhotoAdjust } from '../../../core/models/photo';
 import type { Shadow } from '../../../core/models/shadow';
 import type { CollageShape, ShapeProps } from '../../../core/models/shape';
 import { CollageText, TextProps } from '../../../core/models/text';
+import { duplicateShortcutLabel } from '../duplicate-shortcut';
 import { FrameRatio } from '../geometry/frame-ratio';
 import { LengthUnit } from '../geometry/length-unit';
 import { PhotoAdjustSection } from '../photo-panel/photo-adjust-section';
@@ -187,6 +188,9 @@ export class SelectionToolbar {
   /** Photo only: tooltip of the "Set as centre" button (explains the disabled state). */
   readonly setCentreHint = input('');
 
+  /** Photo only: a photo copy is running (the Duplicate button is disabled). */
+  readonly duplicating = input(false);
+
   /** Photo only: start crop mode. */
   readonly crop = output<void>();
   readonly bringToFront = output<void>();
@@ -197,6 +201,8 @@ export class SelectionToolbar {
   readonly swap = output<void>();
   /** Photo only: make the photo the centre photo of the center arrangement. */
   readonly setCentre = output<void>();
+  /** Duplicate the element. */
+  readonly duplicate = output<void>();
   /** Photo only: take the photo off the canvas (it stays in the photo stash). */
   readonly removeFromCanvas = output<void>();
   /** Text and shape only: delete the element. */
@@ -435,6 +441,7 @@ export class SelectionToolbar {
   protected readonly swapLabel = $localize`:@@editor.swap:Swap photos`;
   protected readonly setCentreLabel = $localize`:@@editor.setCentre:Set as centre`;
   protected readonly isBackgroundLabel = $localize`:@@editor.toolbar.isBackground:Background image`;
+  protected readonly duplicateLabel = $localize`:@@editor.toolbar.duplicate:Duplicate (${duplicateShortcutLabel()}:shortcut:)`;
   protected readonly removeFromCanvasLabel = $localize`:@@editor.toolbar.removeFromCanvas:Remove from canvas`;
   protected readonly editTextLabel = $localize`:@@editor.toolbar.editText:Edit text`;
   protected readonly outlineLabel = $localize`:@@editor.toolbar.outline:Outline`;

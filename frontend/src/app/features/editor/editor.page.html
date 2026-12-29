@@ -347,6 +347,8 @@
               (useAsBackground)="store.useAsBackground(photo.id)"
               (swap)="toggleSwap()"
               (setCentre)="setSelectedAsCentre()"
+              [duplicating]="store.copyingPhoto()"
+              (duplicate)="duplicateSelected()"
               (removeFromCanvas)="store.removeFromCanvas(photo.id)"
               (borderChange)="store.setPhotoBorder(photo.id, $event)"
               (borderPreview)="store.previewPhotoBorder(photo.id, $event)"
@@ -374,6 +376,7 @@
               (textChange)="store.updateTextProps(text.id, $event)"
               (bringToFront)="store.bringTextToFront(text.id)"
               (sendToBack)="store.sendTextToBack(text.id)"
+              (duplicate)="duplicateSelected()"
               (delete)="store.deleteText(text.id)"
             />
           } @else if (store.selectedShape(); as shape) {
@@ -394,6 +397,7 @@
               (shapeChange)="store.updateShapeProps(shape.id, $event)"
               (bringToFront)="store.bringShapeToFront(shape.id)"
               (sendToBack)="store.sendShapeToBack(shape.id)"
+              (duplicate)="duplicateSelected()"
               (delete)="store.deleteShape(shape.id)"
             />
           }

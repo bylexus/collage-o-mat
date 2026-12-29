@@ -241,6 +241,17 @@
       <mat-icon>wallpaper</mat-icon>
     </button>
   }
+  <button
+    matIconButton
+    type="button"
+    disabledInteractive
+    [disabled]="duplicating()"
+    (click)="duplicate.emit()"
+    [attr.aria-label]="duplicateLabel"
+    [matTooltip]="duplicateLabel"
+  >
+    <mat-icon>content_copy</mat-icon>
+  </button>
   @if (kind() === 'photo') {
     <button
       matIconButton

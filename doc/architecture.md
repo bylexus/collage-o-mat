@@ -594,9 +594,22 @@ the page.
   text fills and the centre photo setting keep the photo.
 - **Copy photo** (stash menu): a new, independent photo with its own row and file; `connector_id` is NULL,
   `props = {}`, so the look of the original is not copied. It goes to the end of the stash (the stash scrolls to
-  it), with no undo step, and counts for the storage limit. This is the way to have the same image on the canvas
-  more than once. If the original of a connector import is deleted and the copy stays, the import dialog does not
-  mark the asset as "Imported".
+  it), with no undo step, and counts for the storage limit. So the same image can be on the canvas more than
+  once ([Duplicate](#duplicate) does this with one action). If the original of a connector import is deleted and
+  the copy stays, the import dialog does not mark the asset as "Imported".
+- <a id="duplicate"></a>**Duplicate** (selection toolbar and Ctrl/Cmd+D, `duplicate-shortcut.ts`): a copy of the
+  selected photo, text or shape in the same collage, with the same props, moved 20 screen px right and down
+  (converted to mm with the current zoom, `EditorCanvas.screenToPageLength`), in front of all elements, and
+  selected. One undo step.
+  - Text and shape: a new element with a new UUID; a fill photo is shared (no file copy).
+  - Photo: a photo is on the canvas at most once, so the store first uses the same endpoint as "Copy photo", then
+    places the new photo with the props of the original at the time of the command. It is a manual layout change.
+    Undo leaves the new photo in the stash (redo places it again). It does not take over the role of background
+    or centre photo. While a copy runs, the button is disabled and no further photo copy starts; an error (e.g.
+    storage limit) is shown and the canvas does not change.
+  - The shortcut does nothing for a held key, in overlays and the side panel, in swap, pick and crop mode, and
+    during a drag, rotation or resize. It always blocks the browser default (add bookmark), except in form fields
+    and dialogs.
 - **Delete** (stash only): permanent (row, file, thumb), not undoable, with confirm dialog; the text says so if
   the photo is placed.
 - **Add to canvas** (stash menu): beside the page (x = page width + 10 mm, width ¼ of the page width), and the

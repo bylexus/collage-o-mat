@@ -321,6 +321,14 @@ export class EditorCanvas {
     return this.element.contains(target) ? (this.renderer()?.clientToPage(client) ?? null) : null;
   }
 
+  /**
+   * Length in page mm of a length in screen px at the current zoom; `null` before the renderer
+   * exists.
+   */
+  screenToPageLength(px: number): number | null {
+    return this.renderer()?.screenToPageLength(px) ?? null;
+  }
+
   /** Starts crop mode for a placed photo and selects it (same as a double-click on it). */
   startCropMode(photoId: number): void {
     this.renderer()?.startCropMode(photoId);
