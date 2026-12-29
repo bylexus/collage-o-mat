@@ -188,25 +188,25 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) error {
 	}
 	username := strings.TrimSpace(req.Username)
 
-	key := LoginKey(username, ClientIP(r))
-	if remaining, blocked := h.limiter.Blocked(key); blocked {
-		return BlockedLoginError(remaining)
+	user, err := h.users.FindUserByName(context.WithoutCancel(r.Context()), username)
+	unknown := errors.Is(err, apperr.ErrNotFound)
+	if err != nil && !unknown {
+		return fmt.Errorf("login: %w", err)
 	}
 
-	user, err := h.users.FindUserByName(context.WithoutCancel(r.Context()), username)
-	if errors.Is(err, apperr.ErrNotFound) {
-		checkPassword(h.dummyHash, req.Password)
-		h.limiter.Fail(key)
-		return invalidLogin(w)
+	// After the DB, so that a database error does not count as a failed login.
+	key := LoginKey(username, ClientIP(r))
+	if remaining, blocked := h.limiter.Attempt(key); blocked {
+		return BlockedLoginError(remaining)
 	}
-	if err != nil {
-		return fmt.Errorf("login: %w", err)
+	if unknown {
+		checkPassword(h.dummyHash, req.Password)
+		return invalidLogin(w)
 	}
 	// An inactive or passkey-only user gets the same answer as a wrong
 	// password (no account enumeration); the password is checked first, so
 	// the timing is the same.
 	if !checkPassword(user.PasswordHash, req.Password) || !user.IsActive || user.PasswordLoginDisabled {
-		h.limiter.Fail(key)
 		return invalidLogin(w)
 	}
 
@@ -214,12 +214,13 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) error {
 }
 
 // StartSession logs the user in after a successful authentication (password
-// or passkey) and writes the response: it deletes the session of an old
-// cookie and all expired sessions, creates a new session and sets the
-// cookie, updates the last activity, resets the limiter key limiterKey and
+// or passkey) and writes the response: it resets the limiter key
+// limiterKey, deletes the session of an old cookie and all expired sessions,
+// creates a new session and sets the cookie, updates the last activity and
 // answers 200 with the user DTO. The caller has checked that the user is
 // active. It returns an error only before it writes the response.
 func (h *Handler) StartSession(w http.ResponseWriter, r *http.Request, user *User, limiterKey string) error {
+	h.limiter.Reset(limiterKey)
 	// A closed connection does not stop the login half-way.
 	ctx := context.WithoutCancel(r.Context())
 	// Housekeeping: drop the session of an old cookie and all expired
@@ -240,7 +241,6 @@ func (h *Handler) StartSession(w http.ResponseWriter, r *http.Request, user *Use
 		slog.Warn("login: update last activity", "err", err)
 	}
 	user.LastActiveAt = &now
-	h.limiter.Reset(limiterKey)
 	resp, err := NewUserResponse(r.Context(), user, h.avatars, h.mode)
 	if err != nil {
 		// The session cookie is set; the client can load the user with /me.

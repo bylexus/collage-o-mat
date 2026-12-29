@@ -152,7 +152,9 @@ omitted when empty). The backend stays language-free; the frontend shows a trans
 - Login rate limit: one `LoginLimiter` instance for the password login, the passkey login and the
   password checks in the profile (3 failures in 15 min per key → blocked for 15 min, 429
   `auth.loginBlocked`). Key: `LoginKey(username, ClientIP(r))` (username trimmed, lower case). The passkey
-  login uses the typed username, or an empty username for the usernameless login.
+  login uses the typed username, or an empty username for the usernameless login. `LoginLimiter.Attempt` tests and
+  counts in one step **before** the slow password or passkey check (a success resets the key), so that parallel
+  requests cannot pass the block.
 - Password login: a wrong password, an inactive user and a passkey-only user all give the same 401
   `auth.invalidLogin`. bcrypt runs in all cases (same timing), and the failure counts in the limiter.
 - Passkey login: step 1 of the login page (username) makes no server call, so nothing about the user
@@ -428,7 +430,7 @@ Package `backend/internal/connector/synology/`:
 | File | Content |
 |---|---|
 | `kind.go` | `Kind` (`Type = "synology"`): config `{url, account, password, skipTlsVerify}` (URL stored as `scheme://host[:port]`, a path like `/photo/` is removed; an empty password on update keeps the stored one); public config `{url, account, passwordSet, skipTlsVerify}`. Two shared `*http.Client`s: normal and one with `InsecureSkipVerify`, chosen by `skipTlsVerify`. `Test` logs in with its own session, reads one album and logs out. `Client(connectorID, stored)` returns a client with the cached session of the connector |
-| `client.go` | Web API client: POST/GET to `<url>/webapi/entry.cgi`, `_sid` param, JSON envelope `success`/`data`/`error.code` (a JSON answer to a thumbnail/download is an error), login (`SYNO.API.Auth` v6, `format=sid`, POST), album/item/folder listing, thumbnail, original download (folder/item/thumbnail/download calls take a `space`). Same-host redirects only, 30 s timeout. `APIError` messages are user-safe (never contain password or sid) |
+| `client.go` | Web API client: POST/GET to `<url>/webapi/entry.cgi`, `_sid` param, JSON envelope `success`/`data`/`error.code` (a JSON answer to a thumbnail/download is an error), login (`SYNO.API.Auth` v6, `format=sid`, POST), album/item/folder listing, thumbnail, original download (folder/item/thumbnail/download calls take a `space`). Same-host redirects only (never from https to http), 30 s timeout. `APIError` messages are user-safe (never contain password or sid) |
 | `session.go` | `session` (sid, one login at a time, login failure cooldown), `passphraseCache` (shared album id → share token), `sessionCache` (one session + passphrase cache per connector id; replaced when the stored config changes) |
 | `service.go` | `Service`: albums and shared albums (all pages, sorted by name), album/shared album/folder items (pages of 250), folder with subfolders (Personal Space and Shared Space), Shared Space availability (`SharedSpaceAvailable`), thumbnail proxy, `Source` (implements `photo.Sources`), `parseAssetRef` (all three asset id forms) |
 | `handler.go` | Routes `/api/connectors/{id}/synology/...` (see [API](#api)) |
@@ -567,7 +569,7 @@ Package `backend/internal/connector/googlephotos/`:
 | File | Content |
 |---|---|
 | `kind.go` | `Kind` (`Type = "googlephotos"`): config validation (see above), public config, `Test`; exports `CallbackPath`, `Scope`, `OAuthConfig(cfg)` |
-| `client.go` | Picker API client (`https://photospicker.googleapis.com/v1`): `sessions.create/get/delete`, `mediaItems.list`, `baseUrl` download with `Authorization: Bearer`. 30 s timeout, max 5 redirects, JSON limit 8 MiB, `pickerUri`/`baseUrl` must be https. `APIError` messages are user-safe (never contain the token or a `baseUrl`) |
+| `client.go` | Picker API client (`https://photospicker.googleapis.com/v1`): `sessions.create/get/delete`, `mediaItems.list`, `baseUrl` download with `Authorization: Bearer`. 30 s timeout, max 5 redirects (only to https), JSON limit 8 MiB, `pickerUri`/`baseUrl` must be https. `APIError` messages are user-safe (never contain the token or a `baseUrl`) |
 | `state.go` | In-memory state: token cache, OAuth states, picks, TTLs, `sweep` |
 | `service.go` | `Service`: `CreatePick`, `Callback` (code exchange, picker session), `Pick` (poll, list items, drop videos), `DeletePick`, `Thumbnail`, `Source` (implements `photo.Sources`) |
 | `handler.go` | Routes `/api/connectors/{id}/googlephotos/...` and the OAuth callback (see [API](#api)); HTML failure page (`html/template`) |

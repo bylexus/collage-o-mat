@@ -23,7 +23,8 @@ Paths below `frontend/src/app/`:
   metadata in `encodeCanvas`.
 - `APP_VERSION` is in `shared/app-version.ts`.
 - The site address is in the frontend only as contact links in `features/login/login.page.ts`.
-- The frontend has no EXIF library. The backend has `goexif`, which it uses to read the orientation of uploads.
+- The frontend has no EXIF library. The backend has no EXIF library: it reads only
+  the orientation of uploads, with its own code (`backend/internal/imaging/orientation.go`).
 
 ## Rough concept (proposal)
 

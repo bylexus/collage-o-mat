@@ -11,10 +11,8 @@ import (
 	"image/color"
 	"image/jpeg"
 	_ "image/png" // registers the PNG decoder
-	"log/slog"
 	"mime"
 
-	"github.com/rwcarlsen/goexif/exif"
 	"golang.org/x/image/draw"
 	_ "golang.org/x/image/webp" // registers the WebP decoder
 
@@ -208,33 +206,6 @@ func scaledSize(w, h, maxEdge int) (int, int) {
 	}
 	scale := func(v int) int { return max(1, (v*maxEdge+long/2)/long) }
 	return scale(w), scale(h)
-}
-
-// exifOrientation returns the EXIF orientation (1–8) of JPEG data. Missing
-// or broken EXIF data gives 1 (no change).
-func exifOrientation(data []byte) (orientation int) {
-	orientation = 1
-	defer func() {
-		// The EXIF library is old and not hardened against broken data.
-		if v := recover(); v != nil {
-			slog.Warn("broken EXIF data in image", "panic", v)
-			orientation = 1
-		}
-	}()
-	x, err := exif.Decode(bytes.NewReader(data))
-	if x == nil {
-		return 1
-	}
-	_ = err // a non-critical error still gives usable tags
-	tag, err := x.Get(exif.Orientation)
-	if err != nil {
-		return 1
-	}
-	v, err := tag.Int(0)
-	if err != nil || v < 1 || v > 8 {
-		return 1
-	}
-	return v
 }
 
 // orient returns img transformed so that it is shown upright for the given

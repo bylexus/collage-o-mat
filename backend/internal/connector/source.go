@@ -71,13 +71,17 @@ func DecodeInput[T any](input json.RawMessage, invalidMsg string) (T, error) {
 
 // SameHostRedirects is a http.Client.CheckRedirect that follows at most 10
 // redirects and only to the same host, so that credentials (API key, session
-// id) are never sent to another host.
+// id) are never sent to another host. A redirect from https to http is not
+// allowed: the credentials would be sent without encryption.
 func SameHostRedirects(req *http.Request, via []*http.Request) error {
 	if len(via) >= 10 {
 		return errors.New("stopped after 10 redirects")
 	}
 	if req.URL.Host != via[0].URL.Host {
 		return fmt.Errorf("redirect to another host (%s) is not allowed", req.URL.Host)
+	}
+	if via[len(via)-1].URL.Scheme == "https" && req.URL.Scheme != "https" {
+		return errors.New("redirect from https to http is not allowed")
 	}
 	return nil
 }

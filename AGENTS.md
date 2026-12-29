@@ -41,6 +41,7 @@ make dev-up && make dev-shell          # host: start + enter the dev container
 make install                           # container: npm ci + go mod download
 make backend-run                       # container: Go server on :8080
 make frontend-serve                    # container: ng serve on :4200 (proxies /api to :8080)
+make test                              # container or host: all backend tests (race detector)
 make build                             # container: SPA + Go binary -> bin/collageomat
 make image | make publish-image        # host: build prod image | build amd64+arm64 and push
 make desktop-dist                      # host: desktop dists (macOS DMG, Windows/Linux zip/tar.gz) -> dist/<version>/
@@ -76,7 +77,7 @@ The other direction: the login page of the app links to the contact form of the 
 
 - You are a professional software developer. Act as such.
 - Do not commit, push or merge unless the developer asks for it in that moment.
-- No automated tests exist. Verify with `go build ./... && go vet ./...` (in `backend/`) and
+- Verify with `make test` (backend tests), `go build ./... && go vet ./...` (in `backend/`) and
   `npx ng build` (in `frontend/`), then give the developer manual test steps. Desktop code: also
   `go build -tags desktop ./... && go vet -tags desktop ./...` on the macOS host.
 - Follow the layering and conventions in [doc/architecture.md](doc/architecture.md). Do not add libraries
@@ -91,12 +92,15 @@ The other direction: the login page of the app links to the contact form of the 
 - New features: write a plan in `doc/agent-plans/<slug>.md`; move it to `done/` when finished.
 - Each plan has a section "Landing page": the necessary changes on `site` (as an own step, with the texts in both
   languages), or "no change" with the reason. Ask the developer if you are not sure that a feature belongs there.
+- Backend changes in critical paths (login, permissions, user data, files, untrusted input, secrets, storage limit) need
+  tests. Each plan with backend changes has a section "Testing strategy". When, what and how to test:
+  [doc/development.md](doc/development.md#backend-tests).
 - Plans are only on `main`, also for changes on `site`. Commit the changes on `site` separately, on that branch.
 
 ## Documentation
 
 - [doc/architecture.md](doc/architecture.md) — architecture, backend/frontend structure, data model, API
-- [doc/development.md](doc/development.md) — dev container, make targets, env vars, verification
+- [doc/development.md](doc/development.md) — dev container, make targets, env vars, verification, backend tests (when and how)
 - [doc/deployment.md](doc/deployment.md) — release flow, prod image, desktop dists, run, upgrade
 - [doc/agent-plans/done/poc-implementation.md](doc/agent-plans/done/poc-implementation.md) — full PoC plan
   and decision log (history; the docs above are the current state)

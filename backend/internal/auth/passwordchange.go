@@ -115,11 +115,10 @@ func (c *PasswordChanger) verify(
 	}
 
 	key := LoginKey(user.Username, clientIP)
-	if remaining, blocked := c.limiter.Blocked(key); blocked {
+	if remaining, blocked := c.limiter.Attempt(key); blocked {
 		return nil, BlockedLoginError(remaining)
 	}
 	if !checkPassword(user.PasswordHash, password) {
-		c.limiter.Fail(key)
 		return nil, errWrongCurrentPassword()
 	}
 	c.limiter.Reset(key)

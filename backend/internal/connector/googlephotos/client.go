@@ -125,14 +125,18 @@ func NewClient() *Client {
 }
 
 // newHTTPClient returns the HTTP client for Google requests (API, token
-// exchange and downloads): 30 s timeout, at most 5 redirects. net/http does
-// not forward the Authorization header to another domain on a redirect.
+// exchange and downloads): 30 s timeout, at most 5 redirects, only
+// to https (the access token must not be sent without encryption). net/http
+// does not forward the Authorization header to another domain on a redirect.
 func newHTTPClient() *http.Client {
 	return &http.Client{
 		Timeout: requestTimeout,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= 5 {
 				return errors.New("stopped after 5 redirects")
+			}
+			if req.URL.Scheme != "https" {
+				return errors.New("redirect to a URL without https is not allowed")
 			}
 			return nil
 		},

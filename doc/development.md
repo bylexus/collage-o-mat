@@ -31,6 +31,7 @@ make publish     # full release of the tag at HEAD: image, desktop dists, GitHub
 | `make backend-run` | `go run ./cmd/collageomat serve` on `:8080` |
 | `make frontend-serve` | `ng serve --host :: --proxy-config proxy.conf.json` on `:4200` (IPv4 + IPv6, so `localhost` works also when it resolves to `::1`; WebAuthn does not accept `127.0.0.1`), `/api` proxied to `:8080` |
 | `make build` | `ng build`, copy `frontend/dist/*/browser` to `backend/internal/web/dist/`, `CGO_ENABLED=0 go build -o bin/collageomat` |
+| `make test` | `go test -race ./...` in `backend/` (also on a host with Go), see [Backend tests](#backend-tests) |
 | `make user-add USERNAME=<name> [ADMIN=1]` | Create a user (asks for the password) |
 | `make user-passwd USERNAME=<name>` | Set a new password (logs the user out) |
 
@@ -137,9 +138,11 @@ Local data:
 
 ## Verification
 
-No automated tests exist (decision of the developer). Before handing over a change:
+The backend has automated tests (see [Backend tests](#backend-tests)), the frontend has none. Before handing over a
+change:
 
 ```sh
+make test
 cd backend && gofmt -l . && go build ./... && go vet ./...
 cd frontend && npx ng build
 ```
@@ -148,6 +151,97 @@ After a change of desktop code (`backend/cmd/collageomat-desktop`), also run the
 [Desktop app](#desktop-app-macos-host).
 
 Then give the developer concrete manual test steps (URLs, clicks, expected results).
+
+### Backend tests
+
+`make test` runs `go test -race ./...` in `backend/`, in the dev container or on a host with Go and a C compiler (the
+race detector needs CGO). The desktop code (build tag `desktop`) and the frontend have no tests. History, decisions and
+known gaps of the first tests: [027-backend-tests.md](agent-plans/done/027-backend-tests.md).
+
+```sh
+make test                                                        # all tests
+cd backend && go test -race -run <TestName> ./internal/<package>/  # single tests
+cd backend && go test -race -count=3 ./internal/<package>/         # look for unstable tests
+cd backend && go test -cover ./internal/<package>/                 # hint for gaps, there is no target value
+```
+
+#### When a test is necessary
+
+Not each code path needs a test. Decide it in the plan of the feature:
+
+| Change in the backend | Test |
+|---|---|
+| Login, sessions, passkeys, permissions, admin rules | Yes |
+| Access to data of a user (new query, new route with an id) | Yes: also with another user |
+| Files, uploads, image decoding, collage packages, other untrusted input | Yes: also with destructive values |
+| Secrets, encryption, requests to external servers | Yes |
+| Storage limit, transactions, cleanup after an error, parallel requests | Yes |
+| Other business rules in a service (validation, calculation, copy and remap of data) | Yes, if an error damages data or is not visible at once |
+| Bug fix in one of these areas | Yes: a test that fails without the fix |
+| Simple handlers, DTO mapping, sort order, getters, exact message texts, libraries | No |
+| Frontend | No (planned for later) |
+
+#### Tests in a plan
+
+Each plan with backend changes has a section "Testing strategy":
+
+- **Test tasks:** a table with package, function and what must be proven (standard case, edge cases, destructive values).
+  Each task belongs to the implementation step of its code, not to a test step at the end.
+- **Not tested:** what has no test on purpose, and why. "No tests" with the reason is a valid answer.
+- **Manual tests:** what only the developer can check (UI, real NAS, Google sign-in).
+
+Ask the developer if you are not sure that a test is necessary.
+
+#### Rules for tests
+
+1. Test what the function **should** do, not what the code does now. Read the doc comment,
+   [architecture.md](architecture.md) and the plan first.
+2. One standard case and the relevant edge cases: empty, limit, limit + 1, unknown id, repeated call.
+3. Security-related functions also get destructive values: path traversal, NUL bytes, SQL fragments, oversized input,
+   broken UTF-8, forged tokens, changed ciphertext, ZIP bombs, wrong content types, ids of another user.
+4. Check the effect, not only the return value: rows, files on disk, sessions, no left-over files after an error, no
+   change of the data of another user.
+5. Compare errors by kind and key (`apperr`), not by the message text.
+6. Make sure that the test can fail: break the code for a moment, or run the test before the fix.
+7. The database is always real, never a mock. Never use `data/`, `data-prod/`, `COLLAGEOMAT_*` values of the
+   environment (the dev container sets some) or the internet: use `t.TempDir()`, `t.Setenv` and `httptest`.
+8. No `time.Sleep` for synchronization: use an injected clock, channels or `testing/synctest`.
+9. Large limits only with cheap data (generated, sparse, highly compressed). A package should not need more than about
+   30 s with `-race`.
+10. If a test shows a bug in existing code: do not change the expectation, and do not fix the bug without a request.
+    Report it to the developer. Until the decision, the test can start with `t.Skip("BUG: <short text>")`.
+
+#### Structure of tests
+
+- Only the standard `testing` package, no assertion or mock library.
+- `<file>_test.go` is next to the tested file, in the same package. Use the external package `<package>_test` only if an
+  import cycle makes it necessary (e.g. `collage` tests that need the real `photo` package).
+- Similar cases: table tests with `t.Run` and speaking names. `t.Parallel()` where possible (not with `t.Setenv`),
+  `t.Helper()` in helpers.
+- Helpers are in `helpers_test.go` of the package. Look there first. Many packages have a `newFixture` (services with
+  a real database, real files and test users) and `wantAPIError` (HTTP status + error key).
+- **Database:** `testdb.Open(t, models...)` (`backend/internal/testdb`) gives each test its own empty SQLite file with
+  the real pragmas and migrations. Give the models in the order of their foreign keys, like `models()` in
+  `internal/app/app.go`. `testdb` must not import domain packages (import cycle).
+- **Files:** `filestore.New` in a directory of `t.TempDir()`.
+- **External servers:** a fake in the test, see `newNAS` (`connector/synology`), `newGoogle`
+  (`connector/googlephotos`) and the passkey authenticator `newAuthenticator` (`passkey`).
+- **HTTP tests** are in `internal/app` and start the complete app (`startServer`, `addUser`, `login`). Add one only for
+  what a service test cannot show: route protection, cookies, content types.
+
+Examples to copy: `auth/loginlimit_test.go` (clock, parallel use), `imaging/orientation_test.go` (table, fuzz test),
+`collage/service_test.go` (fixture, two users), `connector/source_test.go` (function without a database).
+
+#### New API routes
+
+The tests in `internal/app` read all routes from the source code, so they check a new route automatically: 401 without
+a session, 403 on `/api/admin/` for a normal user, 404 for the data of another user. For this:
+
+- Write the pattern as a string literal (`handle("GET /api/...", h.x)`). The search does not find other forms.
+- A new **public** route: add it to `needsSession` in `app/helpers_test.go`. Do this only if the plan says that the
+  route is public.
+- A new route with `{id}`: if it needs a request body, add a valid one to `bodies` in `TestUserCannotReachDataOfOtherUser`
+  (`app/app_test.go`). A new kind of object also needs an entry in the id map there and an object in `addData`.
 
 ### Synology connector
 
@@ -217,5 +311,6 @@ See [architecture.md](architecture.md) for the backend layering and frontend str
 
 ## Feature plans
 
-Larger features are planned in `doc/agent-plans/<slug>.md` (goal, scope, decision log, steps with status).
+Larger features are planned in `doc/agent-plans/<slug>.md` (goal, scope, decision log, testing strategy, steps with
+status). Testing strategy: see [Tests in a plan](#tests-in-a-plan).
 Finished plans move to `doc/agent-plans/done/`. Read the related plan before you change a feature.

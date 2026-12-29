@@ -206,13 +206,14 @@ func (h *Handler) finishLogin(w http.ResponseWriter, r *http.Request) error {
 	}
 
 	key := auth.LoginKey(req.Username, auth.ClientIP(r))
-	if remaining, blocked := h.limiter.Blocked(key); blocked {
+	// Counts as a failure until StartSession resets the key, also if
+	// FinishLogin has an internal error.
+	if remaining, blocked := h.limiter.Attempt(key); blocked {
 		return auth.BlockedLoginError(remaining)
 	}
 
 	user, err := h.service.FinishLogin(r.Context(), req.CeremonyID, req.Username, req.Credential)
 	if errors.Is(err, ErrLoginFailed) {
-		h.limiter.Fail(key)
 		httpapi.WriteError(w, http.StatusUnauthorized, keyLoginFailed, msgLoginFailed)
 		return nil
 	}

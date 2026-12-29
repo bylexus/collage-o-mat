@@ -5,7 +5,6 @@ go 1.27.3
 require (
 	github.com/glebarez/sqlite v1.11.0
 	github.com/go-webauthn/webauthn v0.18.2
-	github.com/rwcarlsen/goexif v0.0.0-20190401172101-9e8deecbddbd
 	github.com/wailsapp/wails/v3 v3.1.0
 	golang.org/x/crypto v0.58.0
 	golang.org/x/image v0.47.0

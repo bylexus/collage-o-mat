@@ -51,23 +51,17 @@ func LoginKey(username, clientIP string) string {
 	return strings.ToLower(strings.TrimSpace(username)) + "\x00" + clientIP
 }
 
-// Blocked tells if the key is blocked and, if so, how long the block lasts.
-func (l *LoginLimiter) Blocked(key string) (time.Duration, bool) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	now := l.now()
-	l.pruneIfDue(now)
-	e, ok := l.entries[key]
-	if !ok || !now.Before(e.blockedUntil) {
-		return 0, false
-	}
-	return e.blockedUntil.Sub(now), true
-}
-
-// Fail records a failed login for the key. The failure that reaches
+// Attempt must be called before each check of a password or passkey. If the
+// key is blocked, it returns how long the block lasts and true: the caller
+// must not do the check. Else it counts the attempt as a failed login; the
+// caller calls Reset if the check is successful. The attempt that reaches
 // maxLoginFailures within loginFailureWindow blocks the key for
 // loginBlockDuration.
-func (l *LoginLimiter) Fail(key string) {
+//
+// The test and the count are one step before the check, because the check is
+// slow: else many parallel requests could all pass before the first failure
+// counts.
+func (l *LoginLimiter) Attempt(key string) (time.Duration, bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
@@ -77,11 +71,15 @@ func (l *LoginLimiter) Fail(key string) {
 		e = &loginEntry{}
 		l.entries[key] = e
 	}
+	if now.Before(e.blockedUntil) {
+		return e.blockedUntil.Sub(now), true
+	}
 	e.failures = append(recentFailures(e.failures, now), now)
 	if len(e.failures) >= maxLoginFailures {
 		e.blockedUntil = now.Add(loginBlockDuration)
 		e.failures = nil
 	}
+	return 0, false
 }
 
 // Reset removes the key (after a successful login).
