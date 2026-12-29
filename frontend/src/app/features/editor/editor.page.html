@@ -204,6 +204,18 @@
         <mat-icon>{{ helperLinesEnabled() ? 'check_box' : 'check_box_outline_blank' }}</mat-icon>
         <span i18n="@@editor.helperLines.enabled">Helper lines</span>
       </button>
+      <button
+        mat-menu-item
+        type="button"
+        role="menuitemcheckbox"
+        [attr.aria-checked]="helperLinesSnapToPhoto()"
+        (click)="store.setHelperLinesSnapToPhoto(!helperLinesSnapToPhoto())"
+      >
+        <mat-icon>{{
+          helperLinesSnapToPhoto() ? 'check_box' : 'check_box_outline_blank'
+        }}</mat-icon>
+        <span i18n="@@editor.helperLines.snapToPhoto">Snap to photo without border</span>
+      </button>
     </mat-menu>
     <button
       matIconButton

@@ -52,6 +52,26 @@ export function frameBounds(props: FrameBox): Rect {
   return { x: props.cxMm - width / 2, y: props.cyMm - height / 2, width, height };
 }
 
+/**
+ * Axis-aligned world bounding box of an area of a (rotated) box. `area` is in box-local mm (origin
+ * at the top-left corner of the unrotated box) and turns with the box about the box centre.
+ */
+export function areaBounds(box: FrameBox, area: Rect): Rect {
+  const rad = (box.rotationDeg * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  // Centre of the area relative to the box centre, before the rotation.
+  const x = area.x + area.width / 2 - box.widthMm / 2;
+  const y = area.y + area.height / 2 - box.heightMm / 2;
+  return frameBounds({
+    cxMm: box.cxMm + x * cos - y * sin,
+    cyMm: box.cyMm + x * sin + y * cos,
+    widthMm: area.width,
+    heightMm: area.height,
+    rotationDeg: box.rotationDeg,
+  });
+}
+
 /** True if both rectangles share an area (touching edges do not count). */
 export function rectsOverlap(a: Rect, b: Rect): boolean {
   return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;

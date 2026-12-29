@@ -133,41 +133,43 @@ function gridDelta(valueMm: number, axis: SnapAxis, toleranceMm: number): number
   return Math.abs(delta) <= toleranceMm ? delta : null;
 }
 
-/** Shift of a value onto its nearest helper line, else onto its nearest grid line, else `null`. */
-function snapValueDelta(valueMm: number, axis: SnapAxis, toleranceMm: number): number | null {
-  return lineDelta(valueMm, axis, toleranceMm) ?? gridDelta(valueMm, axis, toleranceMm);
-}
-
 /**
- * Shift along one axis for a moved box from `startMm` to `endMm`, or `null` if nothing is within the
- * tolerance:
- * - Helper lines: the start edge (left/top), the end edge or the centre lands on its nearest line,
- *   whichever is nearest (a tie: in this order).
- * - Without such a line, the grid: the nearer edge lands on its nearest grid line (a tie: the start
- *   edge); the centre does not snap to the grid.
+ * Shift along one axis for a moved box, or `null` if nothing is within the tolerance:
+ * - Helper lines: the start edge (left/top), the end edge or the centre of `lineSpan` lands on its
+ *   nearest line, whichever is nearest (a tie: in this order).
+ * - Without such a line, the grid: the nearer edge of `gridSpan` lands on its nearest grid line (a
+ *   tie: the start edge); the centre does not snap to the grid.
  */
 function snapSpanDelta(
-  startMm: number,
-  endMm: number,
+  lineSpan: Span,
+  gridSpan: Span,
   axis: SnapAxis,
   toleranceMm: number,
 ): number | null {
-  const toLine = [startMm, endMm, (startMm + endMm) / 2].map((valueMm) =>
-    lineDelta(valueMm, axis, toleranceMm),
+  const toLine = [lineSpan.start, lineSpan.end, (lineSpan.start + lineSpan.end) / 2].map(
+    (valueMm) => lineDelta(valueMm, axis, toleranceMm),
   );
-  const toGrid = [startMm, endMm].map((valueMm) => gridDelta(valueMm, axis, toleranceMm));
+  const toGrid = [gridSpan.start, gridSpan.end].map((valueMm) =>
+    gridDelta(valueMm, axis, toleranceMm),
+  );
   return shortest(toLine) ?? shortest(toGrid);
 }
 
 /**
- * Shift that snaps a moved axis-aligned rectangle (e.g. the bounding box of a rotated element): per
- * axis to a helper line (edges and centre) or else to the grid (edges only), if one is within the
- * tolerance; otherwise the axis is not shifted.
+ * Shift that snaps a moved element: per axis to a helper line (edges and centre of `lineRect`) or
+ * else to the grid (edges of `gridRect`), if one is within the tolerance; otherwise the axis is not
+ * shifted. Both are axis-aligned (e.g. the bounding box of a rotated element) and move together;
+ * they differ if the helper lines use the photo inside its border.
  */
-export function snapRectDelta(rect: Rect, targets: SnapTargets, toleranceMm: number): SnapDelta {
+export function snapRectDelta(
+  lineRect: Rect,
+  gridRect: Rect,
+  targets: SnapTargets,
+  toleranceMm: number,
+): SnapDelta {
   return {
-    dx: snapSpanDelta(rect.x, rect.x + rect.width, targets.x, toleranceMm) ?? 0,
-    dy: snapSpanDelta(rect.y, rect.y + rect.height, targets.y, toleranceMm) ?? 0,
+    dx: snapSpanDelta(spanX(lineRect), spanX(gridRect), targets.x, toleranceMm) ?? 0,
+    dy: snapSpanDelta(spanY(lineRect), spanY(gridRect), targets.y, toleranceMm) ?? 0,
   };
 }
 
@@ -186,10 +188,48 @@ interface Span {
   end: number;
 }
 
+function spanX(rect: Rect): Span {
+  return { start: rect.x, end: rect.x + rect.width };
+}
+
+function spanY(rect: Rect): Span {
+  return { start: rect.y, end: rect.y + rect.height };
+}
+
+/** Distances (mm) from the sides of a box inwards to the edges that snap to the helper lines. */
+export interface Insets {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/** The insets of a box with the given size (they can depend on it, e.g. a Polaroid border). */
+export type InsetsOf = (widthMm: number, heightMm: number) => Insets;
+
+const NO_INSETS: Insets = { left: 0, top: 0, right: 0, bottom: 0 };
+
+/** The snap of a moving edge: its shift to the target, and if that is a helper line (else the grid). */
+interface EdgeSnap {
+  delta: number;
+  toLine: boolean;
+}
+
+/** End of the iteration in `snapResizeRect`: the largest change (mm) of the last step. */
+const SOLVE_PRECISION_MM = 1e-9;
+/** Limit of the steps; each one reduces the error to a half or less, a Polaroid border to a third. */
+const MAX_SOLVE_STEPS = 60;
+/**
+ * An edge moves at most this many tolerances. A border that scales with the box needs up to about
+ * 1.5; more is a jump over the size where the border fills the frame and there is no photo area.
+ */
+const MAX_SHIFT_TOLERANCES = 2;
+
 /**
  * Snaps an axis-aligned box (mm) that a resize handle changes; the edges that do not move stay.
  * A moving edge snaps only to a line within `toleranceMm`: its nearest helper line or, without one,
- * its nearest grid line.
+ * its nearest grid line. The grid takes the edge of the box, a helper line the edge that is
+ * `insetsOf` inside the box (default: the edge of the box, too).
  * - One moving edge: it lands on that line.
  * - A moving edge on both axes with `keepAspect`: only one edge lands on its line, the other side
  *   follows from the aspect of `rect`, so the opposite corner stays. A snap to a helper line wins over
@@ -197,9 +237,13 @@ interface Span {
  *   x edge).
  * - A moving edge on both axes without `keepAspect`: each lands on its line on its own.
  *
+ * The insets of the new size decide where the box edge must be, and they can depend on both sides.
+ * So the shift is a fixed point: move the edges, take the insets of that box, correct the shift by
+ * their change, until it is stable. The insets grow slower than the box, so this converges.
+ *
  * Returns `rect` unchanged if it has no positive finite size, if no edge of a corner with
- * `keepAspect` is within the tolerance, or if the snapped box would have a side of 0 or less (the
- * snapped edge would pass the fixed one).
+ * `keepAspect` is within the tolerance, if the snapped box would have a side of 0 or less (the
+ * snapped edge would pass the fixed one), or if there is no solution near the current box.
  */
 export function snapResizeRect(
   rect: Rect,
@@ -207,41 +251,99 @@ export function snapResizeRect(
   keepAspect: boolean,
   targets: SnapTargets,
   toleranceMm: number,
+  insetsOf: InsetsOf = () => NO_INSETS,
 ): Rect {
   if (!isPositiveFinite(rect.width) || !isPositiveFinite(rect.height)) {
     return rect;
   }
-  let xs: Span = { start: rect.x, end: rect.x + rect.width };
-  let ys: Span = { start: rect.y, end: rect.y + rect.height };
-  if (keepAspect && moving.x && moving.y) {
-    const aspect = rect.width / rect.height;
-    let dx = lineDelta(xs[moving.x], targets.x, toleranceMm);
-    let dy = lineDelta(ys[moving.y], targets.y, toleranceMm);
-    if (dx === null && dy === null) {
-      dx = gridDelta(xs[moving.x], targets.x, toleranceMm);
-      dy = gridDelta(ys[moving.y], targets.y, toleranceMm);
-    }
-    if (dx !== null && !isNearer(dy, dx)) {
-      xs = moveEdge(xs, moving.x, dx);
-      ys = withLength(ys, moving.y, (xs.end - xs.start) / aspect);
-    } else if (dy !== null) {
-      ys = moveEdge(ys, moving.y, dy);
-      xs = withLength(xs, moving.x, (ys.end - ys.start) * aspect);
-    } else {
+  const xs = spanX(rect);
+  const ys = spanY(rect);
+  const insets = insetsOf(rect.width, rect.height);
+  const insetX = edgeOffset(moving.x, insets.left, insets.right);
+  const insetY = edgeOffset(moving.y, insets.top, insets.bottom);
+  let snapX = moving.x && snapEdge(xs[moving.x], insetX, targets.x, toleranceMm);
+  let snapY = moving.y && snapEdge(ys[moving.y], insetY, targets.y, toleranceMm);
+  const oneSnaps = keepAspect && moving.x !== null && moving.y !== null;
+  if (oneSnaps) {
+    if (!snapX && !snapY) {
       return rect;
     }
-  } else {
-    if (moving.x) {
-      const dx = snapValueDelta(xs[moving.x], targets.x, toleranceMm);
-      xs = moveEdge(xs, moving.x, dx ?? 0);
-    }
-    if (moving.y) {
-      const dy = snapValueDelta(ys[moving.y], targets.y, toleranceMm);
-      ys = moveEdge(ys, moving.y, dy ?? 0);
+    if (snapX && !(snapY && winsOver(snapY, snapX))) {
+      snapY = null;
+    } else {
+      snapX = null;
     }
   }
-  const snapped = { x: xs.start, y: ys.start, width: xs.end - xs.start, height: ys.end - ys.start };
-  return isPositiveFinite(snapped.width) && isPositiveFinite(snapped.height) ? snapped : rect;
+
+  const aspect = rect.width / rect.height;
+  const resized = (dx: number, dy: number): Rect => {
+    let newXs = moveEdge(xs, moving.x, dx);
+    let newYs = moveEdge(ys, moving.y, dy);
+    if (oneSnaps && snapX) {
+      newYs = withLength(ys, moving.y, (newXs.end - newXs.start) / aspect);
+    } else if (oneSnaps) {
+      newXs = withLength(xs, moving.x, (newYs.end - newYs.start) * aspect);
+    }
+    return {
+      x: newXs.start,
+      y: newYs.start,
+      width: newXs.end - newXs.start,
+      height: newYs.end - newYs.start,
+    };
+  };
+
+  let dx = snapX?.delta ?? 0;
+  let dy = snapY?.delta ?? 0;
+  for (let step = 0; step < MAX_SOLVE_STEPS; step++) {
+    const box = resized(dx, dy);
+    if (!isPositiveFinite(box.width) || !isPositiveFinite(box.height)) {
+      return rect;
+    }
+    const next = insetsOf(box.width, box.height);
+    const nextDx = shiftOf(snapX, edgeOffset(moving.x, next.left, next.right) - insetX);
+    const nextDy = shiftOf(snapY, edgeOffset(moving.y, next.top, next.bottom) - insetY);
+    const change = Math.max(Math.abs(nextDx - dx), Math.abs(nextDy - dy));
+    if (change <= SOLVE_PRECISION_MM) {
+      const maxShiftMm = MAX_SHIFT_TOLERANCES * toleranceMm;
+      return Math.abs(dx) <= maxShiftMm && Math.abs(dy) <= maxShiftMm ? box : rect;
+    }
+    dx = nextDx;
+    dy = nextDy;
+  }
+  return rect;
+}
+
+/** Offset from the edge that snaps to the helper lines out to the moving edge of the box. */
+function edgeOffset(edge: MovingEdge, startInset: number, endInset: number): number {
+  return edge === 'start' ? -startInset : edge === 'end' ? endInset : 0;
+}
+
+/**
+ * The snap of a moving box edge at `valueMm`: the edge `offsetMm` inside it (see `edgeOffset`) to its
+ * nearest helper line, else the box edge to its nearest grid line, else `null`.
+ */
+function snapEdge(
+  valueMm: number,
+  offsetMm: number,
+  axis: SnapAxis,
+  toleranceMm: number,
+): EdgeSnap | null {
+  const toLine = lineDelta(valueMm - offsetMm, axis, toleranceMm);
+  if (toLine !== null) {
+    return { delta: toLine, toLine: true };
+  }
+  const toGrid = gridDelta(valueMm, axis, toleranceMm);
+  return toGrid === null ? null : { delta: toGrid, toLine: false };
+}
+
+/** True if `snap` wins over `other`: a helper line over the grid, else the shorter one. */
+function winsOver(snap: EdgeSnap, other: EdgeSnap): boolean {
+  return snap.toLine === other.toLine ? isNearer(snap.delta, other.delta) : snap.toLine;
+}
+
+/** Shift of the box edge for a snap (0: none) when its offset has changed by `offsetChangeMm`. */
+function shiftOf(snap: EdgeSnap | null, offsetChangeMm: number): number {
+  return snap ? snap.delta + (snap.toLine ? offsetChangeMm : 0) : 0;
 }
 
 /** True if `delta` is a snap that is shorter than `other` (any snap is, if `other` is none). */
@@ -254,13 +356,13 @@ function shortest(deltas: readonly (number | null)[]): number | null {
   return deltas.reduce((best, delta) => (isNearer(delta, best) ? delta : best), null);
 }
 
-/** The span with the edge shifted by `delta`. */
-function moveEdge(span: Span, edge: 'start' | 'end', delta: number): Span {
-  return { ...span, [edge]: span[edge] + delta };
+/** The span with the edge shifted by `delta` (no moving edge: unchanged). */
+function moveEdge(span: Span, edge: MovingEdge, delta: number): Span {
+  return edge ? { ...span, [edge]: span[edge] + delta } : span;
 }
 
 /** The span with the given length; the edge that does not move stays. */
-function withLength(span: Span, moving: 'start' | 'end', length: number): Span {
+function withLength(span: Span, moving: MovingEdge, length: number): Span {
   return moving === 'start'
     ? { start: span.end - length, end: span.end }
     : { start: span.start, end: span.start + length };

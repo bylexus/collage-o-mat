@@ -672,7 +672,8 @@ of the frame (the page background shows in the gap). They are in the outer, not 
 (above the clipped content), so neither they nor their shadow are cut by the frame; each has a fixed
 soft shadow (black, 35 %, blur 8 % / offset 3 % of the leg, down-right). With corners the photo group
 reports the frame as its client rect (`PhotoGroup` in `photo-view.ts`), so the selection handles,
-resize snapping and the toolbar anchor use the frame only, as for the other types. `BorderFields`
+resize snapping and the toolbar anchor use the frame only, as for the other types (helper lines with
+`snapToPhoto` use the photo area, which is the full frame here). `BorderFields`
 (type select + fields of the type) is used in the Border settings and in the photo border popover. An own
 `shadow` with `enabled: false` = no shadow for this photo. Texts, photos and shapes use the same `Shadow` type.
 `Shadow.spreadMm` (missing = 0, 0-20 mm, photos and shapes; the text shadow form has no Spread field) enlarges
@@ -694,6 +695,10 @@ and for own borders. `borderLayout` calculates two radii:
   shadow and crop mode outline follow the shape. Selection box, snapping, arrangements and the crop grid stay
   rectangular. A click on a cut-off corner goes to the element below.
 - **Resize gesture:** the corners stretch during the drag and are correct after the release.
+
+Helper lines and the photo border: `settings.helperLines.snapToPhoto` (default `false`, checkbox in the helper
+lines menu) makes photos snap to helper lines with the edge of the visible photo inside the border instead of
+the outer border edge (move, resize and drag of a line to a photo). The snap grid always uses the outer border.
 
 Frame ratio: the user can give the frame of one photo (popover of the selection toolbar) or of all placed
 photos (settings panel, "Apply to all photos") a ratio: Original, a preset (1:1, 2:3, 3:4, 4:5, 16:9,

@@ -174,6 +174,18 @@ export function borderLayout(
   }
 }
 
+/**
+ * The photo area of `border` in a frame of `widthMm` × `heightMm`: the area inside the border
+ * (`BorderLayout.inner`, frame-local mm), or the full frame if a side of it is not positive (the
+ * border fills the frame).
+ */
+export function photoArea(border: BorderSettings, widthMm: number, heightMm: number): Rect {
+  const { inner } = borderLayout(border, widthMm, heightMm);
+  return inner.width > 0 && inner.height > 0
+    ? inner
+    : { x: 0, y: 0, width: widthMm, height: heightMm };
+}
+
 /** The fill of a border with the inner area `inner` in `frame`. */
 function borderFill(settings: FillSettings, frame: Rect, inner: Rect): BorderFill {
   const x = frame.x + frame.width / 2;

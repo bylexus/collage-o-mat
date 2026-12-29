@@ -1,5 +1,6 @@
 // Selection handles (rotate, resize) of the selected photo. Plain class without Angular.
 import type Konva from 'konva/lib/Core';
+import type { FrameArea } from '../geometry/resize-box';
 import type { FrameBox } from '../geometry/transform';
 import { FrameTransformer } from './frame-transformer';
 import type { PhotoView } from './photo-view';
@@ -24,15 +25,23 @@ export interface PhotoTransformerCallbacks {
 
 /**
  * Handles on the selected photo (see `FrameTransformer`): all eight resize handles; the regular form
- * is a square frame. Resizing snaps to the snap targets.
+ * is a square frame. Resizing snaps to the snap targets: the frame edge or, for the helper lines with
+ * `setSnapToPhoto`, the edge of the photo inside the border.
  */
 export class PhotoTransformer extends FrameTransformer<PhotoView> {
+  private snapToPhoto = false;
+
   constructor(
     layer: Konva.Layer,
     gestures: PressGestureTracker,
     private readonly callbacks: PhotoTransformerCallbacks,
   ) {
     super(layer, gestures, { minSizeMm: MIN_FRAME_SIZE_MM });
+  }
+
+  /** True: the photo inside the border snaps to the helper lines; false: the frame. */
+  setSnapToPhoto(on: boolean): void {
+    this.snapToPhoto = on;
   }
 
   protected override transformed(view: PhotoView): void {
@@ -45,6 +54,10 @@ export class PhotoTransformer extends FrameTransformer<PhotoView> {
 
   protected override regularRatio(): number {
     return 1;
+  }
+
+  protected override lineSnapArea(view: PhotoView): FrameArea | null {
+    return this.snapToPhoto ? (widthMm, heightMm) => view.photoArea(widthMm, heightMm) : null;
   }
 
   private keepsAspect(view: PhotoView): boolean {

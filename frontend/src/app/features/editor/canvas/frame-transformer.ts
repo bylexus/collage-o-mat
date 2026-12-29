@@ -2,9 +2,11 @@
 import type Konva from 'konva/lib/Core';
 import type { Box } from 'konva/lib/shapes/Transformer';
 import {
+  FrameArea,
   isEdgeAnchor,
   isResizeAnchor,
   minSizeBox,
+  ratioFrameArea,
   ratioResizeBox,
   restoreSideBox,
   snapResizeBox,
@@ -35,7 +37,8 @@ export interface FrameView extends TransformableView {
  * a multiple of 90°, only for a moved edge within `SNAP_DISTANCE_PX` of a line (at the current zoom);
  * a helper line wins over a grid line. A corner handle snaps both moved edges, each to its own line;
  * with a fixed aspect only one of them (see `snapResizeRect`), the other side follows. The opposite
- * edge or corner stays.
+ * edge or corner stays. A subclass can give an area inside the frame that snaps to the helper lines
+ * in place of the frame (`lineSnapArea`); the grid always takes the frame edge.
  */
 export abstract class FrameTransformer<V extends FrameView> extends SelectionTransformer<V> {
   /** The frame before the running transform (mm). */
@@ -57,6 +60,11 @@ export abstract class FrameTransformer<V extends FrameView> extends SelectionTra
   /** Width / height of the regular form of the element. */
   protected abstract regularRatio(view: V): number;
 
+  /** Hook: the area of the frame that snaps to the helper lines; `null` (default): the full frame. */
+  protected lineSnapArea(_view: V): FrameArea | null {
+    return null;
+  }
+
   protected override transformStarted(view: V): void {
     this.startBox = view.frameBox();
     this.aspectWasFixed = false;
@@ -73,14 +81,14 @@ export abstract class FrameTransformer<V extends FrameView> extends SelectionTra
       const limit = (box: Box) => minSizeBox(box, anchor, this.altPressed, this.minSizePx());
       const box = this.aspectWasFixed ? this.restoreSide(newBox, anchor) : newBox;
       // Limited before the snap, too: a side that is too small must not stop the snap of the other.
-      return limit(this.snapBox(limit(box), anchor, false));
+      return limit(this.snapBox(limit(box), anchor, null));
     }
     this.aspectWasFixed = true;
     const fix = (box: Box) => ratioResizeBox(box, anchor, ratio, this.altPressed, this.minSizePx());
     // An edge snaps first, the other side follows; a corner snaps the box with its aspect.
     return isEdgeAnchor(anchor)
-      ? fix(this.snapBox(newBox, anchor, false))
-      : fix(this.snapBox(fix(newBox), anchor, true));
+      ? fix(this.snapBox(newBox, anchor, ratio))
+      : fix(this.snapBox(fix(newBox), anchor, ratio));
   }
 
   /** The aspect (width / height) the held keys ask for, or `null` (free resize). */
@@ -93,19 +101,27 @@ export abstract class FrameTransformer<V extends FrameView> extends SelectionTra
       : null;
   }
 
-  /** The box snapped for the active handle; unchanged with Alt or without snap targets. */
-  private snapBox(box: Box, anchor: string, keepAspect: boolean): Box {
+  /**
+   * The box snapped for the active handle; unchanged with Alt or without snap targets. `ratio`: the
+   * fixed aspect or `null`. A corner box must have it already; an edge box gets it after the snap.
+   */
+  private snapBox(box: Box, anchor: string, ratio: number | null): Box {
     const layer = this.transformer.getLayer();
     if (!this.snapTargets || this.altPressed || !layer) {
       return box;
     }
     const scale = layer.getAbsoluteScale().x;
     const origin = layer.getAbsoluteTransform().point({ x: 0, y: 0 });
-    return snapResizeBox(box, anchor, keepAspect, this.snapTargets, SNAP_DISTANCE_PX / scale, {
-      scale,
-      x: origin.x,
-      y: origin.y,
-    });
+    const area = this.view ? this.lineSnapArea(this.view) : null;
+    return snapResizeBox(
+      box,
+      anchor,
+      ratio !== null,
+      this.snapTargets,
+      SNAP_DISTANCE_PX / scale,
+      { scale, x: origin.x, y: origin.y },
+      area && ratio !== null && isEdgeAnchor(anchor) ? ratioFrameArea(area, anchor, ratio) : area,
+    );
   }
 
   /** After a fixed aspect: an edge handle gets the other side back from before the transform. */

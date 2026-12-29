@@ -264,6 +264,11 @@ export interface HelperLine {
 export interface HelperLinesSettings {
   enabled: boolean;
   lines: HelperLine[];
+  /**
+   * true: photos snap to helper lines with the edge of the visible photo inside the border;
+   * false: with the outer border edge.
+   */
+  snapToPhoto: boolean;
 }
 
 /** What the page background shows; `BackgroundSettings.type`. */
@@ -620,7 +625,7 @@ export function defaultCollageSettings(): CollageSettings {
     masonry: { direction: 'rows', count: null, gapMm: 5, marginMm: 10, randomOrder: false },
     blocks: { count: null, gapMm: 5, marginMm: 10, randomOrder: false },
     snapGrid: { enabled: false, sizeMm: 5 },
-    helperLines: { enabled: false, lines: [] },
+    helperLines: { enabled: false, lines: [], snapToPhoto: false },
     displayUnit: 'mm',
   };
 }
@@ -906,6 +911,7 @@ function normalizeHelperLines(raw: unknown, defaults: HelperLinesSettings): Help
       ids.add(id);
       return [{ id, orientation, positionMm }];
     }),
+    snapToPhoto: booleanOr(source['snapToPhoto'], defaults.snapToPhoto),
   };
 }
 

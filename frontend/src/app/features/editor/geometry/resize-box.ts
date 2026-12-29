@@ -1,6 +1,7 @@
 // Box math of the resize handles: snapping, fixed aspect and minimum size of the resized box. Pure
 // functions: no Angular, no Konva.
-import { MovingEdges, snapResizeRect, SnapTargets } from './snap-grid';
+import type { Rect } from './rect';
+import { InsetsOf, MovingEdges, snapResizeRect, SnapTargets } from './snap-grid';
 
 /**
  * A box as the resize handles change it (screen px): `x`/`y` is its top-left corner, `width` and
@@ -21,6 +22,12 @@ export interface PageView {
   x: number;
   y: number;
 }
+
+/**
+ * The area of a frame that snaps to the helper lines, for a frame of the given size (mm, frame-local:
+ * origin at the top-left frame corner), e.g. the photo inside its border.
+ */
+export type FrameArea = (widthMm: number, heightMm: number) => Rect;
 
 /** Edge (middle) handles: they change one side; the corner handles change both. */
 const EDGE_ANCHORS: ReadonlySet<string> = new Set([
@@ -59,6 +66,9 @@ export function isEdgeAnchor(anchor: string): boolean {
  * Snaps a box that the resize handle `anchor` changes (see `snapResizeRect`): converts it into the
  * axis-aligned box in world mm, snaps it and converts it back. No change for rotations that are not
  * a multiple of 90° and for a side of 0 or less.
+ *
+ * With `lineArea`, the edges of that area snap to the helper lines, not the edges of the box; the
+ * grid always takes the edges of the box.
  */
 export function snapResizeBox(
   box: ResizeBox,
@@ -67,6 +77,7 @@ export function snapResizeBox(
   targets: SnapTargets,
   toleranceMm: number,
   view: PageView,
+  lineArea: FrameArea | null = null,
 ): ResizeBox {
   const quarterTurns = quarterTurnsOf(box.rotation);
   if (quarterTurns === null || !(box.width > 0 && box.height > 0)) {
@@ -89,6 +100,7 @@ export function snapResizeBox(
     keepAspect,
     targets,
     toleranceMm,
+    lineArea ? worldInsetsOf(lineArea, quarterTurns) : undefined,
   );
   const newWidthMm = swapped ? snapped.height : snapped.width;
   const newHeightMm = swapped ? snapped.width : snapped.height;
@@ -101,6 +113,16 @@ export function snapResizeBox(
     height: newHeightMm * scale,
     rotation: box.rotation,
   };
+}
+
+/**
+ * The area of a frame that gets the aspect `ratio` only after the snap: an edge handle snaps its own
+ * side, then `ratioResizeBox` sets the other one, and the border can depend on both.
+ */
+export function ratioFrameArea(area: FrameArea, anchor: string, ratio: number): FrameArea {
+  return anchor.startsWith('middle')
+    ? (widthMm) => area(widthMm, widthMm / ratio)
+    : (_widthMm, heightMm) => area(heightMm * ratio, heightMm);
 }
 
 /**
@@ -220,6 +242,22 @@ function quarterTurnsOf(rotationRad: number): number | null {
     return null;
   }
   return ((turns % SIDES.length) + SIDES.length) % SIDES.length;
+}
+
+/** The insets of `area` on the page, for a frame turned by `quarterTurns` (sizes: of the turned frame). */
+function worldInsetsOf(area: FrameArea, quarterTurns: number): InsetsOf {
+  return (worldWidth, worldHeight) => {
+    const swapped = quarterTurns % 2 === 1;
+    const width = swapped ? worldHeight : worldWidth;
+    const height = swapped ? worldWidth : worldHeight;
+    const { x, y, width: areaWidth, height: areaHeight } = area(width, height);
+    // In the order of `SIDES`; the side `i` of the frame is the side `i + quarterTurns` on the page.
+    const local = [y, width - x - areaWidth, height - y - areaHeight, x];
+    const [top, right, bottom, left] = SIDES.map(
+      (_side, index) => local[(index - quarterTurns + SIDES.length) % SIDES.length],
+    );
+    return { top, right, bottom, left };
+  };
 }
 
 /**

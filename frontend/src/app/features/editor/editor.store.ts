@@ -386,7 +386,11 @@ export class EditorStore {
     const positionMm = newHelperLinePositionMm(lines, orientation, settings.page);
     this.settingsSignal.set({
       ...settings,
-      helperLines: { enabled: true, lines: [...lines, { id, orientation, positionMm }] },
+      helperLines: {
+        ...settings.helperLines,
+        enabled: true,
+        lines: [...lines, { id, orientation, positionMm }],
+      },
     });
     this.select({ kind: 'helperLine', id });
     this.commit();
@@ -430,6 +434,21 @@ export class EditorStore {
     if (settings.helperLines.enabled !== enabled) {
       this.settingsSignal.set({ ...settings, helperLines: { ...settings.helperLines, enabled } });
       this.deselectGoneHelperLine();
+      this.commit();
+    }
+  }
+
+  /**
+   * Sets the edge of a photo that snaps to the helper lines (one undo step): the visible photo
+   * inside the border (on) or the outer border (off). Does not switch the lines on.
+   */
+  setHelperLinesSnapToPhoto(on: boolean): void {
+    const settings = this.requireSettings();
+    if (settings.helperLines.snapToPhoto !== on) {
+      this.settingsSignal.set({
+        ...settings,
+        helperLines: { ...settings.helperLines, snapToPhoto: on },
+      });
       this.commit();
     }
   }

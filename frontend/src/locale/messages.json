@@ -204,6 +204,7 @@
     "editor.helperLines.addVertical": "Add vertical line",
     "editor.helperLines.addHorizontal": "Add horizontal line",
     "editor.helperLines.enabled": "Helper lines",
+    "editor.helperLines.snapToPhoto": "Snap to photo without border",
     "editor.sidebar.tabs.ariaLabel": "Side panel",
     "editor.sidebar.tabs.settings": " Settings ",
     "editor.sidebar.tabs.photos": " Photos ",

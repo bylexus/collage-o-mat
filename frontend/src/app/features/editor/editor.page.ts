@@ -231,6 +231,11 @@ export class EditorPage {
     () => this.store.settings()?.helperLines.enabled ?? false,
   );
 
+  /** Photos snap to the helper lines with the visible photo, not with the border. */
+  protected readonly helperLinesSnapToPhoto = computed(
+    () => this.store.settings()?.helperLines.snapToPhoto ?? false,
+  );
+
   protected readonly isCenterMode = computed(() => this.store.settings()?.mode === 'center');
 
   /**

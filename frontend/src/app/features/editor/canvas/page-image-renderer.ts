@@ -147,6 +147,7 @@ function exportScene(content: ExportContent): Scene {
     shapes: sceneShapes(content.shapes, content.photos, content.collageId),
     selection: null,
     snapTargets: null,
+    snapToPhoto: false,
     helperLines: [],
   };
 }

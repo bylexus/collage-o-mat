@@ -78,6 +78,11 @@ export interface Scene {
    * no lines, or a static scene).
    */
   snapTargets: SnapTargets | null;
+  /**
+   * Helper lines snap photos with the edges and the centre of the photo area (inside the border),
+   * not of the frame. The snap grid always uses the frame. False for a static scene.
+   */
+  snapToPhoto: boolean;
   /** Helper lines to draw; empty when they are switched off (or for a static scene). */
   helperLines: readonly HelperLine[];
 }

@@ -14,7 +14,7 @@ import type {
   PhotoProps,
 } from '../../../core/models/photo';
 import type { Shadow } from '../../../core/models/shadow';
-import { BorderLayout, borderLayout, CornersLayout } from '../border-geometry';
+import { BorderLayout, borderLayout, CornersLayout, photoArea } from '../border-geometry';
 import { fullCrop } from '../geometry/crop';
 import { pageRect } from '../geometry/rect';
 import type { Rect } from '../geometry/rect';
@@ -161,6 +161,8 @@ export class PhotoView {
   private frameHeightMm = 0;
   /** Border layout of the last `showProps`; decides where and how the crop is drawn. */
   private layout: BorderLayout | null = null;
+  /** Effective border of the last `showProps`; `null` before. */
+  private drawnBorder: BorderSettings | null = null;
   private crop: NormalizedRect = fullCrop();
   /** Rotation and mirror of the image inside the frame. */
   private orientation: ImageOrientation = { rotationDeg: 0, mirrored: false };
@@ -315,6 +317,17 @@ export class PhotoView {
     return layout.cover ? layout.innerRadiusMm : layout.radiusMm;
   }
 
+  /**
+   * The photo area (see `photoArea` in `border-geometry.ts`) of the drawn effective border in a
+   * frame of `widthMm` × `heightMm` (any size, e.g. one a resize could give), in frame-local mm.
+   * Before the first `showProps`: the full frame.
+   */
+  photoArea(widthMm: number, heightMm: number): Rect {
+    return this.drawnBorder
+      ? photoArea(this.drawnBorder, widthMm, heightMm)
+      : { x: 0, y: 0, width: widthMm, height: heightMm };
+  }
+
   /** The source image if it has loaded. */
   loadedImage(): HTMLImageElement | null {
     return this.source && isLoaded(this.source) ? this.source : null;
@@ -386,6 +399,7 @@ export class PhotoView {
     const layout = borderLayout(border, props.widthMm, props.heightMm);
     const { fill, inner } = layout;
     this.layout = layout;
+    this.drawnBorder = border;
     this.border.setAttrs({
       width: props.widthMm,
       height: props.heightMm,

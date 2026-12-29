@@ -201,6 +201,7 @@
     "editor.helperLines.addVertical": "Vertikale Hilfslinie hinzufügen",
     "editor.helperLines.addHorizontal": "Horizontale Hilfslinie hinzufügen",
     "editor.helperLines.enabled": "Hilfslinien",
+    "editor.helperLines.snapToPhoto": "Am Foto ohne Rand einrasten",
     "editor.noPhotos": " Diese Collage hat noch keine Fotos. Importiere Fotos aus Immich, Synology oder Google Photos. ",
     "editor.thumbnail.updating": "Vorschau wird aktualisiert…",
     "editor.undo": "Rückgängig ({$shortcut})",
