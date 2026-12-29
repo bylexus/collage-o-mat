@@ -77,10 +77,10 @@ export function createPageSizeForm(page: PageSettings): PageSizeForm {
       return fixed !== undefined && isSquarePreset(fixed);
     }),
     setPage: (next) => {
+      controls.preset.setValue(next.preset);
+      controls.orientation.setValue(next.orientation);
       controls.widthMm.setValue(next.widthMm, { emitEvent: false });
       controls.heightMm.setValue(next.heightMm, { emitEvent: false });
-      controls.orientation.setValue(next.orientation);
-      controls.preset.setValue(next.preset);
     },
     pageSettings: (dpi = DEFAULT_DPI) => {
       const preset = controls.preset.value;
