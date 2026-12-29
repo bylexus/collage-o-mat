@@ -14,6 +14,12 @@ Tick an item when it is fixed.
 - [ ] **Export: normalize the file name.** The collage title "Demo: Fun" gives the export name `Demo_ Fun.jpg`, with a
   space in the file name. Expected: `demo_fun.jpg`.
   - Code: `exportFileName()` in `frontend/src/app/features/editor/export/download.ts`
+  - Decision (2026-12-29): lowercase the name; replace each run of whitespace or invalid file-name characters with one
+    `_`; remove `_` at the start and end; keep other Unicode characters; use `collage` if nothing remains. This applies
+    to PNG, JPG and `.collageomat` exports because they all use `exportFileName()`.
+  - Testing: no automated tests (existing frontend strategy). Verify with `npx ng build` in `frontend/` and a manual
+    export.
+  - Status: in progress.
 - [ ] **Settings panel: a custom page size is not shown.** A collage was created with the custom page size
   30 × 16.875 mm. The canvas and the export size (354 × 199 px at 300 DPI) are correct, but the fields "Width" and
   "Height" in the settings panel show 297 × 210 mm (A4 landscape). Expected: the fields show the size of the page.

@@ -4,21 +4,25 @@ import type { ExportFormat } from './page-export';
 /** File name used when the collage name gives no usable name. */
 const FALLBACK_FILE_NAME = 'collage';
 
-/** Characters that are not allowed in file names on common systems, plus control characters. */
-const INVALID_FILE_NAME_CHARS = /[/\\:*?"<>|\u0000-\u001f\u007f]/g;
+/** Runs of whitespace or characters that are not allowed in file names on common systems. */
+const INVALID_FILE_NAME_CHARS = /[\s/\\:*?"<>|\u0000-\u001f\u007f]+/g;
 
 /** Extension of a collage package file. */
 export const PACKAGE_EXTENSION = 'collageomat';
 
 /**
- * File name of an export: `<collage name>.<png|jpg|collageomat>`. Invalid characters are replaced by
- * `_`, spaces at the start and end are removed; an empty name gives `collage`.
+ * File name of an export: `<collage name>.<png|jpg|collageomat>`. The collage name is lowercased;
+ * each run of whitespace or invalid characters is replaced by `_`, and underscores at the start and
+ * end are removed. An empty name gives `collage`.
  */
 export function exportFileName(
   collageName: string,
   extension: ExportFormat | typeof PACKAGE_EXTENSION,
 ): string {
-  const base = collageName.replace(INVALID_FILE_NAME_CHARS, '_').trim();
+  const base = collageName
+    .toLowerCase()
+    .replace(INVALID_FILE_NAME_CHARS, '_')
+    .replace(/^_+|_+$/g, '');
   return `${base === '' ? FALLBACK_FILE_NAME : base}.${extension}`;
 }
 
