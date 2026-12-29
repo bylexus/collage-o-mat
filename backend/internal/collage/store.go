@@ -26,10 +26,60 @@ func NewGormStore(db *gorm.DB) *GormStore {
 	return &GormStore{db: db}
 }
 
-// ListByUser returns the collages of a user, most recently updated first.
+// RowBytes is the size that each collage, text, shape and photo row adds to
+// Collage.ContentBytes, in addition to its JSON data. It covers the other
+// columns and the indexes. Without it, many rows with empty props would use much
+// disk space, but almost nothing of the storage limit.
+const RowBytes = 256
+
+// contentBytesSQL recalculates collages.content_bytes (see
+// Collage.ContentBytes). octet_length counts bytes, not characters, and does
+// not read the values. The photo props are in the table of the photo package.
+var contentBytesSQL = fmt.Sprintf(`UPDATE collages SET content_bytes = octet_length(settings) + %[1]d
+	+ (SELECT COALESCE(SUM(octet_length(props) + %[1]d), 0) FROM collage_texts WHERE collage_id = collages.id)
+	+ (SELECT COALESCE(SUM(octet_length(props) + %[1]d), 0) FROM collage_shapes WHERE collage_id = collages.id)
+	+ (SELECT COALESCE(SUM(octet_length(props) + %[1]d), 0) FROM photos WHERE collage_id = collages.id)`, RowBytes)
+
+// UpdateContentBytes sets the ContentBytes of the collage from its stored
+// data, without changing UpdatedAt. Each transaction that changes the settings
+// or the props of a text, a shape or a photo must call it at the end with its
+// connection conn (exported for the photo package).
+func UpdateContentBytes(conn *gorm.DB, collageID uint) error {
+	if err := conn.Exec(contentBytesSQL+" WHERE id = ?", collageID).Error; err != nil {
+		return fmt.Errorf("update content size of collage %d: %w", collageID, err)
+	}
+	return nil
+}
+
+// UpdateContentBytes sets the ContentBytes of the collage (see the function
+// UpdateContentBytes).
+func (s *GormStore) UpdateContentBytes(ctx context.Context, collageID uint) error {
+	return UpdateContentBytes(db.Conn(ctx, s.db), collageID)
+}
+
+// FillContentBytes sets the ContentBytes of the collages from before this
+// column. It runs at each start: without such collages, it only reads an
+// index.
+func (s *GormStore) FillContentBytes(ctx context.Context) error {
+	conn := db.Conn(ctx, s.db)
+	var missing int64
+	if err := conn.Model(&Collage{}).Where("content_bytes = 0").Count(&missing).Error; err != nil {
+		return fmt.Errorf("find collages without content size: %w", err)
+	}
+	if missing == 0 {
+		return nil
+	}
+	if err := conn.Exec(contentBytesSQL + " WHERE content_bytes = 0").Error; err != nil {
+		return fmt.Errorf("fill content size of collages: %w", err)
+	}
+	return nil
+}
+
+// ListByUser returns the collages of a user without their Settings, most
+// recently updated first.
 func (s *GormStore) ListByUser(ctx context.Context, userID uint) ([]Collage, error) {
 	var collages []Collage
-	err := db.Conn(ctx, s.db).
+	err := db.Conn(ctx, s.db).Omit("Settings").
 		Where("user_id = ?", userID).
 		Order("updated_at DESC, id DESC").
 		Find(&collages).Error
@@ -56,11 +106,21 @@ func (s *GormStore) OwnerByCollage(ctx context.Context) (map[uint]uint, error) {
 	return owners, nil
 }
 
-// FindForUser returns the collage with the given id if it belongs to the
-// user. Otherwise it returns apperr.ErrNotFound.
+// FindForUser returns the collage with the given id, without its Settings
+// (nil), if it belongs to the user. Otherwise it returns apperr.ErrNotFound.
 func (s *GormStore) FindForUser(ctx context.Context, userID, id uint) (*Collage, error) {
+	return findForUser(db.Conn(ctx, s.db).Omit("Settings"), userID, id)
+}
+
+// FindWithSettingsForUser is FindForUser with the Settings.
+func (s *GormStore) FindWithSettingsForUser(ctx context.Context, userID, id uint) (*Collage, error) {
+	return findForUser(db.Conn(ctx, s.db), userID, id)
+}
+
+// findForUser implements FindForUser with the columns selected in query.
+func findForUser(query *gorm.DB, userID, id uint) (*Collage, error) {
 	var c Collage
-	err := db.Conn(ctx, s.db).
+	err := query.
 		Where("id = ? AND user_id = ?", id, userID).
 		First(&c).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -72,8 +132,10 @@ func (s *GormStore) FindForUser(ctx context.Context, userID, id uint) (*Collage,
 	return &c, nil
 }
 
-// Create inserts c and sets its ID and timestamps.
+// Create inserts c and sets its ID, timestamps and ContentBytes (a new collage
+// has only settings).
 func (s *GormStore) Create(ctx context.Context, c *Collage) error {
+	c.ContentBytes = int64(len(c.Settings)) + RowBytes
 	if err := db.Conn(ctx, s.db).Omit("User").Create(c).Error; err != nil {
 		return fmt.Errorf("create collage: %w", err)
 	}

@@ -23,6 +23,9 @@ import {
 /** JPG quality preselected in the dialog. */
 const DEFAULT_JPG_QUALITY = 0.9;
 
+/** What the dialog exports: an image of the page or the package of the whole collage. */
+type ExportChoice = ExportFormat | 'package';
+
 /** Input of the export dialog. */
 export interface ExportDialogData {
   /** Page of the collage; its DPI is the preselected export DPI. */
@@ -32,11 +35,14 @@ export interface ExportDialogData {
    * dialog open and shows the error; on success the dialog closes with `true`.
    */
   runExport: (options: ExportOptions) => Promise<unknown>;
+  /** Saves open changes and exports the collage package; errors as for `runExport`. */
+  runPackageExport: () => Promise<unknown>;
 }
 
 /**
- * Export of the page as PNG or JPG: format, JPG quality and DPI (for this export only, the collage
- * setting does not change). Shows the pixel size live and blocks sizes above the side limit.
+ * Export of the page as PNG or JPG (format, JPG quality and DPI for this export only, the collage
+ * setting does not change; shows the pixel size live and blocks sizes above the side limit) or of
+ * the whole collage as a package (no options).
  */
 @Component({
   selector: 'app-export-dialog',
@@ -60,7 +66,7 @@ export class ExportDialog {
   protected readonly qualityLimits = JPG_QUALITY_LIMITS;
 
   protected readonly form = inject(NonNullableFormBuilder).group({
-    format: ['png' as ExportFormat],
+    format: ['png' as ExportChoice],
     jpgQuality: [DEFAULT_JPG_QUALITY],
     dpi: [this.data.page.dpi, limitValidators(SETTINGS_LIMITS.dpi)],
   });
@@ -84,9 +90,11 @@ export class ExportDialog {
     return dpi === null ? null : exportPixelSize(this.data.page, dpi);
   });
 
+  protected readonly isPackage = computed(() => this.format() === 'package');
+
   /** Error shown before the export if the image would be too large. */
   protected readonly sizeError = computed(() => {
-    const size = this.pixelSize();
+    const size = this.isPackage() ? null : this.pixelSize();
     return size !== null && !fitsSideLimit(size) ? SIDE_LIMIT_MESSAGE : null;
   });
 
@@ -95,7 +103,9 @@ export class ExportDialog {
   protected readonly error = signal<string | null>(null);
 
   protected readonly canExport = computed(
-    () => this.pixelSize() !== null && this.sizeError() === null && !this.exporting(),
+    () =>
+      !this.exporting() &&
+      (this.isPackage() || (this.pixelSize() !== null && this.sizeError() === null)),
   );
 
   /** Slider label: quality in percent. */
@@ -114,7 +124,11 @@ export class ExportDialog {
     this.setExporting(true);
     this.error.set(null);
     try {
-      await this.data.runExport({ format, jpgQuality, dpi });
+      if (format === 'package') {
+        await this.data.runPackageExport();
+      } else {
+        await this.data.runExport({ format, jpgQuality, dpi });
+      }
       this.ref.close(true);
     } catch (err) {
       this.error.set(exportErrorMessage(err));

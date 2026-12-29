@@ -1,13 +1,16 @@
-// Package quota resolves the photo storage limit of a user and builds the
+// Package quota resolves the storage limit of a user and builds the
 // error and the texts for it. The limit is the user's own value
 // (users.max_storage_bytes) or, if it is not set, the server default
 // (settings.Settings.MaxUserStorageBytes); 0 = unlimited in both places.
+// The used storage is the size of the photo files and of the JSON data of the
+// collages (collage.Collage.ContentBytes) of the user.
 //
 // The package does not import the photo, collage, admin or profile packages:
 // they import it for Exceeds, Effective, the errors and FormatBytes, and get
 // the Service through their own small interfaces (package app wires them).
 // The check that really protects the limit runs in the transaction that
-// inserts a photo (photo.GormStore).
+// inserts a photo (photo.GormStore) or a collage (collage.Service). Saving an
+// existing collage is not checked.
 package quota
 
 import (
@@ -27,14 +30,14 @@ type Store interface {
 	MaxStorageBytes(ctx context.Context, userID uint) (*int64, error)
 }
 
-// UsedBytes gives the stored photo bytes of users (implemented by
+// UsedBytes gives the used storage of users (implemented by
 // photo.GormStore).
 type UsedBytes interface {
-	// UsedBytesByUser returns the sum of the sizes of the photos of all
-	// collages of the user.
+	// UsedBytesByUser returns the used bytes of the user (photos and JSON
+	// data of all collages).
 	UsedBytesByUser(ctx context.Context, userID uint) (int64, error)
 	// UsedBytesAllUsers returns the used bytes per user id (all users).
-	// Users without photos may be missing (0 bytes).
+	// Users without collages may be missing (0 bytes).
 	UsedBytesAllUsers(ctx context.Context) (map[uint]int64, error)
 }
 
@@ -96,13 +99,13 @@ func (s *Service) DefaultLimit(ctx context.Context) (int64, error) {
 	return st.MaxUserStorageBytes, nil
 }
 
-// UsedBytesAllUsers returns the used photo bytes per user id with one
-// grouped query. Users without photos may be missing (0 bytes).
+// UsedBytesAllUsers returns the used bytes per user id with one grouped
+// query. Users without collages may be missing (0 bytes).
 func (s *Service) UsedBytesAllUsers(ctx context.Context) (map[uint]int64, error) {
 	return s.used.UsedBytesAllUsers(ctx)
 }
 
-// Usage returns the used photo bytes and the effective limit of the user
+// Usage returns the used bytes and the effective limit of the user
 // (see Limit).
 func (s *Service) Usage(ctx context.Context, userID uint) (used, limit int64, err error) {
 	limit, err = s.Limit(ctx, userID)

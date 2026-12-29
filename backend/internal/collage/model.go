@@ -1,5 +1,6 @@
 // Package collage contains the Collage model and the collage CRUD API
-// (list, create, get, rename, delete, duplicate, save layout).
+// (list, create, get, rename, delete, duplicate, save layout, export and import
+// as a package).
 package collage
 
 import (
@@ -15,7 +16,7 @@ import (
 // object.
 type Collage struct {
 	ID        uint         `gorm:"primaryKey"`
-	UserID    uint         `gorm:"not null;index"`
+	UserID    uint         `gorm:"not null;index;index:idx_collages_content_bytes,priority:1"`
 	User      auth.User    `gorm:"constraint:OnDelete:CASCADE"`
 	Name      string       `gorm:"size:200;not null"`
 	Settings  jsoncol.JSON `gorm:"not null"`
@@ -25,6 +26,15 @@ type Collage struct {
 	// the collage has no thumbnail. It is the version of the thumbnail and
 	// is set without changing UpdatedAt.
 	ThumbnailUpdatedAt *time.Time
+	// ContentBytes is the size of the stored JSON data in bytes: Settings and
+	// the props of all texts, shapes and photos, plus RowBytes for each of these
+	// rows and the collage. It counts to the storage limit
+	// (see package quota). UpdateContentBytes sets it at the end of each
+	// transaction that changes this data, without changing UpdatedAt. It is
+	// never 0 (Settings has at least "{}"); 0 is a row from before this column
+	// (see GormStore.FillContentBytes). The index has all columns for the sum
+	// per user, so that the sum does not read the rows with their large data.
+	ContentBytes int64 `gorm:"not null;default:0;index:idx_collages_content_bytes,priority:2"`
 }
 
 // TableName sets the table name.

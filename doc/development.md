@@ -38,7 +38,7 @@ CLI commands without a make target (run in `backend/`):
 
 | Command | Effect |
 |---|---|
-| `go run ./cmd/collageomat photos recalc-size --username <name>` | Set `photos.size_bytes` of the user's photos from the files on disk. Prints per user: updated, unchanged, missing files (row not changed, warning on stderr), used / limit. May run while the server runs |
+| `go run ./cmd/collageomat photos recalc-size --username <name>` | Set `photos.size_bytes` of the user's photos from the files on disk. Prints per user: updated, unchanged, missing files (row not changed, warning on stderr), used (incl. the collage data) / limit. May run while the server runs |
 | `go run ./cmd/collageomat photos recalc-size --all` | Same for all users |
 
 Normal workflow: run `make backend-run` and `make frontend-serve` in two shells, open
@@ -97,7 +97,7 @@ Data dir (`os.UserConfigDir()` + `Collage-o-mat`), `COLLAGEOMAT_DATA_DIR` overri
 | Windows | `%AppData%\Collage-o-mat` |
 | Linux | `$XDG_CONFIG_HOME/Collage-o-mat` or `~/.config/Collage-o-mat` |
 
-- Content: `collageomat.db`, `photos/`, `thumbs/`, `secret`.
+- Content: `collageomat.db`, `photos/`, `thumbs/`, `tmp/` (temporary files of the package import), `secret`.
 - `secret`: made at the first start (32 random bytes, base64url, mode 0600), read at every start. It
   replaces `COLLAGEOMAT_SECRET`. Do not delete or change it: stored connector API keys become unreadable.
   An empty file stops the start.
@@ -120,12 +120,13 @@ and `COLLAGEOMAT_DEV_FRONTEND_URL` (see [Desktop app](#desktop-app-macos-host)).
 | Variable | Default | Dev container | Meaning |
 |---|---|---|---|
 | `COLLAGEOMAT_SECRET` | — (required for `serve`) | `dev-only-secret` | Encrypts connector configs. Changing it makes stored API keys unreadable |
-| `COLLAGEOMAT_DATA_DIR` | `./data` (desktop: OS data dir) | `/workspace/data` | SQLite file `collageomat.db`, `photos/` and `thumbs/` (desktop: also `secret`) |
+| `COLLAGEOMAT_DATA_DIR` | `./data` (desktop: OS data dir) | `/workspace/data` | SQLite file `collageomat.db`, `photos/`, `thumbs/` and `tmp/` (desktop: also `secret`) |
 | `COLLAGEOMAT_LISTEN` | `:8080` | — | Listen address |
 | `COLLAGEOMAT_COOKIE_SECURE` | `true` | `false` | `Secure` flag of the session cookie |
 | `COLLAGEOMAT_COOKIE_NAME` | `collageomat_session` | — | Session cookie name (valid cookie token) |
 | `COLLAGEOMAT_PUBLIC_URL` | — (dev default) | — | Public URL of the server (`scheme://host[:port]`, http or https, no path, query, fragment or user info). RP ID of the passkeys = host name (see `COLLAGEOMAT_WEBAUTHN_RP_ID`), allowed origin = this URL. Not set → dev default: RP ID `localhost`, origins `http://localhost:4200` and `http://localhost:8080`, and a warning in the log at start. Invalid value → error at start (also for the CLI commands) |
 | `COLLAGEOMAT_WEBAUTHN_RP_ID` | host of `COLLAGEOMAT_PUBLIC_URL` | — | RP ID of the passkeys (trimmed, lower case): the host of `COLLAGEOMAT_PUBLIC_URL` or a parent domain of it with at least 2 labels; no scheme, port, path, leading or trailing dot, no other IP address. Needs `COLLAGEOMAT_PUBLIC_URL`. Invalid value → error at start (also for the CLI commands). See [deployment.md](deployment.md#move-to-another-address) |
+| `COLLAGEOMAT_IMPORT_CHUNK_MB` | `2` | — | Size of the chunks in MiB in which the browser uploads a collage package: whole number from 1 to 100. Invalid value → error at start (also for the CLI commands). The desktop app always uses the default |
 | `COLLAGEOMAT_DEV_FRONTEND_URL` | — | — | Desktop app only (dev). Absolute http/https URL of `ng serve`, e.g. `http://localhost:4200`: non-`/api` paths go to it. Invalid value → error at start |
 
 Local data:

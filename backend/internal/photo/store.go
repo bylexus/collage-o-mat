@@ -28,9 +28,9 @@ func NewGormStore(db *gorm.DB) *GormStore {
 	return &GormStore{db: db}
 }
 
-// Create inserts p. If q.Limit > 0, the sum of the sizes of all photos of
-// q.UserID (with p) is checked after the insert, in the same transaction. If
-// it is more than q.Limit, the transaction is rolled back and a
+// Create inserts p and updates the content size of its collage. If q.Limit >
+// 0, the used bytes of q.UserID (with p, see UsedBytesByUser) are checked after
+// the insert, in the same transaction. If they are more than q.Limit, the transaction is rolled back and a
 // quota.PhotoError (apperr conflict) is returned. The check comes after the
 // insert on purpose: the insert takes the SQLite write lock, so parallel
 // uploads and import workers are serialized and cannot both pass the check.
@@ -41,6 +41,9 @@ func (s *GormStore) Create(ctx context.Context, p *Photo, q Quota) error {
 		if err := tx.Omit(clause.Associations).Create(p).Error; err != nil {
 			return fmt.Errorf("create photo: %w", err)
 		}
+		if err := collage.UpdateContentBytes(tx, p.CollageID); err != nil {
+			return err
+		}
 		if q.Limit <= 0 {
 			return nil
 		}
@@ -49,33 +52,63 @@ func (s *GormStore) Create(ctx context.Context, p *Photo, q Quota) error {
 			return err
 		}
 		if used > q.Limit {
-			return quota.PhotoError(used-p.SizeBytes, q.Limit, p.SizeBytes)
+			needed := p.SizeBytes + int64(len(p.Props)) + collage.RowBytes
+			return quota.PhotoError(used-needed, q.Limit, needed)
 		}
 		return nil
 	})
 }
 
-// UsedBytesByUser returns the sum of size_bytes of the photos of all
-// collages of the user (implements quota.UsedBytes).
+// photoBatchSize is the number of rows per INSERT of CreateAll (keeps the
+// number of SQL parameters small).
+const photoBatchSize = 100
+
+// CreateAll inserts photos and sets their IDs. It does not update the content
+// size of the collage and does not check the storage limit: the caller does
+// both after it, in the same transaction.
+func (s *GormStore) CreateAll(ctx context.Context, photos []*Photo) error {
+	if len(photos) == 0 {
+		return nil
+	}
+	if err := db.Conn(ctx, s.db).Omit(clause.Associations).CreateInBatches(photos, photoBatchSize).Error; err != nil {
+		return fmt.Errorf("create photos: %w", err)
+	}
+	return nil
+}
+
+// ExistingFileNames returns those of fileNames that belong to a photo.
+func (s *GormStore) ExistingFileNames(ctx context.Context, fileNames []string) ([]string, error) {
+	var existing []string
+	err := db.Conn(ctx, s.db).Model(&Photo{}).Where("file_name IN ?", fileNames).Pluck("file_name", &existing).Error
+	if err != nil {
+		return nil, fmt.Errorf("find photo files: %w", err)
+	}
+	return existing, nil
+}
+
+// UsedBytesByUser returns the used storage of the user: the sum of size_bytes
+// of the photos and of content_bytes of all collages of the user (implements
+// quota.UsedBytes).
 func (s *GormStore) UsedBytesByUser(ctx context.Context, userID uint) (int64, error) {
 	return usedBytesByUser(db.Conn(ctx, s.db), userID)
 }
 
-// UsedBytesAllUsers returns the sum of size_bytes of the photos per user
-// id (all users) with one grouped query. Users without photos are missing
-// (0 bytes). It implements quota.UsedBytes.
+// UsedBytesAllUsers returns the used storage (see UsedBytesByUser) per user id
+// (all users) with one grouped query. Users without collages are missing (0
+// bytes). It implements quota.UsedBytes.
 func (s *GormStore) UsedBytesAllUsers(ctx context.Context) (map[uint]int64, error) {
 	var rows []struct {
 		UserID uint
 		Used   int64
 	}
-	err := db.Conn(ctx, s.db).Model(&Photo{}).
-		Select("collages.user_id AS user_id, COALESCE(SUM(photos.size_bytes), 0) AS used").
-		Joins("JOIN collages ON collages.id = photos.collage_id").
-		Group("collages.user_id").
+	err := db.Conn(ctx, s.db).Raw(`SELECT c.user_id, SUM(c.content_bytes + COALESCE(p.size_bytes, 0)) AS used
+		FROM collages c
+		LEFT JOIN (SELECT collage_id, SUM(size_bytes) AS size_bytes FROM photos GROUP BY collage_id) p
+			ON p.collage_id = c.id
+		GROUP BY c.user_id`).
 		Scan(&rows).Error
 	if err != nil {
-		return nil, fmt.Errorf("sum photo sizes of all users: %w", err)
+		return nil, fmt.Errorf("sum storage of all users: %w", err)
 	}
 	used := make(map[uint]int64, len(rows))
 	for _, r := range rows {
@@ -84,17 +117,17 @@ func (s *GormStore) UsedBytesAllUsers(ctx context.Context) (map[uint]int64, erro
 	return used, nil
 }
 
-// usedBytesByUser returns the sum of size_bytes of the photos of all
-// collages of the user, read with conn.
+// usedBytesByUser implements UsedBytesByUser with conn.
 func usedBytesByUser(conn *gorm.DB, userID uint) (int64, error) {
 	var used int64
-	err := conn.Model(&Photo{}).
-		Select("COALESCE(SUM(photos.size_bytes), 0)").
-		Joins("JOIN collages ON collages.id = photos.collage_id").
-		Where("collages.user_id = ?", userID).
+	err := conn.Raw(`SELECT
+		(SELECT COALESCE(SUM(content_bytes), 0) FROM collages WHERE user_id = ?)
+		+ (SELECT COALESCE(SUM(photos.size_bytes), 0)
+			FROM photos JOIN collages ON collages.id = photos.collage_id WHERE collages.user_id = ?)`,
+		userID, userID).
 		Scan(&used).Error
 	if err != nil {
-		return 0, fmt.Errorf("sum photo sizes of user %d: %w", userID, err)
+		return 0, fmt.Errorf("sum storage of user %d: %w", userID, err)
 	}
 	return used, nil
 }
@@ -156,10 +189,11 @@ func (s *GormStore) UpdateSize(ctx context.Context, id uint, size int64) error {
 	return nil
 }
 
-// FindInCollage returns the photo id of the collage, or apperr.ErrNotFound.
+// FindInCollage returns the photo id of the collage without its Props (nil),
+// or apperr.ErrNotFound.
 func (s *GormStore) FindInCollage(ctx context.Context, collageID, id uint) (*Photo, error) {
 	var p Photo
-	err := db.Conn(ctx, s.db).Where("id = ? AND collage_id = ?", id, collageID).Take(&p).Error
+	err := db.Conn(ctx, s.db).Omit("Props").Where("id = ? AND collage_id = ?", id, collageID).Take(&p).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, apperr.ErrNotFound
 	}
@@ -241,7 +275,9 @@ func (s *GormStore) CountAllByCollage(ctx context.Context) (map[uint]int, error)
 }
 
 // UpdatePropsInCollage sets the props (and UpdatedAt) of the photo id if
-// it belongs to the collage. It returns false if there is no such photo.
+// it belongs to the collage. It returns false if there is no such photo. It
+// does not update the content size of the collage: the caller does this after
+// it, in the same transaction.
 func (s *GormStore) UpdatePropsInCollage(ctx context.Context, collageID, id uint, props jsoncol.JSON) (bool, error) {
 	res := db.Conn(ctx, s.db).Model(&Photo{}).
 		Where("id = ? AND collage_id = ?", id, collageID).
@@ -252,18 +288,24 @@ func (s *GormStore) UpdatePropsInCollage(ctx context.Context, collageID, id uint
 	return res.RowsAffected > 0, nil
 }
 
-// Delete deletes the photo row with the given id.
-func (s *GormStore) Delete(ctx context.Context, id uint) error {
-	if err := db.Conn(ctx, s.db).Delete(&Photo{}, id).Error; err != nil {
-		return fmt.Errorf("delete photo %d: %w", id, err)
-	}
-	return nil
+// Delete deletes the photo row id of the collage and updates the content size
+// of the collage, in one transaction.
+func (s *GormStore) Delete(ctx context.Context, collageID, id uint) error {
+	return db.Conn(ctx, s.db).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("collage_id = ?", collageID).Delete(&Photo{}, id).Error; err != nil {
+			return fmt.Errorf("delete photo %d: %w", id, err)
+		}
+		return collage.UpdateContentBytes(tx, collageID)
+	})
 }
 
-// DeleteByCollage deletes all photo rows of a collage.
+// DeleteByCollage deletes all photo rows of a collage and updates the content
+// size of the collage, in one transaction.
 func (s *GormStore) DeleteByCollage(ctx context.Context, collageID uint) error {
-	if err := db.Conn(ctx, s.db).Where("collage_id = ?", collageID).Delete(&Photo{}).Error; err != nil {
-		return fmt.Errorf("delete photos of collage %d: %w", collageID, err)
-	}
-	return nil
+	return db.Conn(ctx, s.db).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("collage_id = ?", collageID).Delete(&Photo{}).Error; err != nil {
+			return fmt.Errorf("delete photos of collage %d: %w", collageID, err)
+		}
+		return collage.UpdateContentBytes(tx, collageID)
+	})
 }

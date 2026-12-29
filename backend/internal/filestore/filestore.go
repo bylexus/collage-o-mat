@@ -77,6 +77,37 @@ func (s *Store) Save(relPath string, r io.Reader) (err error) {
 	return nil
 }
 
+// Move moves the file or directory fromPath to toPath, creating parent
+// directories. An existing file is replaced; an existing directory can give an
+// error. A missing fromPath gives an error that matches
+// fs.ErrNotExist.
+func (s *Store) Move(fromPath, toPath string) error {
+	if err := s.root.MkdirAll(path.Dir(toPath), dirPerm); err != nil {
+		return fmt.Errorf("create dir %q: %w", path.Dir(toPath), err)
+	}
+	if err := s.root.Rename(fromPath, toPath); err != nil {
+		return fmt.Errorf("move %q to %q: %w", fromPath, toPath, err)
+	}
+	return nil
+}
+
+// List returns the names of the files and directories in the directory
+// relDir. A missing directory gives an empty list.
+func (s *Store) List(relDir string) ([]string, error) {
+	entries, err := fs.ReadDir(s.root.FS(), relDir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("list dir %q: %w", relDir, err)
+	}
+	names := make([]string, len(entries))
+	for i, e := range entries {
+		names[i] = e.Name()
+	}
+	return names, nil
+}
+
 // Open opens relPath for reading. The caller must close it.
 func (s *Store) Open(relPath string) (io.ReadSeekCloser, error) {
 	f, err := s.root.Open(relPath)

@@ -18,8 +18,9 @@ type UserSizes struct {
 	Missing   int
 	// MissingFiles are the file names of the missing photos.
 	MissingFiles []string
-	// UsedBytes is the sum of the sizes of the user's photos after the
-	// recalculation (missing photos count with their unchanged size).
+	// UsedBytes is the used storage of the user after the recalculation (see
+	// GormStore.UsedBytesByUser): photos (missing ones count with their
+	// unchanged size) and the JSON data of the collages.
 	UsedBytes int64
 }
 
@@ -56,13 +57,11 @@ func recalcUser(ctx context.Context, store *GormStore, files FileStorage, userID
 		if errors.Is(err, fs.ErrNotExist) {
 			res.Missing++
 			res.MissingFiles = append(res.MissingFiles, p.FileName)
-			res.UsedBytes += p.SizeBytes
 			continue
 		}
 		if err != nil {
 			return res, fmt.Errorf("size of photo %d: %w", p.ID, err)
 		}
-		res.UsedBytes += size
 		if size == p.SizeBytes {
 			res.Unchanged++
 			continue
@@ -72,5 +71,6 @@ func recalcUser(ctx context.Context, store *GormStore, files FileStorage, userID
 		}
 		res.Updated++
 	}
-	return res, nil
+	res.UsedBytes, err = store.UsedBytesByUser(ctx, userID)
+	return res, err
 }

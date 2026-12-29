@@ -33,14 +33,19 @@ const (
 
 // Store is the persistence the Service needs (implemented by GormStore).
 type Store interface {
-	// Create inserts p (its file is already stored). If q.Limit > 0 and the
-	// user's photos (with p) are larger than q.Limit, it rolls back and
-	// returns a quota.PhotoError (apperr conflict).
+	// Create inserts p (its file is already stored) and updates the content
+	// size of the collage. If q.Limit > 0 and the used storage of the user
+	// (with p) is larger than q.Limit, it rolls back and returns a
+	// quota.PhotoError (apperr conflict).
 	Create(ctx context.Context, p *Photo, q Quota) error
+	// CreateAll inserts photos and sets their IDs. The caller runs it in a
+	// transaction, then updates the content size of the collage and checks the
+	// storage limit.
+	CreateAll(ctx context.Context, photos []*Photo) error
 	// SizeByCollage returns the sum of the photo sizes of a collage.
 	SizeByCollage(ctx context.Context, collageID uint) (int64, error)
 	// FindInCollage returns apperr.ErrNotFound if the photo does not exist
-	// or belongs to another collage.
+	// or belongs to another collage. The Props are not loaded (nil).
 	FindInCollage(ctx context.Context, collageID, id uint) (*Photo, error)
 	ListByCollage(ctx context.Context, collageID uint) ([]Photo, error)
 	ExistingSourceAssetIDs(ctx context.Context, collageID, connectorID uint, assetIDs []string) ([]string, error)
@@ -51,9 +56,11 @@ type Store interface {
 	// has photos (all users).
 	CountAllByCollage(ctx context.Context) (map[uint]int, error)
 	// UpdatePropsInCollage returns false if the photo does not exist or
-	// belongs to another collage.
+	// belongs to another collage. The caller updates the content size of the
+	// collage.
 	UpdatePropsInCollage(ctx context.Context, collageID, id uint, props jsoncol.JSON) (bool, error)
-	Delete(ctx context.Context, id uint) error
+	// Delete and DeleteByCollage also update the content size of the collage.
+	Delete(ctx context.Context, collageID, id uint) error
 	DeleteByCollage(ctx context.Context, collageID uint) error
 }
 
@@ -62,6 +69,12 @@ type Store interface {
 type FileStorage interface {
 	// Save writes r to relPath atomically.
 	Save(relPath string, r io.Reader) error
+	// Move moves a file or a directory to another path. It replaces an
+	// existing file; an existing directory can give an error.
+	Move(fromPath, toPath string) error
+	// List returns the names of the entries of a directory (empty if it does
+	// not exist).
+	List(relDir string) ([]string, error)
 	Open(relPath string) (io.ReadSeekCloser, error)
 	// Size returns the size of the file relPath in bytes; a missing file
 	// gives an error that matches fs.ErrNotExist.
@@ -84,8 +97,7 @@ type Quotas interface {
 	// Limit returns the effective storage limit of the user in bytes;
 	// 0 = unlimited.
 	Limit(ctx context.Context, userID uint) (int64, error)
-	// Usage returns the used photo bytes and the effective limit of the
-	// user.
+	// Usage returns the used bytes and the effective limit of the user.
 	Usage(ctx context.Context, userID uint) (used, limit int64, err error)
 }
 
@@ -435,8 +447,9 @@ func (s *Service) Copy(ctx context.Context, userID, collageID, photoID uint) (*P
 	if err != nil {
 		return nil, err
 	}
-	p, err := copyPhoto(ctx, s.store, s.files, src, collageID, nil, jsoncol.JSON("{}"),
-		Quota{UserID: userID, Limit: limit})
+	p, err := copyPhoto(s.files, src, collageID, nil, jsoncol.JSON("{}"), func(p *Photo) error {
+		return s.store.Create(ctx, p, Quota{UserID: userID, Limit: limit})
+	})
 	if err != nil {
 		return nil, fmt.Errorf("copy photo %d in collage %d: %w", photoID, collageID, err)
 	}
@@ -449,7 +462,7 @@ func (s *Service) Delete(ctx context.Context, userID, collageID, photoID uint) e
 	if err != nil {
 		return err
 	}
-	if err := s.store.Delete(ctx, p.ID); err != nil {
+	if err := s.store.Delete(ctx, collageID, p.ID); err != nil {
 		return err
 	}
 	// The row is gone, so a retry would give 404; a left-over file is

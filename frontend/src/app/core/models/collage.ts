@@ -3,6 +3,7 @@
  * only stores it). Contains pure helpers for page presets, defaults and labels.
  */
 
+import type { ErrorParams } from './api-error';
 import type { Photo } from './photo';
 import type { Shadow } from './shadow';
 import type { CollageShape } from './shape';
@@ -423,7 +424,6 @@ export interface CollageSettings {
 export interface CollageSummary {
   id: number;
   name: string;
-  settings: CollageSettings;
   photoCount: number;
   /** Sum of the stored photo file sizes in bytes. */
   sizeBytes: number;
@@ -476,6 +476,32 @@ export interface DuplicateCollageRequest {
 export interface DuplicateCollageResponse extends CollageSummary {
   skippedPhotos: number;
 }
+
+/** One part of a package that the import could not take over (error key and its params). */
+export interface ImportWarning {
+  /** E.g. `collagePackage.photoMissing`. */
+  key: string;
+  params?: ErrorParams;
+}
+
+/** Response of `POST /api/collage-imports`: an open upload of a package file. */
+export interface CollageImportUpload {
+  id: string;
+  /** Size of each chunk in bytes; only the last one can be shorter. */
+  chunkSize: number;
+  chunkCount: number;
+}
+
+/**
+ * Response of `POST /api/collage-imports/{id}/finish`: the new collage plus the problems of the
+ * import.
+ */
+export interface ImportCollageResponse extends CollageSummary {
+  warnings: ImportWarning[];
+}
+
+/** Largest package that the server accepts for an import (2 GiB). */
+export const COLLAGE_PACKAGE_MAX_BYTES = 2 * 1024 ** 3;
 
 /** Maximum length of a collage name (same limit as in the backend). */
 export const COLLAGE_NAME_MAX_LENGTH = 200;

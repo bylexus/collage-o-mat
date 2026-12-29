@@ -1,19 +1,27 @@
 import { DatePipe } from '@angular/common';
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatMenuModule } from '@angular/material/menu';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { Router, RouterLink } from '@angular/router';
-import { firstValueFrom } from 'rxjs';
+import { finalize, firstValueFrom } from 'rxjs';
 import { CollageApi } from '../../core/api/collage.api';
-import { CollageSummary, thumbnailUrl } from '../../core/models/collage';
+import {
+  COLLAGE_PACKAGE_MAX_BYTES,
+  CollageSummary,
+  ImportCollageResponse,
+  thumbnailUrl,
+} from '../../core/models/collage';
 import { ConfirmService } from '../../shared/confirm-dialog/confirm.service';
 import { errorMessage } from '../../shared/error-message';
 import { NotificationService } from '../../shared/notification.service';
 import { formatStorageSize } from '../../shared/storage-size';
 import { CollageDialogs } from './collage-dialogs.service';
+import { CollagePackageExport } from './collage-package-export.service';
+import { importCollagePackage } from './collage-package-import';
 import { CollageSort, readStoredSort, sortCollages, storeSort } from './collage-sort';
 
 /** An entry of the sort menu. */
@@ -23,7 +31,7 @@ interface SortOption {
   label: string;
 }
 
-/** Start page: the user's collages as cards with create, rename, duplicate and delete. */
+/** Start page: the user's collages as cards with create, import, rename, duplicate, export and delete. */
 @Component({
   selector: 'app-collages-page',
   imports: [
@@ -44,6 +52,8 @@ export class CollagesPage {
   private readonly confirm = inject(ConfirmService);
   private readonly notification = inject(NotificationService);
   private readonly router = inject(Router);
+  private readonly packageExport = inject(CollagePackageExport);
+  private readonly destroyRef = inject(DestroyRef);
 
   protected readonly collages = signal<CollageSummary[]>([]);
   /** Sort order of the grid; the last choice is remembered in localStorage. */
@@ -79,6 +89,14 @@ export class CollagesPage {
   protected readonly failedThumbnails = signal<ReadonlySet<string>>(new Set());
   /** Ids of the collages with a running duplicate request (their Duplicate button is disabled). */
   protected readonly duplicatingIds = signal<ReadonlySet<number>>(new Set());
+
+  /** Ids of the collages with a running package export (their Export button is disabled). */
+  protected readonly exportingIds = signal<ReadonlySet<number>>(new Set());
+  /**
+   * Running package import: upload progress in percent, then `processing` while the server reads the
+   * package. `null` if no import runs.
+   */
+  protected readonly importState = signal<number | 'processing' | null>(null);
 
   constructor() {
     void this.load();
@@ -130,7 +148,7 @@ export class CollagesPage {
     if (name === undefined) {
       return;
     }
-    this.setDuplicating(collage.id, true);
+    this.duplicatingIds.update((ids) => withId(ids, collage.id, true));
     try {
       const { skippedPhotos, ...copy } = await firstValueFrom(this.api.duplicate(collage.id, name));
       this.putFirst(copy);
@@ -138,7 +156,65 @@ export class CollagesPage {
     } catch (err) {
       this.notification.error(errorMessage(err));
     } finally {
-      this.setDuplicating(collage.id, false);
+      this.duplicatingIds.update((ids) => withId(ids, collage.id, false));
+    }
+  }
+
+  protected async exportPackage(collage: CollageSummary): Promise<void> {
+    this.exportingIds.update((ids) => withId(ids, collage.id, true));
+    try {
+      await this.packageExport.export(collage);
+    } catch (err) {
+      this.notification.error(
+        errorMessage(err, $localize`:@@collages.exportError:Could not export the collage package.`),
+      );
+    } finally {
+      this.exportingIds.update((ids) => withId(ids, collage.id, false));
+    }
+  }
+
+  /**
+   * Imports the chosen package file as a new collage and reports the problems. Leaving the page
+   * cancels the import.
+   */
+  protected importPackage(input: HTMLInputElement): void {
+    const file = input.files?.[0];
+    // Reset, so that choosing the same file again fires `change`.
+    input.value = '';
+    if (!file || this.importState() !== null) {
+      return;
+    }
+    if (file.size > COLLAGE_PACKAGE_MAX_BYTES) {
+      this.notification.error(
+        $localize`:@@collages.import.tooLarge:The file is larger than 2 GiB and cannot be imported.`,
+      );
+      return;
+    }
+    this.importState.set(0);
+    importCollagePackage(this.api, file)
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.importState.set(null)),
+      )
+      .subscribe({
+        next: (state) => {
+          if (state.step === 'done') {
+            void this.showImported(state.result);
+          } else {
+            this.importState.set(state.step === 'uploading' ? state.percent : 'processing');
+          }
+        },
+        error: (err: unknown) => this.notification.error(errorMessage(err)),
+      });
+  }
+
+  /** Adds the imported collage to the list; shows the success message or the report. */
+  private async showImported({ warnings, ...collage }: ImportCollageResponse): Promise<void> {
+    this.putFirst(collage);
+    if (warnings.length === 0) {
+      this.notification.success($localize`:@@collages.imported:Collage imported`);
+    } else if (await this.dialogs.importReport(warnings)) {
+      this.open(collage);
     }
   }
 
@@ -192,22 +268,21 @@ export class CollagesPage {
     void this.router.navigate(['/collages', collage.id]);
   }
 
-  private setDuplicating(id: number, busy: boolean): void {
-    this.duplicatingIds.update((ids) => {
-      const next = new Set(ids);
-      if (busy) {
-        next.add(id);
-      } else {
-        next.delete(id);
-      }
-      return next;
-    });
-  }
-
   /** Inserts or replaces a collage (the grid shows `sortedCollages`, so the position here does not matter). */
   private putFirst(collage: CollageSummary): void {
     this.collages.update((list) => [collage, ...list.filter((c) => c.id !== collage.id)]);
   }
+}
+
+/** A copy of `ids` with `id` added or removed. */
+function withId(ids: ReadonlySet<number>, id: number, present: boolean): ReadonlySet<number> {
+  const next = new Set(ids);
+  if (present) {
+    next.add(id);
+  } else {
+    next.delete(id);
+  }
+  return next;
 }
 
 /** Success text after a duplicate, with the number of skipped photos (missing file) if any. */

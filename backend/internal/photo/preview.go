@@ -60,3 +60,23 @@ func readPreview(r io.Reader, contentType string) (preview, error) {
 	}
 	return preview{Data: data, MimeType: mimeType, Ext: format.ext, Width: cfg.Width, Height: cfg.Height}, nil
 }
+
+// checkImage checks an image file that is stored unchanged and does not come
+// from a connector: mimeType must be JPEG or WebP and the data must be an image
+// of that type with at most imaging.MaxPixels pixels. It returns an apperr
+// validation error if not.
+func checkImage(data []byte, mimeType string) (preview, error) {
+	format, ok := previewFormats[mimeType]
+	if !ok {
+		return preview{}, apperr.Validation("photo.previewTypeUnsupported", apperr.Params{"contentType": mimeType},
+			"unsupported image type %q (expected image/jpeg or image/webp)", mimeType)
+	}
+	if len(data) == 0 {
+		return preview{}, apperr.Validation("photo.imageEmpty", nil, "image is empty")
+	}
+	cfg, err := imaging.CheckHeader(data, format.decode)
+	if err != nil {
+		return preview{}, err
+	}
+	return preview{Data: data, MimeType: mimeType, Ext: format.ext, Width: cfg.Width, Height: cfg.Height}, nil
+}

@@ -16,6 +16,7 @@ import (
 	"collageomat/internal/apperr"
 	"collageomat/internal/imaging"
 	"collageomat/internal/jsoncol"
+	"collageomat/internal/quota"
 )
 
 const (
@@ -37,13 +38,21 @@ const MaxElementIDLength = 64
 
 // Store is the persistence the service needs (implemented by GormStore).
 type Store interface {
+	// ListByUser returns the collages without their Settings (nil).
 	ListByUser(ctx context.Context, userID uint) ([]Collage, error)
 	// OwnerByCollage returns the user id of every collage (collage id ->
 	// user id).
 	OwnerByCollage(ctx context.Context) (map[uint]uint, error)
 	// FindForUser returns apperr.ErrNotFound if the collage does not exist
-	// or belongs to another user.
+	// or belongs to another user. The Settings, which can be large, are not
+	// loaded (nil).
 	FindForUser(ctx context.Context, userID, id uint) (*Collage, error)
+	// FindWithSettingsForUser is FindForUser with the Settings.
+	FindWithSettingsForUser(ctx context.Context, userID, id uint) (*Collage, error)
+	// UpdateContentBytes sets Collage.ContentBytes from the stored data. Each
+	// transaction that changes the settings or the props of a text, a shape or
+	// a photo calls it at the end.
+	UpdateContentBytes(ctx context.Context, collageID uint) error
 	Create(ctx context.Context, c *Collage) error
 	UpdateName(ctx context.Context, c *Collage, name string) error
 	// UpdateSettingsForUser sets the settings and UpdatedAt. It returns
@@ -99,15 +108,53 @@ type Photos interface {
 	UpdateProps(ctx context.Context, collageID uint, updates []PhotoPropsUpdate) error
 	// CopyAllForCollage copies all photos of srcCollageID (rows with their
 	// props, and their files) into dstCollageID. Photos whose source file
-	// does not exist are skipped. Each copy is checked against the storage
-	// limit of userID (limit in bytes, 0 = unlimited); a copy that does not
-	// fit gives an apperr conflict. Every error stops the copy. The result is
-	// also valid with an error: if the copy (or the transaction around it)
-	// fails, the caller removes the written files with RemoveFiles.
-	CopyAllForCollage(ctx context.Context, srcCollageID, dstCollageID, userID uint, limit int64) (PhotoCopies, error)
+	// does not exist are skipped. The caller runs it in a transaction, then
+	// updates the ContentBytes and checks the storage limit. Every error stops
+	// the copy. The result is also valid with an error: if the copy (or the
+	// transaction around it) fails, the caller removes the written files with
+	// RemoveFiles.
+	CopyAllForCollage(ctx context.Context, srcCollageID, dstCollageID uint) (PhotoCopies, error)
 	// RemoveFiles removes photo files (PhotoCopies.Files), but no rows. A
 	// missing file is not an error.
 	RemoveFiles(files []string) error
+	// FilesByCollage returns the names of the photo files of a collage
+	// (photo id -> file name, see OpenFile). A file may be missing.
+	FilesByCollage(ctx context.Context, collageID uint) (map[uint]string, error)
+	// OpenFile opens a photo file. A missing file gives an error that matches
+	// fs.ErrNotExist. The caller must close it.
+	OpenFile(name string) (io.ReadSeekCloser, error)
+	// CheckPhoto checks that data is an image of the type mimeType that can
+	// be stored unchanged (JPEG or WebP). If not, it returns an apperr
+	// validation error.
+	CheckPhoto(data []byte, mimeType string) error
+	// StagePhotos starts an empty set of new photos for one collage. The
+	// caller must call Close.
+	StagePhotos() StagedPhotos
+}
+
+// StagedPhotos is a set of new photos without connector for a new collage.
+// The slow part (write the files) is done by Add before the transaction that
+// makes the collage, so that this transaction is short.
+type StagedPhotos interface {
+	// Add checks p (see Photos.CheckPhoto) and writes its file to a staging
+	// place on the disk.
+	Add(p NewPhoto) error
+	// Store makes the photos in the collage: it creates all rows and moves the
+	// files to their final place. It returns the photo ids in the order of
+	// Add. The caller runs it in a transaction, then updates the ContentBytes
+	// and checks the storage limit.
+	Store(ctx context.Context, collageID uint) (ids []uint, err error)
+	// Close removes the staging place. committed tells if the transaction of
+	// Store was committed; if not, the moved files are removed too.
+	Close(committed bool) error
+}
+
+// NewPhoto is a photo for StagedPhotos.Add.
+type NewPhoto struct {
+	// Data is the content of the image file.
+	Data     []byte
+	MimeType string
+	Props    jsoncol.JSON
 }
 
 // PhotoCopies is the result of Photos.CopyAllForCollage.
@@ -124,8 +171,9 @@ type PhotoCopies struct {
 // Quotas gives the storage usage and limit of a user (implemented by
 // *quota.Service).
 type Quotas interface {
-	// Usage returns the used photo bytes and the effective storage limit of
-	// the user in bytes (0 = unlimited).
+	// Usage returns the used bytes (photo files and Collage.ContentBytes) and
+	// the effective storage limit of the user in bytes (0 = unlimited). It
+	// joins the transaction of ctx.
 	Usage(ctx context.Context, userID uint) (used, limit int64, err error)
 }
 
@@ -206,8 +254,8 @@ type PhotoStats struct {
 	SizeBytes int64
 }
 
-// Summary is a collage with the number and the stored size of its photos
-// (list entry).
+// Summary is a collage with the number of its photos and its stored size:
+// photo files and ContentBytes (list entry). The Settings can be missing.
 type Summary struct {
 	Collage
 	PhotoCount int
@@ -235,8 +283,8 @@ type Service struct {
 }
 
 // NewService returns a collage service. quotas gives the storage limit for
-// Duplicate; thumbs stores the thumbnail files (they do not count to the
-// storage limit); decoder is the server-wide image decode limiter.
+// Create, Duplicate and Import; thumbs stores the thumbnail files (they do not count
+// to the storage limit); decoder is the server-wide image decode limiter.
 func NewService(
 	store Store, photos Photos, quotas Quotas, tx Transactor, thumbs ThumbnailFiles,
 	decoder *imaging.DecodeLimiter,
@@ -289,7 +337,8 @@ func (s *Service) CountsByUser(ctx context.Context) (collages, photos map[uint]i
 }
 
 // Create validates name and settings and creates a new collage without
-// photos.
+// photos. If the settings do not fit into the storage limit of the user, it
+// returns a quota.FullError (apperr conflict).
 func (s *Service) Create(ctx context.Context, userID uint, name string, settings jsoncol.JSON) (*Summary, error) {
 	name, err := validName(name)
 	if err != nil {
@@ -299,21 +348,51 @@ func (s *Service) Create(ctx context.Context, userID uint, name string, settings
 		return nil, apperr.Validation(apperr.KeyInvalidRequest, nil, "settings must be a JSON object")
 	}
 	c := Collage{UserID: userID, Name: name, Settings: settings}
-	if err := s.store.Create(ctx, &c); err != nil {
+	err = s.tx.InTx(ctx, func(ctx context.Context) error {
+		if err := s.store.Create(ctx, &c); err != nil {
+			return err
+		}
+		used, limit, err := s.quotas.Usage(ctx, userID)
+		if err != nil {
+			return err
+		}
+		if quota.Exceeds(used, 0, limit) {
+			return quota.FullError(used-c.ContentBytes, limit)
+		}
+		return nil
+	})
+	if err != nil {
 		return nil, err
 	}
-	return &Summary{Collage: c}, nil
+	sum := summary(c, PhotoStats{})
+	return &sum, nil
 }
 
-// Get returns one collage of the user (without photos). Other domains use
-// it to check that a collage belongs to the user.
+// checkCopyLimit checks the storage limit of the user after the new collage
+// sum is stored completely, in the same transaction. The check comes after
+// the inserts on purpose: they take the SQLite write lock, so parallel
+// requests cannot both pass it (see also photo.GormStore.Create). If the
+// collage does not fit, it returns a quota.CopyError (apperr conflict).
+func (s *Service) checkCopyLimit(ctx context.Context, sum *Summary) error {
+	used, limit, err := s.quotas.Usage(ctx, sum.UserID)
+	if err != nil {
+		return err
+	}
+	if quota.Exceeds(used, 0, limit) {
+		return quota.CopyError(used-sum.SizeBytes, limit, sum.SizeBytes)
+	}
+	return nil
+}
+
+// Get returns one collage of the user, without Settings and photos. Other
+// domains use it to check that a collage belongs to the user.
 func (s *Service) Get(ctx context.Context, userID, id uint) (*Collage, error) {
 	return s.store.FindForUser(ctx, userID, id)
 }
 
 // Detail returns one collage of the user with its photos, texts and shapes.
 func (s *Service) Detail(ctx context.Context, userID, id uint) (*Detail, error) {
-	c, err := s.store.FindForUser(ctx, userID, id)
+	c, err := s.store.FindWithSettingsForUser(ctx, userID, id)
 	if err != nil {
 		return nil, err
 	}
@@ -355,7 +434,7 @@ func (s *Service) Rename(ctx context.Context, userID, id uint, name string) (*Su
 
 // summary returns the list entry of collage c with the photo stats st.
 func summary(c Collage, st PhotoStats) Summary {
-	return Summary{Collage: c, PhotoCount: st.Count, SizeBytes: st.SizeBytes}
+	return Summary{Collage: c, PhotoCount: st.Count, SizeBytes: st.SizeBytes + c.ContentBytes}
 }
 
 // Delete deletes the collage with all its photos, texts and shapes (texts
@@ -441,6 +520,8 @@ func (s *Service) OpenThumbnail(ctx context.Context, userID, id uint) (io.ReadSe
 // the new props, texts that are not listed are deleted). layout.Shapes does
 // the same for the shapes; if it is nil, the stored shapes stay unchanged.
 //
+// It is never refused because of the storage limit, so that no work is lost.
+//
 // Settings and each props must be JSON objects ({} is an unplaced photo); a
 // photo id may be listed only once and must belong to the collage. A text or
 // shape id must be 1–MaxElementIDLength bytes, may be listed only once (per
@@ -462,10 +543,12 @@ func (s *Service) SaveLayout(ctx context.Context, userID, id uint, layout Layout
 		if err := s.replaceTexts(ctx, id, layout.Texts); err != nil {
 			return err
 		}
-		if layout.Shapes == nil {
-			return nil
+		if layout.Shapes != nil {
+			if err := s.replaceShapes(ctx, id, layout.Shapes); err != nil {
+				return err
+			}
 		}
-		return s.replaceShapes(ctx, id, layout.Shapes)
+		return s.store.UpdateContentBytes(ctx, id)
 	})
 }
 

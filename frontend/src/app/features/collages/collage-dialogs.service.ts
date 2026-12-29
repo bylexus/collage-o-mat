@@ -1,13 +1,18 @@
 import { inject, Injectable } from '@angular/core';
 import { MatDialog, MatDialogConfig } from '@angular/material/dialog';
 import { firstValueFrom } from 'rxjs';
-import { COLLAGE_NAME_MAX_LENGTH, CreateCollageRequest } from '../../core/models/collage';
+import {
+  COLLAGE_NAME_MAX_LENGTH,
+  CreateCollageRequest,
+  ImportWarning,
+} from '../../core/models/collage';
 import { CollageCreateDialog } from './collage-create-dialog';
+import { CollageImportReportData, CollageImportReportDialog } from './collage-import-report-dialog';
 import { CollageNameDialog, CollageNameDialogData } from './collage-name-dialog';
 
 const DIALOG_SIZE: MatDialogConfig = { width: '440px', maxWidth: 'calc(100vw - 32px)' };
 
-/** Opens the collage dialogs. The dialogs only collect input; the caller calls the API. */
+/** Opens the collage dialogs. The dialogs only show or collect data; the caller calls the API. */
 @Injectable({ providedIn: 'root' })
 export class CollageDialogs {
   private readonly dialog = inject(MatDialog);
@@ -40,6 +45,15 @@ export class CollageDialogs {
       title: $localize`:@@collages.duplicate.title:Duplicate collage`,
       submitLabel: $localize`:@@collages.duplicate.submit:Duplicate`,
     });
+  }
+
+  /** Shows the problems of an import. Resolves `true` if the user wants to open the collage. */
+  async importReport(warnings: readonly ImportWarning[]): Promise<boolean> {
+    const ref = this.dialog.open<CollageImportReportDialog, CollageImportReportData, boolean>(
+      CollageImportReportDialog,
+      { ...DIALOG_SIZE, data: { warnings } },
+    );
+    return (await firstValueFrom(ref.afterClosed())) === true;
   }
 
   private askName(data: CollageNameDialogData): Promise<string | undefined> {

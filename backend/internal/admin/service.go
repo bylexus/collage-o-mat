@@ -55,8 +55,8 @@ type Collages interface {
 // limit. The quota package implements it (*quota.Service), package
 // app wires it.
 type Quotas interface {
-	// UsedBytesAllUsers returns the used photo bytes per user id. Users
-	// without photos may be missing (0 bytes).
+	// UsedBytesAllUsers returns the used bytes per user id. Users
+	// without collages may be missing (0 bytes).
 	UsedBytesAllUsers(ctx context.Context) (map[uint]int64, error)
 	// DefaultLimit returns the server default storage limit in bytes;
 	// 0 = unlimited.

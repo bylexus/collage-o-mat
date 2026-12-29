@@ -46,7 +46,8 @@ func run() error {
 		CookieName: config.DefaultCookieName,
 		// The desktop mode has no login and no cookie (auth.RequireLocalUser);
 		// the auth handler only needs valid cookie options.
-		CookieSecure: false,
+		CookieSecure:  false,
+		ImportChunkMB: config.DefaultImportChunkMB,
 	}
 	// The Wails app does not exist yet: native gets it later (attach).
 	native := &wailsNative{}

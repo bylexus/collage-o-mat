@@ -88,15 +88,14 @@ func (c *CollagePhotos) DeleteAllForCollage(ctx context.Context, collageID uint)
 // srcCollageID to dstCollageID, id ascending. Each copy is a new row with
 // the same connector, source asset ID, MIME type, size and props, and a
 // stream copy of the file with a new name (see newFileName). SizeBytes of the
-// copy is the number of bytes copied. Each copy is checked against the
-// storage limit of userID (limit in bytes, 0 = unlimited; see Store.Create):
-// a copy that does not fit gives a quota.PhotoError (apperr conflict).
+// copy is the number of bytes copied. The caller updates the content size of
+// dstCollageID and checks the storage limit (see Store.CreateAll).
 //
 // A photo whose source file does not exist (fs.ErrNotExist) is skipped with
 // a warning in the log and counted. Every other error stops the copy and is
 // returned together with the result so far: its Files must be removed by the
 // caller (RemoveFiles).
-func (c *CollagePhotos) CopyAllForCollage(ctx context.Context, srcCollageID, dstCollageID, userID uint, limit int64) (collage.PhotoCopies, error) {
+func (c *CollagePhotos) CopyAllForCollage(ctx context.Context, srcCollageID, dstCollageID uint) (collage.PhotoCopies, error) {
 	var res collage.PhotoCopies
 	photos, err := c.store.ListByCollage(ctx, srcCollageID)
 	if err != nil {
@@ -105,8 +104,9 @@ func (c *CollagePhotos) CopyAllForCollage(ctx context.Context, srcCollageID, dst
 	res.IDs = make(map[uint]uint, len(photos))
 	for i := range photos {
 		src := &photos[i]
-		p, err := copyPhoto(ctx, c.store, c.files, src, dstCollageID, src.ConnectorID, src.Props,
-			Quota{UserID: userID, Limit: limit})
+		p, err := copyPhoto(c.files, src, dstCollageID, src.ConnectorID, src.Props, func(p *Photo) error {
+			return c.store.CreateAll(ctx, []*Photo{p})
+		})
 		if errors.Is(err, fs.ErrNotExist) {
 			slog.Warn("duplicate collage: photo file missing, photo skipped",
 				"collage", src.CollageID, "photo", src.ID, "file", src.FileName)
@@ -124,20 +124,50 @@ func (c *CollagePhotos) CopyAllForCollage(ctx context.Context, srcCollageID, dst
 
 // RemoveFiles implements collage.Photos.
 func (c *CollagePhotos) RemoveFiles(files []string) error {
+	return removeFiles(c.files, files)
+}
+
+// removeFiles removes the files names, also if one of them fails.
+func removeFiles(files FileStorage, names []string) error {
 	var errs []error
-	for _, name := range files {
-		errs = append(errs, c.files.Remove(name))
+	for _, name := range names {
+		errs = append(errs, files.Remove(name))
 	}
 	return errors.Join(errs...)
 }
 
+// FilesByCollage implements collage.Photos.
+func (c *CollagePhotos) FilesByCollage(ctx context.Context, collageID uint) (map[uint]string, error) {
+	photos, err := c.store.ListByCollage(ctx, collageID)
+	if err != nil {
+		return nil, err
+	}
+	files := make(map[uint]string, len(photos))
+	for i := range photos {
+		files[photos[i].ID] = photos[i].FileName
+	}
+	return files, nil
+}
+
+// OpenFile implements collage.Photos.
+func (c *CollagePhotos) OpenFile(name string) (io.ReadSeekCloser, error) {
+	return c.files.Open(name)
+}
+
+// CheckPhoto implements collage.Photos: it reads only the image header (see
+// checkImage).
+func (c *CollagePhotos) CheckPhoto(data []byte, mimeType string) error {
+	_, err := checkImage(data, mimeType)
+	return err
+}
+
 // copyPhoto copies src (file, then row) into the collage dstCollageID (may be
-// the collage of src), with the given connector ID and props, checked against
-// the storage limit q, and returns the new photo. A missing source file gives
-// an error that matches fs.ErrNotExist. If a step fails, neither the row nor
-// the file is left.
-func copyPhoto(ctx context.Context, store Store, files FileStorage, src *Photo, dstCollageID uint,
-	connectorID *uint, props jsoncol.JSON, q Quota,
+// the collage of src), with the given connector ID and props, and returns the
+// new photo. create stores the row. A missing source file gives an error that
+// matches fs.ErrNotExist. If a step fails, neither the row nor the file is
+// left.
+func copyPhoto(files FileStorage, src *Photo, dstCollageID uint,
+	connectorID *uint, props jsoncol.JSON, create func(p *Photo) error,
 ) (*Photo, error) {
 	in, err := files.Open(src.FileName)
 	if err != nil {
@@ -162,7 +192,7 @@ func copyPhoto(ctx context.Context, store Store, files FileStorage, src *Photo, 
 		HeightPx:      src.HeightPx,
 		Props:         props,
 	}
-	if err := store.Create(ctx, p, q); err != nil {
+	if err := create(p); err != nil {
 		return nil, errors.Join(err, files.Remove(name))
 	}
 	return p, nil

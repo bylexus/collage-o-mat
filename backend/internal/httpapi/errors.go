@@ -11,7 +11,8 @@ import (
 
 // WriteServiceError maps an error returned by a service to an HTTP error
 // response {"errorKey", "msg", "params"} (see WriteErrorParams):
-//   - apperr.ErrNotFound → 404, key apperr.KeyNotFound, "not found"
+//   - apperr.NotFound → 404 with its key, message and params
+//   - any other apperr.ErrNotFound → 404, key apperr.KeyNotFound, "not found"
 //   - apperr.Conflict / ErrConflict → 409 with the conflict's key, message
 //     and params (plain ErrConflict: apperr.KeyConflict)
 //   - apperr.ValidationError → 400 with its key, message and params
@@ -20,6 +21,7 @@ import (
 //   - apperr.ErrTooLarge or an *http.MaxBytesError (a body limited with
 //     http.MaxBytesReader was too large) → 413, key apperr.KeyTooLarge,
 //     "request body too large"
+//   - apperr.ErrTimeout → 408, key apperr.KeyTimeout
 //   - apperr.UpstreamError → 502 with its key, message and params (an
 //     external service such as Immich failed; never 401/403, so that the
 //     client does not treat it as a lost session); the error is logged as
@@ -27,6 +29,10 @@ import (
 //   - anything else → 500, key apperr.KeyInternal, "internal server error";
 //     the real error is logged.
 func WriteServiceError(w http.ResponseWriter, err error) {
+	if d, ok := apperr.AsNotFound(err); ok {
+		writeDetail(w, http.StatusNotFound, d)
+		return
+	}
 	if errors.Is(err, apperr.ErrNotFound) {
 		WriteError(w, http.StatusNotFound, apperr.KeyNotFound, "not found")
 		return
@@ -46,6 +52,10 @@ func WriteServiceError(w http.ResponseWriter, err error) {
 	var maxErr *http.MaxBytesError
 	if errors.Is(err, apperr.ErrTooLarge) || errors.As(err, &maxErr) {
 		WriteError(w, http.StatusRequestEntityTooLarge, apperr.KeyTooLarge, "request body too large")
+		return
+	}
+	if errors.Is(err, apperr.ErrTimeout) {
+		WriteError(w, http.StatusRequestTimeout, apperr.KeyTimeout, apperr.ErrTimeout.Error())
 		return
 	}
 	if u, ok := apperr.AsUpstream(err); ok {

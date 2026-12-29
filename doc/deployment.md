@@ -163,6 +163,15 @@ docker exec -it collageomat /app/collageomat photos recalc-size --all   # or --u
 
 - Put a TLS reverse proxy in front. Set `-e COLLAGEOMAT_COOKIE_SECURE=false` only for plain HTTP, else
   login does not work.
+- The import of a [collage package](architecture.md#collage-package) sends chunks of 2 MiB
+  (`COLLAGEOMAT_IMPORT_CHUNK_MB`). The proxy must allow request bodies of this size, else the import fails with 413
+  (nginx: `client_max_body_size`, default 1 MB). If you cannot change the proxy, set the chunk size to `1`. Photo
+  uploads need up to 50 MiB. The last request of the import can take some seconds for a large package, and
+  longer if it must wait (max. 3 imports run at the same time): the read timeout of the proxy must allow this.
+- `<DATA_DIR>/tmp` needs up to 2 GiB of free space for each open package import (max. 2 per user), in addition to
+  the space of the imported photos. It does not need a backup.
+- The app sends a `Content-Security-Policy` header. Other pages cannot show the app in an iframe, and a proxy must not add
+  scripts to the pages.
 - `COLLAGEOMAT_SECRET` must stay the same for the life of the data. A new secret makes stored connector
   API keys unreadable (the user must enter them again).
 - Set `COLLAGEOMAT_PUBLIC_URL` to the URL that the users open in the browser (`scheme://host[:port]`, no
@@ -225,3 +234,6 @@ Version notes:
 
   It sets the size of all existing photos from the files on disk. Until then, old photos count as 0 bytes
   in the storage limit. It may run while the server runs.
+- **Collage data in the storage limit (first version with `collages.content_bytes`):** the texts, shapes and settings also
+  count to the storage of a user. The server fills the values at the first start; no command is necessary. The used
+  storage of all users increases a little.

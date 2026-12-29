@@ -20,6 +20,7 @@
 //
 //	apperr.Validation("collage.nameTooLong", apperr.Params{"max": 200},
 //		"name must be at most %d characters", 200)
+//	apperr.NotFound(key, params, format, args...)        // 404
 //	apperr.Conflict(key, params, format, args...)        // 409
 //	apperr.TooManyRequests(key, params, format, args...) // 429
 //	apperr.Upstream(key, params, format, args...)        // 502, %w wraps
@@ -45,6 +46,8 @@ const (
 	KeyUnsupportedMediaType = "request.unsupportedMediaType"
 	// KeyTooLarge is a 413 (ErrTooLarge, body limits).
 	KeyTooLarge = "request.tooLarge"
+	// KeyTimeout is a 408 (ErrTimeout).
+	KeyTimeout = "request.timeout"
 	// KeyNotFound is a 404 (ErrNotFound, unknown API path).
 	KeyNotFound = "notFound"
 	// KeyConflict is a 409 for a plain ErrConflict.
@@ -64,12 +67,15 @@ const (
 
 var (
 	// ErrNotFound means the record does not exist or belongs to another user.
+	// Use NotFound to create one with a client message.
 	ErrNotFound = errors.New("not found")
 	// ErrConflict means the request conflicts with the current state (for
 	// example a duplicate). Use Conflict to create one with a client message.
 	ErrConflict = errors.New("conflict")
 	// ErrTooLarge means the request body is larger than allowed.
 	ErrTooLarge = errors.New("request body too large")
+	// ErrTimeout means the client sent the request body too slowly.
+	ErrTimeout = errors.New("request body was not received in time")
 	// ErrTooManyRequests means the client made too many (failed) attempts
 	// and is blocked for some time. Use TooManyRequests to create one with
 	// a client message.
@@ -122,6 +128,33 @@ func AsValidation(err error) (*ValidationError, bool) {
 	var v *ValidationError
 	ok := errors.As(err, &v)
 	return v, ok
+}
+
+// notFoundError carries a client Detail and matches ErrNotFound.
+type notFoundError struct {
+	Detail
+}
+
+func (e *notFoundError) Error() string        { return e.Message }
+func (e *notFoundError) Is(target error) bool { return target == ErrNotFound }
+func (e *notFoundError) detail() Detail       { return e.Detail }
+
+// NotFound returns an error (404) with the error key, the params (may be
+// nil) and a formatted English message that matches ErrNotFound
+// (errors.Is(err, ErrNotFound) is true). Use it only if the client needs an
+// own text; else return ErrNotFound.
+func NotFound(key string, params Params, format string, args ...any) error {
+	return &notFoundError{Detail: newDetail(key, params, fmt.Sprintf(format, args...))}
+}
+
+// AsNotFound returns the Detail of an error created with NotFound. A plain
+// ErrNotFound has none.
+func AsNotFound(err error) (Detail, bool) {
+	var n *notFoundError
+	if errors.As(err, &n) {
+		return n.Detail, true
+	}
+	return Detail{}, false
 }
 
 // conflictError carries a client Detail and matches ErrConflict.

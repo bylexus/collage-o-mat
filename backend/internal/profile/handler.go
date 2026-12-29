@@ -87,7 +87,7 @@ func (h *Handler) setLanguage(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// storageResponse is the photo storage usage of the logged-in user.
+// storageResponse is the storage usage of the logged-in user.
 type storageResponse struct {
 	UsedBytes int64 `json:"usedBytes"`
 	// LimitBytes is the effective limit (own or server default);

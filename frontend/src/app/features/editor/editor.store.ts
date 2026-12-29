@@ -353,6 +353,15 @@ export class EditorStore {
   }
 
   /**
+   * Before a package export: saves the unsaved changes and updates the thumbnail now. Resolves
+   * `false` if the changes are still not saved (a failed thumbnail is only logged).
+   */
+  async saveChanges(): Promise<boolean> {
+    await this.saveAndUpdateThumbnail();
+    return !this.hasUnsavedChanges();
+  }
+
+  /**
    * Editor leave: saves the unsaved changes, then updates the thumbnail if needed. Resolves when
    * done; save errors are shown by the auto-save, thumbnail errors are only logged.
    */

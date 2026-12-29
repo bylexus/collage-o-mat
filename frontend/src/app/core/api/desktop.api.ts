@@ -2,7 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { map, Observable, throwError } from 'rxjs';
 
-/** Answer of `POST /api/desktop/save-file`. */
+/** Answer of `POST /api/desktop/save-file` and `.../save-package`. */
 interface SaveFileResponse {
   /** `false` if the user cancelled the save dialog. */
   saved: boolean;
@@ -42,6 +42,17 @@ export class DesktopApi {
         params: { name: fileName },
         headers: { 'Content-Type': contentType },
       })
+      .pipe(map((response) => response.saved));
+  }
+
+  /**
+   * Shows the native save dialog with `fileName` (`*.collageomat`, no path parts, no "..") as the
+   * suggested name and writes the package of the collage to the selected file. Emits `false` if the
+   * user cancelled the dialog.
+   */
+  savePackage(collageId: number, fileName: string): Observable<boolean> {
+    return this.http
+      .post<SaveFileResponse>(`/api/desktop/collages/${collageId}/save-package`, { name: fileName })
       .pipe(map((response) => response.saved));
   }
 

@@ -86,6 +86,7 @@ Upgrade, backup and move to another address: see [doc/deployment.md](doc/deploym
 | `COLLAGEOMAT_COOKIE_NAME` | `collageomat_session` | Name of the session cookie |
 | `COLLAGEOMAT_PUBLIC_URL` | — (dev default) | Public URL of the app (`scheme://host[:port]`, no path), e.g. `https://collage.example.com`. Passkeys are bound to its host name (see `COLLAGEOMAT_WEBAUTHN_RP_ID`). Not set: passkeys work only on `http://localhost:4200` and `http://localhost:8080` (warning in the log). |
 | `COLLAGEOMAT_WEBAUTHN_RP_ID` | host of the public URL | RP ID of the passkeys: the host of `COLLAGEOMAT_PUBLIC_URL` or a parent domain of it. Set it to keep the passkeys after a move to a subdomain ([doc/deployment.md](doc/deployment.md#move-to-another-address)). |
+| `COLLAGEOMAT_IMPORT_CHUNK_MB` | `2` | Size of the upload chunks of the collage package import in MiB (1 to 100). A reverse proxy must allow request bodies of this size. |
 
 ### Passkeys
 

@@ -23,8 +23,16 @@ const (
 	// thumbnailsDirName is the name of the collage thumbnail directory
 	// inside the data directory.
 	thumbnailsDirName = "thumbs"
+	// tempDirName is the name of the directory of temporary files inside the
+	// data directory.
+	tempDirName = "tmp"
 	// DefaultCookieName is the session cookie name if COLLAGEOMAT_COOKIE_NAME is not set.
 	DefaultCookieName = "collageomat_session"
+	// DefaultImportChunkMB is the chunk size of the package import in MiB if
+	// COLLAGEOMAT_IMPORT_CHUNK_MB is not set.
+	DefaultImportChunkMB = 2
+	// maxImportChunkMB is the maximum of COLLAGEOMAT_IMPORT_CHUNK_MB.
+	maxImportChunkMB = 100
 )
 
 // Config holds the runtime configuration of the server.
@@ -42,6 +50,9 @@ type Config struct {
 	// host of PublicURL or a parent domain of it, or "" if
 	// COLLAGEOMAT_WEBAUTHN_RP_ID is not set. See RelyingParty.
 	WebAuthnRPID string // COLLAGEOMAT_WEBAUTHN_RP_ID
+	// ImportChunkMB is the size of the chunks in MiB (1 to 100) in which the
+	// browser uploads a collage package.
+	ImportChunkMB int // COLLAGEOMAT_IMPORT_CHUNK_MB
 }
 
 // devRPID and devOrigins are the WebAuthn relying party values if
@@ -74,6 +85,8 @@ func FromEnv() (Config, error) {
 		Secret:       os.Getenv("COLLAGEOMAT_SECRET"),
 		CookieSecure: true,
 		CookieName:   envOr("COLLAGEOMAT_COOKIE_NAME", DefaultCookieName),
+
+		ImportChunkMB: DefaultImportChunkMB,
 	}
 	if err := validCookieName(cfg.CookieName); err != nil {
 		return Config{}, err
@@ -98,6 +111,13 @@ func FromEnv() (Config, error) {
 			return Config{}, fmt.Errorf("COLLAGEOMAT_WEBAUTHN_RP_ID: %w", err)
 		}
 		cfg.WebAuthnRPID = rpID
+	}
+	if v := os.Getenv("COLLAGEOMAT_IMPORT_CHUNK_MB"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > maxImportChunkMB {
+			return Config{}, fmt.Errorf("COLLAGEOMAT_IMPORT_CHUNK_MB: %q must be a whole number from 1 to %d", v, maxImportChunkMB)
+		}
+		cfg.ImportChunkMB = n
 	}
 	return cfg, nil
 }
@@ -213,6 +233,12 @@ func (c Config) PhotosDir() string {
 // ThumbnailsDir returns the directory of the collage thumbnail files.
 func (c Config) ThumbnailsDir() string {
 	return filepath.Join(c.DataDir, thumbnailsDirName)
+}
+
+// TempDir returns the directory of temporary files (uploaded collage
+// packages).
+func (c Config) TempDir() string {
+	return filepath.Join(c.DataDir, tempDirName)
 }
 
 // validCookieName checks that name is a valid cookie name (an RFC 6265 token).

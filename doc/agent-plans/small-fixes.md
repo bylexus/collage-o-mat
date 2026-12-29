@@ -33,3 +33,5 @@ Tick an item when it is fixed.
     must drag it up). The maximum height is the window height minus the margins, not the free space below the toolbar.
     Thus the content scrolls only when it is higher than the full window.
   - Note: this behaviour was intentional (see the comments in the code). The fix changes that decision.
+  - [ ] **Collage deletion: Missing loading spinner**: When deleting a collage in the overview grid, it may take some seconds. During this time, the browser shows no indication.
+        A loading spinner should be displayed during this time.

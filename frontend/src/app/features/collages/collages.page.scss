@@ -7,6 +7,7 @@
 
 .page-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
@@ -17,6 +18,12 @@
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.import-spinner {
+  display: inline-block;
+  margin-right: 8px;
+  vertical-align: middle;
 }
 
 .sort-option {

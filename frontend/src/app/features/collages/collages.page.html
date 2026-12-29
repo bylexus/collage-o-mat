@@ -34,6 +34,36 @@
         }
       </mat-menu>
     }
+    <input
+      #packageInput
+      type="file"
+      accept=".collageomat"
+      hidden
+      (change)="importPackage(packageInput)"
+    />
+    <button
+      matButton="outlined"
+      type="button"
+      [disabled]="importState() !== null"
+      (click)="packageInput.click()"
+    >
+      @if (importState() === null) {
+        <mat-icon>upload</mat-icon>
+      } @else {
+        <mat-spinner class="import-spinner" diameter="18" />
+      }
+      <span role="status">
+        @if (importState() === null) {
+          <ng-container i18n="@@collages.import.button">Import</ng-container>
+        } @else if (importState() === 'processing') {
+          <ng-container i18n="@@collages.import.processing">Processing…</ng-container>
+        } @else {
+          <ng-container i18n="@@collages.import.uploading">
+            Uploading {{ importState() }} %
+          </ng-container>
+        }
+      </span>
+    </button>
     <button matButton="filled" type="button" (click)="create()">
       <mat-icon>add</mat-icon>
       <span i18n="@@collages.new">New collage</span>
@@ -120,6 +150,15 @@
             >
               <mat-icon>content_copy</mat-icon>
               <span i18n="@@collages.action.duplicate">Duplicate</span>
+            </button>
+            <button
+              mat-menu-item
+              type="button"
+              [disabled]="exportingIds().has(collage.id)"
+              (click)="exportPackage(collage)"
+            >
+              <mat-icon>archive</mat-icon>
+              <span i18n="@@collages.action.exportPackage">Export package</span>
             </button>
             <button mat-menu-item type="button" (click)="delete(collage)">
               <mat-icon>delete</mat-icon>

@@ -76,7 +76,9 @@ func Recover(next http.Handler) http.Handler {
 // are), so a cross-site page also needs a preflight to send them, which
 // gives the same protection as application/json. The desktop export save,
 // POST /api/desktop/save-file (desktop mode only), may also send image/png
-// or image/jpeg.
+// or image/jpeg. The chunks of a collage package,
+// PUT /api/collage-imports/<id>/chunks/<number>, may also send
+// application/octet-stream (not CORS-safelisted either).
 //
 // Violations get 415 with a JSON error.
 func RequireJSON(next http.Handler) http.Handler {
@@ -111,7 +113,8 @@ var uploadContentTypes = map[string]bool{
 }
 
 // allowedContentType reports whether the Content-Type of r is accepted by
-// RequireJSON: application/json, or an image type on an upload route.
+// RequireJSON: application/json, an image type on an upload route, or
+// application/octet-stream on the chunk route of the collage package import.
 func allowedContentType(r *http.Request) bool {
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil {
@@ -119,6 +122,9 @@ func allowedContentType(r *http.Request) bool {
 	}
 	if mediaType == "application/json" {
 		return true
+	}
+	if mediaType == "application/octet-stream" {
+		return r.Method == http.MethodPut && isImportChunkPath(r.URL.Path)
 	}
 	if !uploadContentTypes[mediaType] {
 		return false
@@ -152,4 +158,15 @@ func isCollagePath(path, suffix string) bool {
 		}
 	}
 	return true
+}
+
+// isImportChunkPath reports whether path is
+// /api/collage-imports/<id>/chunks/<number>. The handler checks id and number.
+func isImportChunkPath(path string) bool {
+	rest, ok := strings.CutPrefix(path, "/api/collage-imports/")
+	if !ok {
+		return false
+	}
+	parts := strings.Split(rest, "/")
+	return len(parts) == 3 && parts[0] != "" && parts[1] == "chunks" && parts[2] != ""
 }

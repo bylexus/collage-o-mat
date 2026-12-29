@@ -86,6 +86,8 @@ const ERROR_TEXTS: Readonly<Record<string, ErrorText>> = {
   'request.unsupportedMediaType': () =>
     $localize`:@@error.request.unsupportedMediaType:The request has an unsupported content type.`,
   'request.tooLarge': () => $localize`:@@error.request.tooLarge:The request or file is too large.`,
+  'request.timeout': () =>
+    $localize`:@@error.request.timeout:The request took too long. Check your connection and try again.`,
   notFound: () => $localize`:@@error.notFound:Not found. It may have been deleted.`,
   conflict: () =>
     $localize`:@@error.conflict:The change conflicts with the current data. Reload the page and try again.`,
@@ -169,6 +171,32 @@ const ERROR_TEXTS: Readonly<Record<string, ErrorText>> = {
   'connector.nameRequired': () => $localize`:@@error.connector.nameRequired:A name is required.`,
   'connector.nameTooLong': (p) =>
     $localize`:@@error.connector.nameTooLong:The name must be at most ${p.num('max')}:max: characters long.`,
+
+  // Collage package: errors and import warnings.
+  'collagePackage.invalid': () =>
+    $localize`:@@error.collagePackage.invalid:The file is not a valid collage package.`,
+  'collagePackage.tooLarge': () =>
+    $localize`:@@error.collagePackage.tooLarge:The package contains too many files or too much data.`,
+  'collagePackage.tooManyUploads': () =>
+    $localize`:@@error.collagePackage.tooManyUploads:Too many imports are running. Wait until one is finished, then try again.`,
+  'collagePackage.uploadIncomplete': () =>
+    $localize`:@@error.collagePackage.uploadIncomplete:The file was not uploaded completely. Please import it again.`,
+  'collagePackage.uploadNotFound': () =>
+    $localize`:@@error.collagePackage.uploadNotFound:The upload was cancelled or has expired. Please import the file again.`,
+  'collagePackage.newerVersion': () =>
+    $localize`:@@error.collagePackage.newerVersion:The package comes from a newer version of Collage-o-mat. Some settings may be missing or look different.`,
+  'collagePackage.photoMissing': (p) =>
+    $localize`:@@error.collagePackage.photoMissing:Photo ${p.num('number')}:number: was not imported: its file is not in the package.`,
+  'collagePackage.photoInvalid': (p) =>
+    $localize`:@@error.collagePackage.photoInvalid:Photo ${p.num('number')}:number: was not imported: ${p.reason()}:reason:`,
+  'collagePackage.textInvalid': (p) =>
+    $localize`:@@error.collagePackage.textInvalid:Text ${p.num('number')}:number: is not valid and was not imported.`,
+  'collagePackage.shapeInvalid': (p) =>
+    $localize`:@@error.collagePackage.shapeInvalid:Shape ${p.num('number')}:number: is not valid and was not imported.`,
+  'collagePackage.thumbnailInvalid': () =>
+    $localize`:@@error.collagePackage.thumbnailInvalid:The preview image of the collage could not be imported.`,
+  'collagePackage.nameReplaced': () =>
+    $localize`:@@error.collagePackage.nameReplaced:The name was empty or too long. It was shortened or replaced.`,
 
   // Upload and images.
   'upload.empty': () => $localize`:@@error.upload.empty:The uploaded file is empty.`,

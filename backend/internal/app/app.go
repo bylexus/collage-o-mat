@@ -65,6 +65,7 @@ type App struct {
 	gdb            *gorm.DB
 	photoFiles     *filestore.Store
 	thumbnailFiles *filestore.Store
+	packageUploads *collage.PackageUploads
 }
 
 // New opens the database (with migration) and the disk storages and wires
@@ -133,7 +134,6 @@ func New(cfg Config) (_ *App, err error) {
 			return nil, err
 		}
 		requireAuth = auth.RequireLocalUser(users, localUserID)
-		modules = append(modules, desktop.NewHandler(cfg.Native))
 	} else {
 		passkeyHandler, err := newPasskeyHandler(cfg.Config, gdb, passwordChanger, loginLimiter, authHandler, profileSvc)
 		if err != nil {
@@ -147,13 +147,23 @@ func New(cfg Config) (_ *App, err error) {
 		return nil, err
 	}
 
+	if err := photo.RemoveStaged(context.Background(), photo.NewGormStore(gdb), a.photoFiles); err != nil {
+		return nil, err
+	}
+
 	a.thumbnailFiles, err = filestore.New(cfg.ThumbnailsDir())
 	if err != nil {
 		return nil, err
 	}
 
+	tempFiles, err := filestore.NewTemp(cfg.TempDir())
+	if err != nil {
+		return nil, err
+	}
+	a.packageUploads = collage.NewPackageUploads(tempFiles, quotaSvc, int64(cfg.ImportChunkMB)<<20)
+
 	domainModules, err := newDomainModules(
-		cfg.Mode, cfg.Secret, gdb, users, a.photoFiles, a.thumbnailFiles, decoder, settingsSvc, quotaSvc, profileSvc,
+		cfg, gdb, users, a.photoFiles, a.thumbnailFiles, a.packageUploads, decoder, settingsSvc, quotaSvc, profileSvc,
 		authHandler.RequireAdmin,
 	)
 	if err != nil {
@@ -175,10 +185,15 @@ func (a *App) Handler() http.Handler {
 	return a.handler
 }
 
-// Close closes the thumbnail files, the photo files and the database (the
-// reverse order of opening). Resources that are not open are skipped.
+// Close ends the package uploads and imports (and removes their temporary
+// files), then closes the thumbnail files, the photo files and the database
+// (the reverse order of opening). Resources that are not open are skipped.
 func (a *App) Close() error {
 	var errs []error
+	if a.packageUploads != nil {
+		a.packageUploads.Close()
+		a.packageUploads = nil
+	}
 	if a.thumbnailFiles != nil {
 		errs = append(errs, a.thumbnailFiles.Close())
 		a.thumbnailFiles = nil
@@ -194,13 +209,21 @@ func (a *App) Close() error {
 	return errors.Join(errs...)
 }
 
-// OpenDB creates the data dir if needed, opens the database and migrates
-// all models.
+// OpenDB creates the data dir if needed, opens the database, migrates all
+// models and fills the content size of collages from an older version.
 func OpenDB(cfg config.Config) (*gorm.DB, error) {
 	if err := cfg.EnsureDataDir(); err != nil {
 		return nil, err
 	}
-	return db.Open(cfg.DBPath(), models()...)
+	gdb, err := db.Open(cfg.DBPath(), models()...)
+	if err != nil {
+		return nil, err
+	}
+	if err := collage.NewGormStore(gdb).FillContentBytes(context.Background()); err != nil {
+		db.Close(gdb)
+		return nil, err
+	}
+	return gdb, nil
 }
 
 // models returns all GORM models for AutoMigrate. Later steps add their
@@ -222,15 +245,17 @@ func models() []any {
 
 // newDomainModules wires the services and handlers of the domain packages
 // (collages, connectors, Immich, Synology, Google Photos, photos, admin,
-// settings). authMode is the auth mode: auth.ModeDesktop has no admin and
-// settings modules (settingsSvc is nil) and no Google Photos (no connector
-// kind, no routes, no import source). Connector configs are encrypted with a
-// key derived from secret; photo files are stored in photoFiles and collage
-// thumbnails in thumbnailFiles; decoder is the app-wide image decode limiter.
-// requireAdmin protects the admin routes (behind requireAuth).
+// settings, desktop). The modules depend on cfg.Mode: auth.ModeDesktop has no
+// admin and settings modules (settingsSvc is nil) and no Google Photos (no
+// connector kind, no routes, no import source); only it has the desktop module
+// (with cfg.Native). Connector configs are encrypted with a key derived from
+// cfg.Secret; photo files are stored in photoFiles, collage thumbnails in
+// thumbnailFiles and uploaded collage packages in packageUploads; decoder is the
+// app-wide image decode limiter. requireAdmin protects the admin routes
+// (behind requireAuth).
 func newDomainModules(
-	authMode auth.Mode, secret string, gdb *gorm.DB, users *auth.GormStore,
-	photoFiles *filestore.Store, thumbnailFiles collage.ThumbnailFiles,
+	cfg Config, gdb *gorm.DB, users *auth.GormStore,
+	photoFiles *filestore.Store, thumbnailFiles collage.ThumbnailFiles, packageUploads *collage.PackageUploads,
 	decoder *imaging.DecodeLimiter,
 	settingsSvc *settings.Service, quotaSvc *quota.Service, profileSvc *profile.Service,
 	requireAdmin httpapi.Middleware,
@@ -243,11 +268,11 @@ func newDomainModules(
 	// origin. Without the kind, a new googlephotos connector is a validation
 	// error.
 	var googlePhotosKind *googlephotos.Kind
-	if authMode != auth.ModeDesktop {
+	if cfg.Mode != auth.ModeDesktop {
 		googlePhotosKind = googlephotos.NewKind()
 		kinds = append(kinds, googlePhotosKind)
 	}
-	connectorSvc, err := newConnectorService(secret, gdb, kinds...)
+	connectorSvc, err := newConnectorService(cfg.Secret, gdb, kinds...)
 	if err != nil {
 		return nil, err
 	}
@@ -272,7 +297,7 @@ func newDomainModules(
 	photoSvc := photo.NewService(photoStore, photoFiles, collageSvc, photoSources, quotaSvc, decoder)
 
 	modules := []httpapi.Module{
-		collage.NewHandler(collageSvc),
+		collage.NewHandler(collageSvc, packageUploads),
 		photo.NewHandler(photoSvc),
 		connector.NewHandler(connectorSvc),
 		immich.NewHandler(immichSvc),
@@ -281,8 +306,8 @@ func newDomainModules(
 	if googlePhotosSvc != nil {
 		modules = append(modules, googlephotos.NewHandler(googlePhotosSvc))
 	}
-	if authMode == auth.ModeDesktop {
-		return modules, nil
+	if cfg.Mode == auth.ModeDesktop {
+		return append(modules, desktop.NewHandler(cfg.Native, collageSvc)), nil
 	}
 	adminSvc := admin.NewService(users, collageSvc, quotaSvc, profileSvc)
 	return append(modules,

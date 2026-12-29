@@ -16,7 +16,7 @@ import (
 )
 
 // DuplicateResult is the result of Service.Duplicate: the new collage
-// (PhotoCount and SizeBytes are those of the copied photos) and the number
+// (PhotoCount and SizeBytes are those of the copy) and the number
 // of photos that were not copied because their file is missing.
 type DuplicateResult struct {
 	Summary
@@ -35,16 +35,15 @@ type DuplicateResult struct {
 // thumbnail is not an error: the new collage then has no thumbnail.
 //
 // Storage limit: if the used bytes of the user plus the size of the source
-// collage's photos are more than the limit, the copy is refused before
-// anything is copied (quota.CopyError, apperr conflict). Each copied photo
-// is checked again when it is stored (see Photos.CopyAllForCollage).
+// collage (photos and ContentBytes) are more than the limit, the copy is
+// refused before anything is copied (quota.CopyError, apperr conflict). The
+// complete copy is checked again in the transaction (see checkCopyLimit).
 func (s *Service) Duplicate(ctx context.Context, userID, id uint, name string) (*DuplicateResult, error) {
 	name, err := validName(name)
 	if err != nil {
 		return nil, err
 	}
-	limit, err := s.checkDuplicateQuota(ctx, userID, id)
-	if err != nil {
+	if err := s.checkDuplicateQuota(ctx, userID, id); err != nil {
 		return nil, err
 	}
 	var (
@@ -57,7 +56,7 @@ func (s *Service) Duplicate(ctx context.Context, userID, id uint, name string) (
 		// insert. The read-to-write lock upgrade of SQLite can give a busy
 		// error under concurrent writes; this is accepted here.
 		var err error
-		src, err = s.store.FindForUser(ctx, userID, id)
+		src, err = s.store.FindWithSettingsForUser(ctx, userID, id)
 		if err != nil {
 			return err
 		}
@@ -66,52 +65,35 @@ func (s *Service) Duplicate(ctx context.Context, userID, id uint, name string) (
 			return err
 		}
 
-		copies, err = s.photos.CopyAllForCollage(ctx, src.ID, c.ID, userID, limit)
+		copies, err = s.photos.CopyAllForCollage(ctx, src.ID, c.ID)
 		if err != nil {
 			return fmt.Errorf("copy photos of collage %d to collage %d: %w", src.ID, c.ID, err)
 		}
-		settings, changed, err := remapPhotoIDs(src.Settings, settingsPhotoIDPaths, copies.IDs)
-		if err != nil {
-			return fmt.Errorf("remap photo ids in settings of collage %d: %w", src.ID, err)
-		}
-		if changed {
-			if err := s.store.UpdateSettingsForUser(ctx, userID, c.ID, settings); err != nil {
-				return err
-			}
-		}
-		if err := s.copyTexts(ctx, src.ID, c.ID, copies.IDs); err != nil {
-			return err
-		}
-		if err := s.copyShapes(ctx, src.ID, c.ID, copies.IDs); err != nil {
-			return err
-		}
-
-		// Reload to return the stored settings, timestamps and photo stats.
-		copied, err := s.store.FindForUser(ctx, userID, c.ID)
+		texts, err := s.store.ListTexts(ctx, src.ID)
 		if err != nil {
 			return err
 		}
-		stats, err := s.photos.StatsByCollages(ctx, []uint{c.ID})
+		shapes, err := s.store.ListShapes(ctx, src.ID)
 		if err != nil {
-			return fmt.Errorf("count photos of collage %d: %w", c.ID, err)
+			return err
 		}
-		result = &DuplicateResult{
-			Summary:       summary(*copied, stats[c.ID]),
-			SkippedPhotos: copies.Skipped,
+		sum, err := s.fillCopy(ctx, &c, textData(texts), shapeData(shapes), copies.IDs)
+		if err != nil {
+			return fmt.Errorf("duplicate collage %d: %w", src.ID, err)
 		}
+		if err := s.checkCopyLimit(ctx, sum); err != nil {
+			return err
+		}
+		result = &DuplicateResult{Summary: *sum, SkippedPhotos: copies.Skipped}
 		return nil
 	})
 	if err != nil {
-		// The rows are rolled back. Remove only the files of this copy: the
-		// id of the rolled-back collage can already belong to another one.
-		if cleanupErr := s.photos.RemoveFiles(copies.Files); cleanupErr != nil {
-			slog.Error("duplicate collage: remove files of failed copy", "source", id, "err", cleanupErr)
-		}
+		s.removeCopiedFiles(copies.Files)
 		return nil, err
 	}
 
 	// The thumbnail file is named by the collage id, which is safe to use
-	// only after the commit (see above). The copy is complete without it.
+	// only after the commit (see removeCopiedFiles). The copy is complete without it.
 	if err := s.copyThumbnail(ctx, src, &result.Collage); err != nil {
 		slog.Error("duplicate collage: copy thumbnail", "source", id, "collage", result.ID, "err", err)
 	}
@@ -119,29 +101,31 @@ func (s *Service) Duplicate(ctx context.Context, userID, id uint, name string) (
 }
 
 // checkDuplicateQuota checks that a copy of the collage id of the user fits
-// into the user's storage limit and returns the limit (0 = unlimited). It
-// runs before the transaction of Duplicate, so that the reads do not make
-// the read-to-write lock upgrade window of the transaction longer. It is a
-// fast fail only; the check per photo in the transaction is the guarantee.
-func (s *Service) checkDuplicateQuota(ctx context.Context, userID, id uint) (int64, error) {
-	if _, err := s.store.FindForUser(ctx, userID, id); err != nil {
-		return 0, err
+// into the user's storage limit. It runs before the transaction of
+// Duplicate, so that the reads do not make the read-to-write lock upgrade
+// window of the transaction longer. It is a fast fail only; the check in the
+// transaction (checkCopyLimit) is the guarantee.
+func (s *Service) checkDuplicateQuota(ctx context.Context, userID, id uint) error {
+	c, err := s.store.FindForUser(ctx, userID, id)
+	if err != nil {
+		return err
 	}
 	used, limit, err := s.quotas.Usage(ctx, userID)
 	if err != nil {
-		return 0, err
+		return err
 	}
 	if limit == 0 {
-		return 0, nil
+		return nil
 	}
-	needed, err := s.photos.SizeByCollage(ctx, id)
+	photoBytes, err := s.photos.SizeByCollage(ctx, id)
 	if err != nil {
-		return 0, fmt.Errorf("size of collage %d: %w", id, err)
+		return fmt.Errorf("size of collage %d: %w", id, err)
 	}
+	needed := photoBytes + c.ContentBytes
 	if quota.Exceeds(used, needed, limit) {
-		return 0, quota.CopyError(used, limit, needed)
+		return quota.CopyError(used, limit, needed)
 	}
-	return limit, nil
+	return nil
 }
 
 // copyThumbnail copies the thumbnail file of src to dst and gives dst the
@@ -169,43 +153,72 @@ func (s *Service) copyThumbnail(ctx context.Context, src, dst *Collage) error {
 	return nil
 }
 
-// copyTexts copies the texts of collage srcID into collage dstID (see
-// copyElements).
-func (s *Service) copyTexts(ctx context.Context, srcID, dstID uint, idMap map[uint]uint) error {
-	texts, err := s.store.ListTexts(ctx, srcID)
+// fillCopy completes the new collage c, whose photos are already stored: it
+// remaps the photo ids in c.Settings by idMap (see remapPhotoIDs), stores
+// copies of texts and shapes (see copyElements), updates the ContentBytes and
+// returns the stored collage (without Settings) with its photo stats. It runs
+// in the transaction that made c.
+func (s *Service) fillCopy(ctx context.Context, c *Collage, texts, shapes []ElementData, idMap map[uint]uint) (*Summary, error) {
+	settings, changed, err := remapPhotoIDs(c.Settings, settingsPhotoIDPaths, idMap)
 	if err != nil {
-		return err
+		return nil, fmt.Errorf("remap photo ids in settings: %w", err)
 	}
-	copied, err := copyElements("text", srcID, textData(texts), idMap)
+	if changed {
+		if err := s.store.UpdateSettingsForUser(ctx, c.UserID, c.ID, settings); err != nil {
+			return nil, err
+		}
+	}
+	newTexts, err := copyElements("text", texts, idMap)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return s.store.ReplaceTexts(ctx, dstID, textRows(dstID, copied))
+	if err := s.store.ReplaceTexts(ctx, c.ID, textRows(c.ID, newTexts)); err != nil {
+		return nil, err
+	}
+	newShapes, err := copyElements("shape", shapes, idMap)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.store.ReplaceShapes(ctx, c.ID, shapeRows(c.ID, newShapes)); err != nil {
+		return nil, err
+	}
+
+	if err := s.store.UpdateContentBytes(ctx, c.ID); err != nil {
+		return nil, err
+	}
+
+	// Reload to return the stored timestamps and sizes.
+	stored, err := s.store.FindForUser(ctx, c.UserID, c.ID)
+	if err != nil {
+		return nil, err
+	}
+	stats, err := s.photos.StatsByCollages(ctx, []uint{c.ID})
+	if err != nil {
+		return nil, fmt.Errorf("count photos of collage %d: %w", c.ID, err)
+	}
+	sum := summary(*stored, stats[c.ID])
+	return &sum, nil
 }
 
-// copyShapes copies the shapes of collage srcID into collage dstID (see
-// copyElements).
-func (s *Service) copyShapes(ctx context.Context, srcID, dstID uint, idMap map[uint]uint) error {
-	shapes, err := s.store.ListShapes(ctx, srcID)
-	if err != nil {
-		return err
+// removeCopiedFiles removes the photo files that a failed copy has
+// written; its rows are rolled back. It removes only these files and not the
+// directory of the collage: the id of the rolled-back collage can already
+// belong to another one. An error is only logged.
+func (s *Service) removeCopiedFiles(files []string) {
+	if err := s.photos.RemoveFiles(files); err != nil {
+		slog.Error("remove photo files of failed collage copy", "err", err)
 	}
-	copied, err := copyElements("shape", srcID, shapeData(shapes), idMap)
-	if err != nil {
-		return err
-	}
-	return s.store.ReplaceShapes(ctx, dstID, shapeRows(dstID, copied))
 }
 
-// copyElements returns copies of the texts or shapes of collage srcID with
-// new ids. The props are the same, except for the photo ids at
-// elementPhotoIDPaths, which are changed by idMap (see remapPhotoIDs).
-func copyElements(kind string, srcID uint, elements []ElementData, idMap map[uint]uint) ([]ElementData, error) {
+// copyElements returns copies of texts or shapes with new ids. The props are
+// the same, except for the photo ids at elementPhotoIDPaths, which are changed
+// by idMap (see remapPhotoIDs). kind names the element in the errors.
+func copyElements(kind string, elements []ElementData, idMap map[uint]uint) ([]ElementData, error) {
 	out := make([]ElementData, len(elements))
 	for i, e := range elements {
 		props, _, err := remapPhotoIDs(e.Props, elementPhotoIDPaths, idMap)
 		if err != nil {
-			return nil, fmt.Errorf("remap photo ids in %s %s of collage %d: %w", kind, e.ID, srcID, err)
+			return nil, fmt.Errorf("remap photo ids in %s %d: %w", kind, i+1, err)
 		}
 		out[i] = ElementData{ID: uuid.NewV4().String(), Props: props}
 	}
@@ -218,7 +231,7 @@ func copyElements(kind string, srcID uint, elements []ElementData, idMap map[uin
 // (frontend/src/app/core/models/collage.ts: CenterSettings.centerPhotoId,
 // ImageBackgroundSettings.photoId and ImageFillSettings.photoId, the
 // imageFill of a text or shape); a new photo id field there must be added
-// here too, else a duplicate keeps the id of the source collage.
+// here too, else a duplicate or an import keeps the id of the source collage.
 var (
 	settingsPhotoIDPaths = [][]string{
 		{"center", "centerPhotoId"},

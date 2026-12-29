@@ -18,6 +18,7 @@ import (
 	"collageomat/internal/app"
 	"collageomat/internal/auth"
 	"collageomat/internal/config"
+	"collageomat/internal/httpapi"
 )
 
 const usage = `Usage: collageomat <command> [flags]
@@ -88,7 +89,7 @@ func runServe(args []string) error {
 
 	srv := &http.Server{
 		Addr:              cfg.Listen,
-		Handler:           a.Handler(),
+		Handler:           httpapi.ContentSecurityPolicy(a.Handler()),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 

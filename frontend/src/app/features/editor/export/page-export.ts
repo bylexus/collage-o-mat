@@ -43,7 +43,9 @@ export type ExportErrorReason =
   /** The browser could not create the canvas or encode the image (e.g. Safari canvas area limit). */
   | 'browserLimit'
   /** A photo image could not be loaded. */
-  | 'imageLoad';
+  | 'imageLoad'
+  /** The changes could not be saved, so a package would contain an old state. */
+  | 'unsaved';
 
 export class ExportError extends Error {
   constructor(

@@ -115,7 +115,7 @@ func Format(contentType string) (string, error) {
 // transparency on white, all metadata removed. Invalid or unsupported image
 // data gives an apperr validation error.
 func Process(data []byte, format string, opts Options) (Result, error) {
-	if err := checkConfig(data, format); err != nil {
+	if _, err := CheckHeader(data, format); err != nil {
 		return Result{}, err
 	}
 	src, _, err := image.Decode(bytes.NewReader(data))
@@ -150,27 +150,28 @@ func Process(data []byte, format string, opts Options) (Result, error) {
 	}, nil
 }
 
-// checkConfig reads the image header only: the data must be an image of the
-// expected format with at most MaxPixels pixels.
-func checkConfig(data []byte, format string) error {
+// CheckHeader reads the image header only and returns its values: the data must
+// be an image of the expected decoder format (see Format) with at most
+// MaxPixels pixels, else it returns an apperr validation error.
+func CheckHeader(data []byte, format string) (image.Config, error) {
 	cfg, decoded, err := image.DecodeConfig(bytes.NewReader(data))
 	if errors.Is(err, image.ErrFormat) {
-		return errUnsupported()
+		return image.Config{}, errUnsupported()
 	}
 	if err != nil {
-		return ErrUnreadable(err, false)
+		return image.Config{}, ErrUnreadable(err, false)
 	}
 	if decoded != format {
-		return ErrTypeMismatch(decoded, "image/"+format, false)
+		return image.Config{}, ErrTypeMismatch(decoded, "image/"+format, false)
 	}
 	if cfg.Width <= 0 || cfg.Height <= 0 {
-		return ErrNoPixelSize(false)
+		return image.Config{}, ErrNoPixelSize(false)
 	}
 	if int64(cfg.Width)*int64(cfg.Height) > MaxPixels {
-		return apperr.Validation("image.tooManyPixels", apperr.Params{"maxMegapixels": MaxPixels / 1_000_000},
+		return image.Config{}, apperr.Validation("image.tooManyPixels", apperr.Params{"maxMegapixels": MaxPixels / 1_000_000},
 			"image has more than %d megapixels", MaxPixels/1_000_000)
 	}
-	return nil
+	return cfg, nil
 }
 
 // centerSquare returns the centered square of r. The square of the upright

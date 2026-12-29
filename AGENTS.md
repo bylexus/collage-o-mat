@@ -82,6 +82,10 @@ The other direction: the login page of the app links to the contact form of the 
 - Follow the layering and conventions in [doc/architecture.md](doc/architecture.md). Do not add libraries
   without the developer's approval.
 - All UI texts are English and marked for i18n (`i18n="@@<feature>.<key>"`, `$localize`).
+- A new or changed field in the collage settings or in the photo, text or shape props increases
+  `packageFormatVersion` in `backend/internal/collage/package.go` (once per release is enough: not again if
+  the number was already increased since the last release tag). A new photo id field also needs the remap
+  paths in `backend/internal/collage/duplicate.go` (`settingsPhotoIDPaths`, `elementPhotoIDPaths`).
 - Never commit secrets. `/.env` holds a local Immich test key and is git-ignored.
 - If a command or path is blocked by the sandbox, report the exact command/path to the developer.
 - New features: write a plan in `doc/agent-plans/<slug>.md`; move it to `done/` when finished.

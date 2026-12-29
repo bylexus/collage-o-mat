@@ -29,6 +29,7 @@ import {
 import { ConnectorSummary } from '../../core/models/connector';
 import { ImportResult, isPlaced, photoFileUrl } from '../../core/models/photo';
 import { ToolbarContent } from '../../layout/toolbar-slots';
+import { CollagePackageExport } from '../collages/collage-package-export.service';
 import { errorMessage } from '../../shared/error-message';
 import { NotificationService } from '../../shared/notification.service';
 import { connectorTypeAvailable, connectorTypeLabel } from '../connectors/connector-types';
@@ -41,6 +42,7 @@ import { EditorStore } from './editor.store';
 import { LengthUnit } from './geometry/length-unit';
 import { downloadBlob, exportFileName } from './export/download';
 import { ExportDialog, ExportDialogData } from './export/export-dialog';
+import { ExportError } from './export/page-export';
 import { ImportDialog, ImportDialogData } from './import/import-dialog';
 import { GooglePhotosImportDialog } from './import/google-photos-import-dialog';
 import { SynologyImportDialog } from './import/synology-import-dialog';
@@ -115,6 +117,7 @@ export class EditorPage {
   private readonly photoApi = inject(PhotoApi);
   private readonly connectorApi = inject(ConnectorApi);
   private readonly desktopApi = inject(DesktopApi);
+  private readonly packageExport = inject(CollagePackageExport);
   private readonly auth = inject(AuthService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
@@ -510,7 +513,9 @@ export class EditorPage {
     }
   }
 
-  /** Opens the export dialog; it renders the committed layout and downloads the image. */
+  /**
+   * Opens the export dialog; it downloads an image of the committed layout or the collage package.
+   */
   protected openExport(): void {
     const collage = this.store.collage();
     const content = this.store.exportContent();
@@ -529,6 +534,13 @@ export class EditorPage {
         } else {
           downloadBlob(blob, fileName);
         }
+      },
+      runPackageExport: async () => {
+        // The server makes the package, so it must have the current state.
+        if (!(await this.store.saveChanges())) {
+          throw new ExportError('unsaved');
+        }
+        await this.packageExport.export(collage);
       },
     };
     this.dialog.open<ExportDialog, ExportDialogData, boolean>(ExportDialog, {

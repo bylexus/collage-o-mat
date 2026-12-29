@@ -73,7 +73,8 @@ type userResponse struct {
 	LastActiveAt *time.Time `json:"lastActiveAt"`
 	CollageCount int        `json:"collageCount"`
 	PhotoCount   int        `json:"photoCount"`
-	// UsedStorageBytes is the sum of the photo sizes of the user.
+	// UsedStorageBytes is the used storage of the user: photo files and JSON
+	// data of the collages.
 	UsedStorageBytes int64 `json:"usedStorageBytes"`
 	// MaxStorageBytes is the own storage limit (0 = unlimited), or null if
 	// the user has the server default.
