@@ -3,7 +3,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NonNullableFormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { MatSliderModule } from '@angular/material/slider';
 import {
-  defaultGradient,
+  defaultPositionedGradient,
   defaultImageFill,
   ElementFillSettings,
   ImageFillSettings,
@@ -15,7 +15,7 @@ import { limitValidators, NumberLimits } from '../../../shared/number-limits';
 import { BACKDROP_BLUR_LIMITS, BackdropBlurField } from '../fields/backdrop-blur-field';
 import { ColorField } from '../fields/color-field';
 import { FillOption, fillOption, FillSelect } from '../fields/fill-select';
-import { GradientFields, gradientFormGroup } from '../fields/gradient-fields';
+import { GradientFields, positionedGradientFormGroup } from '../fields/gradient-fields';
 import {
   ImageFillFields,
   imageFillFormGroup,
@@ -108,7 +108,7 @@ export class ShapeEditSection {
     radius: radiusFormGroup(this.fb, { sizeMode: 'relative', sizeMm: 0, sizePercent: 0 }),
     fillType: this.fb.control<ElementFillSettings['fillType']>('color'),
     color: [''],
-    gradient: gradientFormGroup(this.fb, defaultGradient()),
+    gradient: positionedGradientFormGroup(this.fb, defaultPositionedGradient()),
     imageFill: imageFillFormGroup(this.fb, defaultImageFill()),
     backdropBlurMm: [0, limitValidators(BACKDROP_BLUR_LIMITS)],
   });

@@ -1,9 +1,45 @@
 // Konva fill attributes and canvas paint of a solid or gradient fill. Pure: no Angular, no Konva nodes.
 import type { ShapeConfig } from 'konva/lib/Shape';
-import type { FillSettings } from '../../../core/models/collage';
-import { linearGradientLine, radialGradientCircle } from '../geometry/gradient';
+import type { PaintFill } from '../../../core/models/collage';
+import {
+  LinearGradientLine,
+  linearGradientLine,
+  RadialGradientCircle,
+  radialGradientCircle,
+} from '../geometry/gradient';
 import { clamp } from '../geometry/numbers';
 import type { Rect } from '../geometry/rect';
+
+/** Geometry and colour stops of a gradient across an area. */
+type GradientPaint = { stops: [offset: number, color: string][] } & (
+  | ({ kind: 'linear' } & LinearGradientLine)
+  | ({ kind: 'radial'; startRadius: number } & RadialGradientCircle)
+);
+
+/**
+ * The gradient across `area`. It keeps the full line or circle and moves its colour stops to the
+ * start and end position: a canvas gradient whose points or radii are equal draws nothing, two
+ * equal stops give a hard edge.
+ */
+function gradientPaint(
+  gradient: PaintFill['gradient'],
+  area: Rect,
+  radialStartRadius: number,
+): GradientPaint {
+  const { kind, from, to, angleDeg, startPercent = 0, endPercent = 100 } = gradient;
+  const start = clamp(startPercent, 0, 100);
+  const end = clamp(endPercent, start, 100, 100);
+  const stops: GradientPaint['stops'] = [
+    [start / 100, from],
+    [end / 100, to],
+  ];
+  if (kind === 'radial') {
+    const circle = radialGradientCircle(area, gradient.xPercent, gradient.yPercent);
+    const startRadius = clamp(radialStartRadius, 0, circle.radius);
+    return { kind, stops, startRadius, ...circle };
+  }
+  return { kind, stops, ...linearGradientLine(area, angleDeg) };
+}
 
 /**
  * Konva attributes that fill a shape with `fill`. `area` is the rectangle the gradient spans, in the
@@ -13,30 +49,28 @@ import type { Rect } from '../geometry/rect';
  * `fill` is always a colour and `fillPriority` is always set, so a shape can change between solid and
  * gradient fill, and hit detection does not depend on the type.
  */
-export function fillAttrs(fill: FillSettings, area: Rect, radialStartRadius = 0): ShapeConfig {
+export function fillAttrs(fill: PaintFill, area: Rect, radialStartRadius = 0): ShapeConfig {
   if (fill.fillType === 'color') {
     return { fill: fill.color, fillPriority: 'color' };
   }
-  const { kind, from, to, angleDeg } = fill.gradient;
-  const colorStops = [0, from, 1, to];
-  if (kind === 'radial') {
-    const { center, radius } = radialGradientCircle(area);
+  const paint = gradientPaint(fill.gradient, area, radialStartRadius);
+  const colorStops = paint.stops.flat();
+  if (paint.kind === 'radial') {
     return {
       fill: fill.color,
       fillPriority: 'radial-gradient',
-      fillRadialGradientStartPoint: center,
-      fillRadialGradientEndPoint: center,
-      fillRadialGradientStartRadius: clamp(radialStartRadius, 0, radius),
-      fillRadialGradientEndRadius: radius,
+      fillRadialGradientStartPoint: paint.center,
+      fillRadialGradientEndPoint: paint.center,
+      fillRadialGradientStartRadius: paint.startRadius,
+      fillRadialGradientEndRadius: paint.radius,
       fillRadialGradientColorStops: colorStops,
     };
   }
-  const { start, end } = linearGradientLine(area, angleDeg);
   return {
     fill: fill.color,
     fillPriority: 'linear-gradient',
-    fillLinearGradientStartPoint: start,
-    fillLinearGradientEndPoint: end,
+    fillLinearGradientStartPoint: paint.start,
+    fillLinearGradientEndPoint: paint.end,
     fillLinearGradientColorStops: colorStops,
   };
 }
@@ -47,25 +81,24 @@ export function fillAttrs(fill: FillSettings, area: Rect, radialStartRadius = 0)
  */
 export function fillPaint(
   context: Pick<CanvasRenderingContext2D, 'createLinearGradient' | 'createRadialGradient'>,
-  fill: FillSettings,
+  fill: PaintFill,
   area: Rect,
   radialStartRadius = 0,
 ): string | CanvasGradient {
   if (fill.fillType === 'color') {
     return fill.color;
   }
-  const { kind, from, to, angleDeg } = fill.gradient;
+  const paint = gradientPaint(fill.gradient, area, radialStartRadius);
   let gradient: CanvasGradient;
-  if (kind === 'radial') {
-    const { center, radius } = radialGradientCircle(area);
-    const startRadius = clamp(radialStartRadius, 0, radius);
-    const { x, y } = center;
-    gradient = context.createRadialGradient(x, y, startRadius, x, y, radius);
+  if (paint.kind === 'radial') {
+    const { x, y } = paint.center;
+    gradient = context.createRadialGradient(x, y, paint.startRadius, x, y, paint.radius);
   } else {
-    const { start, end } = linearGradientLine(area, angleDeg);
+    const { start, end } = paint;
     gradient = context.createLinearGradient(start.x, start.y, end.x, end.y);
   }
-  gradient.addColorStop(0, from);
-  gradient.addColorStop(1, to);
+  for (const [offset, color] of paint.stops) {
+    gradient.addColorStop(offset, color);
+  }
   return gradient;
 }

@@ -4,6 +4,8 @@ import type {
   GradientSettings,
   ImageFillSettings,
   ElementFillSettings,
+  PaintFill,
+  PositionedGradientSettings,
 } from '../../core/models/collage';
 import { colorOpacityPercent, joinColorAlpha } from './fields/color-alpha';
 
@@ -23,7 +25,7 @@ export function isFillTransparent(fill: FillSettings): boolean {
  * opacity. The glass fades with the colour: full strength at the more opaque colour, and at the other
  * one the ratio of both opacities, so it is not visible where the colour is fully transparent.
  */
-export function glassFade(fill: FillSettings): FillSettings | null {
+export function glassFade(fill: PaintFill): PaintFill | null {
   if (fill.fillType !== 'gradient') {
     return null;
   }
@@ -46,6 +48,20 @@ export function sameGradient(a: GradientSettings, b: GradientSettings): boolean 
   return a.kind === b.kind && a.from === b.from && a.to === b.to && a.angleDeg === b.angleDeg;
 }
 
+/** True if all values of the gradients and their positions are equal. */
+function samePositionedGradient(
+  a: PositionedGradientSettings,
+  b: PositionedGradientSettings,
+): boolean {
+  return (
+    sameGradient(a, b) &&
+    a.startPercent === b.startPercent &&
+    a.endPercent === b.endPercent &&
+    a.xPercent === b.xPercent &&
+    a.yPercent === b.yPercent
+  );
+}
+
 /** True if type, colour and gradient are equal (also the values that are not in use). */
 export function sameFill(a: FillSettings, b: FillSettings): boolean {
   return a.fillType === b.fillType && a.color === b.color && sameGradient(a.gradient, b.gradient);
@@ -55,7 +71,7 @@ export function sameFill(a: FillSettings, b: FillSettings): boolean {
  * The fill of a text without its image: the colour or gradient in use, or the solid colour for the
  * type `image` (drawn while there is no image).
  */
-export function fillWithoutImage(fill: ElementFillSettings): FillSettings {
+export function fillWithoutImage(fill: ElementFillSettings): PaintFill {
   const { fillType, color, gradient } = fill;
   return { fillType: fillType === 'image' ? 'color' : fillType, color, gradient };
 }
@@ -92,7 +108,7 @@ export function sameElementFill(a: ElementFillSettings, b: ElementFillSettings):
   return (
     a.fillType === b.fillType &&
     a.color === b.color &&
-    sameGradient(a.gradient, b.gradient) &&
+    samePositionedGradient(a.gradient, b.gradient) &&
     sameImageFill(a.imageFill, b.imageFill)
   );
 }

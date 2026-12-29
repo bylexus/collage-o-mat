@@ -1,7 +1,7 @@
 // Overlay text props: defaults of a new text and comparisons. Pure functions: no Angular, no DOM.
 import {
-  defaultGradient,
   defaultImageFill,
+  defaultPositionedGradient,
   normalizeElementFill,
   PageSize,
 } from '../../core/models/collage';
@@ -24,7 +24,7 @@ export function newTextProps(text: string, page: PageSize, z: number): TextProps
     fontSizePt: 24,
     fillType: 'color',
     color: '#000000',
-    gradient: defaultGradient(),
+    gradient: defaultPositionedGradient(),
     imageFill: defaultImageFill(),
     bold: false,
     italic: false,
@@ -59,7 +59,7 @@ export function normalizeText(text: CollageText): CollageText {
   const fill = normalizeElementFill(props, {
     fillType: 'color',
     color: '#000000',
-    gradient: defaultGradient(),
+    gradient: defaultPositionedGradient(),
     imageFill: defaultImageFill(),
   });
   if (hasBlur && props.gradient && props.imageFill && sameElementFill(fill, props)) {

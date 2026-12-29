@@ -18,7 +18,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import {
-  defaultGradient,
+  defaultPositionedGradient,
   defaultImageFill,
   ImageFillSettings,
   ElementFillSettings,
@@ -36,7 +36,7 @@ import { BACKDROP_BLUR_LIMITS, BackdropBlurField } from '../fields/backdrop-blur
 import { colorOpacityPercent } from '../fields/color-alpha';
 import { ColorField } from '../fields/color-field';
 import { FillOption, fillOption, FillSelect } from '../fields/fill-select';
-import { GradientFields, gradientFormGroup } from '../fields/gradient-fields';
+import { GradientFields, positionedGradientFormGroup } from '../fields/gradient-fields';
 import {
   ImageFillFields,
   imageFillFormGroup,
@@ -139,7 +139,7 @@ export class TextEditSection {
     fontSizePt: [0, limitValidators(TEXT_LIMITS.fontSizePt)],
     fillType: this.fb.control<ElementFillSettings['fillType']>('color'),
     color: [''],
-    gradient: gradientFormGroup(this.fb, defaultGradient()),
+    gradient: positionedGradientFormGroup(this.fb, defaultPositionedGradient()),
     imageFill: imageFillFormGroup(this.fb, defaultImageFill()),
     styles: this.fb.control<FontStyle[]>([]),
     align: this.fb.control<TextAlign>('center'),

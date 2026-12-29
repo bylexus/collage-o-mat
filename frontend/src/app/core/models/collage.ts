@@ -289,16 +289,37 @@ export type GradientKind = 'linear' | 'radial';
 /** All gradient kinds. */
 export const GRADIENT_KINDS: readonly GradientKind[] = ['linear', 'radial'];
 
-/** Two-colour gradient (page background, borders, texts). */
+/** Two-colour gradient (page background, borders, texts, shapes). */
 export interface GradientSettings {
   kind: GradientKind;
-  /** Start colour (linear: start of the gradient line; radial: inner circle). */
+  /** Start colour (linear: start of the gradient line; radial: inner circle). See `GradientPosition`. */
   from: string;
-  /** End colour (linear: end of the gradient line; radial: farthest corner of the filled area). */
+  /** End colour (linear: end of the gradient line; radial: farthest corner of the filled area). See `GradientPosition`. */
   to: string;
   /** Direction of a linear gradient in degrees, CSS convention (0 = towards top, 90 = towards right). */
   angleDeg: number;
 }
+
+/** Position of a gradient in the filled area. */
+export interface GradientPosition {
+  /**
+   * Where the From colour ends, 0..100 % of the gradient line (linear) or of the radius to the
+   * farthest corner (radial); at most `endPercent`.
+   */
+  startPercent: number;
+  /** Where the To colour is reached, as `startPercent`. */
+  endPercent: number;
+  /** Radial: centre, 0..100 % of the area width (0 = left edge). */
+  xPercent: number;
+  /** Radial: centre, 0..100 % of the area height (0 = top edge). */
+  yPercent: number;
+}
+
+/**
+ * Gradient with a position: page background and element fills (texts, shapes). Borders have no
+ * position.
+ */
+export interface PositionedGradientSettings extends GradientSettings, GradientPosition {}
 
 /**
  * Fill of an area or a text: `fillType` selects the solid `color` or the `gradient`. Both values are
@@ -308,6 +329,14 @@ export interface FillSettings {
   fillType: FillType;
   color: string;
   gradient: GradientSettings;
+}
+
+/**
+ * A fill as it is drawn: a `FillSettings` whose gradient can have a position. A gradient without
+ * one (borders) covers the full area, a radial one from its middle.
+ */
+export interface PaintFill extends FillSettings {
+  gradient: GradientSettings & Partial<GradientPosition>;
 }
 
 /** What fills an element (letters of a text, a shape): a `FillType`, or a photo of the collage. */
@@ -339,8 +368,9 @@ export interface ImageFillSettings {
  * Fill of an element (letters of a text, a shape): a `FillSettings` that can also be an image. The
  * values of all types are kept. Without an image (none selected, still loading) the solid `color` is drawn.
  */
-export interface ElementFillSettings extends Omit<FillSettings, 'fillType'> {
+export interface ElementFillSettings extends Omit<FillSettings, 'fillType' | 'gradient'> {
   fillType: ElementFillType;
+  gradient: PositionedGradientSettings;
   imageFill: ImageFillSettings;
 }
 
@@ -363,7 +393,7 @@ export interface BackgroundSettings {
   type: BackgroundType;
   /** Solid colour; also drawn under the image (visible while loading or without a photo). */
   color: string;
-  gradient: GradientSettings;
+  gradient: PositionedGradientSettings;
   image: ImageBackgroundSettings;
 }
 
@@ -544,6 +574,16 @@ export function defaultGradient(): GradientSettings {
   return { kind: 'linear', from: '#ffffff', to: '#000000', angleDeg: 180 };
 }
 
+/** Start position of a gradient: over the full line or radius, radial from the middle of the area. */
+export function defaultGradientPosition(): GradientPosition {
+  return { startPercent: 0, endPercent: 100, xPercent: 50, yPercent: 50 };
+}
+
+/** `defaultGradient()` at the default position. */
+export function defaultPositionedGradient(): PositionedGradientSettings {
+  return { ...defaultGradient(), ...defaultGradientPosition() };
+}
+
 /** Start value of an image fill: no photo, centred cover, opaque. */
 export function defaultImageFill(): ImageFillSettings {
   return { photoId: null, zoom: 1, xPercent: 50, yPercent: 50, opacityPercent: 100, blurMm: 0 };
@@ -567,7 +607,7 @@ export function defaultCollageSettings(): CollageSettings {
     background: {
       type: 'color',
       color: '#ffffff',
-      gradient: defaultGradient(),
+      gradient: defaultPositionedGradient(),
       image: { photoId: null, overlayColor: '#000000', overlayOpacityPercent: 0, blurMm: 0 },
     },
     defaultBorder: {
@@ -689,7 +729,7 @@ function normalizeBackground(
   return {
     type: oneOf(source['type'], BACKGROUND_TYPES, defaults.type),
     color: stringOr(source['color'], stringOr(legacyColor, defaults.color)),
-    gradient: normalizeGradient(source['gradient'], defaults.gradient),
+    gradient: normalizePositionedGradient(source['gradient'], defaults.gradient),
     image: normalizeImageBackground(source['image'], defaults.image),
   };
 }
@@ -702,6 +742,27 @@ export function normalizeGradient(raw: unknown, defaults: GradientSettings): Gra
     from: stringOr(source['from'], defaults.from),
     to: stringOr(source['to'], defaults.to),
     angleDeg: numberOr(source['angleDeg'], defaults.angleDeg),
+  };
+}
+
+/**
+ * As `normalizeGradient`, with the position: a missing or non-finite value comes from `defaults`,
+ * every value is limited to 0..100 and `endPercent` is at least `startPercent`.
+ */
+export function normalizePositionedGradient(
+  raw: unknown,
+  defaults: PositionedGradientSettings,
+): PositionedGradientSettings {
+  const source = asRecord(raw);
+  const percent = (key: keyof GradientPosition) =>
+    Math.min(100, Math.max(0, numberOr(source[key], defaults[key])));
+  const startPercent = percent('startPercent');
+  return {
+    ...normalizeGradient(source, defaults),
+    startPercent,
+    endPercent: Math.max(startPercent, percent('endPercent')),
+    xPercent: percent('xPercent'),
+    yPercent: percent('yPercent'),
   };
 }
 
@@ -725,7 +786,7 @@ export function normalizeElementFill(
   return {
     fillType: oneOf(source['fillType'], ELEMENT_FILL_TYPES, defaults.fillType),
     color: stringOr(source['color'], defaults.color),
-    gradient: normalizeGradient(source['gradient'], defaults.gradient),
+    gradient: normalizePositionedGradient(source['gradient'], defaults.gradient),
     imageFill: {
       photoId: nullableNumberOr(image['photoId'], defaults.imageFill.photoId),
       zoom: numberOr(image['zoom'], defaults.imageFill.zoom),

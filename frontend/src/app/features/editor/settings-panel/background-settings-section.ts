@@ -12,7 +12,7 @@ import {
 } from '../../../core/models/collage';
 import { ColorField } from '../fields/color-field';
 import { FillOption, fillOption, FillSelect } from '../fields/fill-select';
-import { GradientFields, gradientFormGroup } from '../fields/gradient-fields';
+import { GradientFields, positionedGradientFormGroup } from '../fields/gradient-fields';
 import { syncFromInput } from '../fields/sync-from-input';
 import { LengthUnit, toDisplayLength } from '../geometry/length-unit';
 import { SETTINGS_LIMITS } from './settings-limits';
@@ -173,7 +173,7 @@ export class BackgroundSettingsSection {
   protected readonly form = this.fb.group({
     type: [this.defaults.background.type],
     color: [this.defaults.background.color],
-    gradient: gradientFormGroup(this.fb, this.defaults.background.gradient),
+    gradient: positionedGradientFormGroup(this.fb, this.defaults.background.gradient),
     overlayColor: [this.defaults.background.image.overlayColor],
   });
 

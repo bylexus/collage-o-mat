@@ -720,12 +720,21 @@ Fills (solid colour or gradient): the colour border, the Polaroid card and the t
 in use are kept. Missing values = solid colour and the default gradient (linear, white to black, 180°), set
 by `normalizeFill` (from `normalizeBorder`, `ownBorder` and `normalizeText`): no migration, no backend
 change. The page background has the same `gradient`, but its own `type` (`color`/`gradient`/`image`).
+The gradient of the page background, texts and shapes (not of borders) also has a position
+(`PositionedGradientSettings`): `startPercent` and `endPercent` (along the gradient line or the radius, shared
+by both kinds, start at most end) and `xPercent` and `yPercent` (radial, the centre in the area), all 0..100. Missing values = 0,
+100, 50, 50, set by `normalizePositionedGradient`: no migration.
 Text letters and shapes can also show a photo: their props have an `ElementFillSettings` (see Image fill); borders
 cannot.
 
 - **Drawing:** `geometry/gradient.ts` gives the gradient line or circle of a rect, `canvas/fill-attrs.ts`
   (`fillAttrs`) the Konva fill attributes; used by `PageBackgroundView`, `PhotoView` and `TextView`.
   `fill.ts` has the comparisons and `isFillTransparent` (looks only at the colours in use).
+- **Position:** a gradient keeps the full gradient line of its angle or the full circle; only the colour stops move
+  (`start`, From, `end`, To). *Why:* a canvas gradient whose start and end point are equal draws nothing, so
+  a shorter line cannot give a hard edge (start = end); two stops at the same offset can. A radial gradient
+  has its centre at `x` / `y` of the area and ends at the farthest corner (CSS `farthest-corner`). A gradient
+  without a position (borders) is drawn with the default position. `glassFade` keeps the position.
 - **Border area:** the full frame. A radial gradient starts (From) at the inner border edge, at the point
   nearest to the frame centre (`BorderFill.radialStartRadiusMm`), and ends (To) at the frame corners.
   *Why:* the photo hides the centre, so From would not be visible. The corner radius does not change this:
@@ -738,6 +747,8 @@ cannot.
 - **UI:** `FillSelect` (Colour / Linear gradient / Radial gradient, page background also Image) and
   `GradientFields` (From, To, angle for linear, optional opacity sliders) in `fields/`. An invalid angle
   blocks a border or text edit only while a linear gradient is in use. Texts also have Image.
+  Page background, texts and shapes also show the position: a range slider with two thumbs (start and end),
+  for radial also two sliders for the centre, and the button "Reset position". Borders do not.
 - **Not covered:** text outline and photo corners (solid colour only).
 
 Image fill (text letters or a shape as a mask; described here for texts, for shapes see Geometric shapes):

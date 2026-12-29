@@ -22,3 +22,14 @@ Tick an item when it is fixed.
     `orientation` calls `syncSizeWithPreset()` while `preset` still has the old value (default page). This overwrites
     width and height with the size of the old preset. The later change to `Custom` does not restore them.
   - Risk: the next change in this section (e.g. DPI) calls `commit()` and saves the wrong size to the page.
+- [ ] **Editor: size and position of the toolbar popovers.** Some popovers of the selected element (e.g. text edit) become
+  very large and are most of the time not fully visible in the view area. Expected:
+  - The popovers have a maximum size. Longer content scrolls automatically.
+  - A popover opens at the best position: below, left or right of the toolbar of the element. Not above, because there it
+    covers the element that the user edits.
+  - Code: `POPOVER_POSITIONS` and `placePopover()` in `frontend/src/app/features/editor/toolbar/selection-toolbar.ts`,
+    `.toolbar-popover` and `.popover-body` in `selection-toolbar.scss` (same directory)
+  - Cause (from the code): the only position is below the button, and the popover can go below the window bottom (the user
+    must drag it up). The maximum height is the window height minus the margins, not the free space below the toolbar.
+    Thus the content scrolls only when it is higher than the full window.
+  - Note: this behaviour was intentional (see the comments in the code). The fix changes that decision.

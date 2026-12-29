@@ -1,5 +1,5 @@
 // Gradient geometry of a rectangle in mm. Pure functions: no Angular, no Konva.
-import { finiteOr } from './numbers';
+import { clamp, finiteOr } from './numbers';
 import type { Rect } from './rect';
 
 /** Angle used for a non-finite gradient angle (CSS default: towards bottom). */
@@ -41,13 +41,20 @@ export function linearGradientLine(rect: Rect, angleDeg: number): LinearGradient
 }
 
 /**
- * Circle of a radial gradient like CSS `radial-gradient(circle farthest-corner, ...)`: centred on
- * `rect`, the radius reaches its corners.
+ * Circle of a radial gradient like CSS `radial-gradient(circle farthest-corner at x% y%, ...)`: the
+ * centre is at `xPercent` / `yPercent` of `rect` (0..100, default and non-finite = 50), the radius
+ * reaches the farthest corner.
  */
-export function radialGradientCircle(rect: Rect): RadialGradientCircle {
+export function radialGradientCircle(
+  rect: Rect,
+  xPercent = 50,
+  yPercent = 50,
+): RadialGradientCircle {
+  const x = clamp(xPercent, 0, 100, 50) / 100;
+  const y = clamp(yPercent, 0, 100, 50) / 100;
   return {
-    center: rectCenter(rect),
-    radius: Math.hypot(rect.width / 2, rect.height / 2),
+    center: { x: rect.x + rect.width * x, y: rect.y + rect.height * y },
+    radius: Math.hypot(rect.width * Math.max(x, 1 - x), rect.height * Math.max(y, 1 - y)),
   };
 }
 
