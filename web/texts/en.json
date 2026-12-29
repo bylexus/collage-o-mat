@@ -50,7 +50,7 @@
   "features.snap.title": "Snap grid and helper lines",
   "features.snap.text": "Place photos and texts exactly",
   "features.export.title": "Export",
-  "features.export.text": "PNG or JPG in print resolution",
+  "features.export.text": "PNG or JPG in print resolution, or a package for another instance",
   "features.selfHosted.title": "Self-hosted or as an app",
   "features.selfHosted.text": "One binary or Docker image, passkey login",
   "get.title": "Get it",

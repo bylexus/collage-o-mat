@@ -50,7 +50,7 @@
   "features.snap.title": "Fangraster und Hilfslinien",
   "features.snap.text": "Platziere Fotos und Texte exakt",
   "features.export.title": "Export",
-  "features.export.text": "PNG oder JPG in Druckauflösung",
+  "features.export.text": "PNG oder JPG in Druckauflösung, oder ein Paket für eine andere Instanz",
   "features.selfHosted.title": "Selbst gehostet oder als App",
   "features.selfHosted.text": "Ein Binary oder Docker-Image, Login mit Passkey",
   "get.title": "Herunterladen",
