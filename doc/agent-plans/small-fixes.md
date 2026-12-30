@@ -22,7 +22,7 @@ Tick an item when it is fixed.
   - Status: done (reviewed 2026-12-29).
   - Notes: `exportFileName()` now lowercases the name, replaces runs of separators and trims outer underscores. Its doc
     comment was updated. `npx ng build` and `git diff --check` passed; the developer approved the manual JPG export.
-- [ ] **Settings panel: a custom page size is not shown.** A collage was created with the custom page size
+- [x] **Settings panel: a custom page size is not shown.** A collage was created with the custom page size
   30 × 16.875 mm. The canvas and the export size (354 × 199 px at 300 DPI) are correct, but the fields "Width" and
   "Height" in the settings panel show 297 × 210 mm (A4 landscape). Expected: the fields show the size of the page.
   - Code: `setPage()` in `frontend/src/app/shared/page-size-form.ts`
@@ -35,8 +35,10 @@ Tick an item when it is fixed.
     after preset synchronization. No other form logic changes.
   - Testing: no automated tests (existing frontend strategy). Verify with `npx ng build` in `frontend/`, then manually
     check the custom size, a subsequent DPI change, and fixed-preset orientation changes.
-  - Status: in progress.
-- [ ] **Editor: size and position of the toolbar popovers.** Some popovers of the selected element (e.g. text edit) become
+  - Status: done (reviewed 2026-12-29).
+  - Notes: `setPage()` now sets preset and orientation before restoring width and height. `npx ng build` and
+    `git diff --check` passed; the developer approved the manual custom-size, DPI and fixed-preset checks.
+- [x] **Editor: size and position of the toolbar popovers.** Some popovers of the selected element (e.g. text edit) become
   very large and are most of the time not fully visible in the view area. Expected:
   - The popovers have a maximum size. Longer content scrolls automatically.
   - A popover opens at the best position: below, left or right of the toolbar of the element. Not above, because there it
@@ -47,5 +49,29 @@ Tick an item when it is fixed.
     must drag it up). The maximum height is the window height minus the margins, not the free space below the toolbar.
     Thus the content scrolls only when it is higher than the full window.
   - Note: this behaviour was intentional (see the comments in the code). The fix changes that decision.
-  - [ ] **Collage deletion: Missing loading spinner**: When deleting a collage in the overview grid, it may take some seconds. During this time, the browser shows no indication.
+  - Decision (2026-12-30, replaces the first approach): the size of a popover does not depend on its place: 340 px wide,
+    natural height up to 480 px (or the window height minus the margins), then the body scrolls. Thus it is always usable,
+    also after a drag. It can go partly out of the window. Automatic placement: the first side (below, right, left) where
+    the popover is fully visible; else the first side where at least 75 % is visible; else the side that shows the most.
+    Right and left are beside the element (not beside the button) and above or beside the toolbar. Never above. The side
+    stays while the popover is open and visible enough; after a drag the popover only follows its button.
+  - Exception: if the element fills the window, no side has space. Then at least 200 × 120 px of the popover (with the
+    grip bar) stay in the window, also if this covers a part of the element.
+  - Toolbar (2026-12-30, request of the developer): the toolbar of the selected element goes over the side panel and is no
+    longer cut at the left canvas edge. It is hidden when the element is completely left of the canvas. The canvas area
+    clips it only at the top and bottom, the window at the right (`editor.page.scss`).
+  - Architecture: the canvas toolbar anchor also has the bounding-box size of the selected element
+    (`canvas/element-anchor.ts` through `collage-renderer.ts`, `editor-canvas.ts` and `editor.page.{ts,html}`). The
+    geometry is in `toolbar/popover-placement.ts` (pure functions); `placePopover()` applies the result as offsets of the
+    Angular CDK overlay. No new dependency and no content-component changes.
+  - Rejected: a maximum height from the free space at the selected place (first approach, 2026-12-29/30). It shrank the
+    popover to almost 0 px, also after a drag, and the side places started at the button and thus covered the element.
+    Using only the canvas area as placement bounds was rejected by the developer in favour of whole-window bounds.
+  - Testing: no automated tests (existing frontend strategy). Verify with `npx ng build` in `frontend/`, then manually
+    check below placement, side placement near the window bottom, narrow-window fallback, scrolling and dragging.
+  - Status: done (reviewed 2026-12-30).
+  - Notes: popovers keep a usable size and open below, right or left of the element; the toolbar goes over the side
+    panel. `npx ng build` and `git diff --check` passed; the developer approved the result.
+
+- [ ] **Collage deletion: Missing loading spinner**: When deleting a collage in the overview grid, it may take some seconds. During this time, the browser shows no indication.
         A loading spinner should be displayed during this time.

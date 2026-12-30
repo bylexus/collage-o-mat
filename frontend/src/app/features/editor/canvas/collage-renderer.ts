@@ -20,10 +20,11 @@ import {
 import { CropMode, CropModeState, MirrorAxis } from './crop-mode';
 import { SNAP_DISTANCE_PX } from './canvas-theme';
 import {
-  bottomCentreOf,
   HelperLineAnchor,
   sameAnchor,
   sameHelperLineAnchor,
+  SelectionToolbarAnchor,
+  selectionToolbarAnchorOf,
 } from './element-anchor';
 import { FontLoader } from './font-loader';
 import { HelperLinesView } from './helper-lines-view';
@@ -54,7 +55,7 @@ import { areaBounds, frameBounds, Point, Rect, unionRects } from './viewport';
 
 export type { Scene, ScenePhoto, SceneShape, SceneText } from './scene';
 export type { CropModeState } from './crop-mode';
-export type { HelperLineAnchor } from './element-anchor';
+export type { HelperLineAnchor, SelectionToolbarAnchor } from './element-anchor';
 
 /** Callbacks of the renderer to its owner. */
 export interface RendererCallbacks {
@@ -81,12 +82,12 @@ export interface RendererCallbacks {
   /** Pick mode: click on a photo (its id). */
   onPickTarget: (photoId: number) => void;
   /**
-   * New position of the selection toolbar (container px, bottom centre of the selected element's
-   * bounding box), or `null` when it must be hidden: no photo, text or shape selected, a drag/rotate/resize gesture
-   * runs or crop mode is on. In swap mode it is the anchor of the selected (source) photo. Only
-   * reported when the value changes.
+   * New position and element bounds size of the selection toolbar anchor (container px, bottom
+   * centre of the selected element's bounding box), or `null` when it must be hidden: no photo,
+   * text or shape selected, a drag/rotate/resize gesture runs or crop mode is on. In swap mode it
+   * is the anchor of the selected (source) photo. Only reported when the value changes.
    */
-  onToolbarAnchorChange: (anchor: Point | null) => void;
+  onToolbarAnchorChange: (anchor: SelectionToolbarAnchor | null) => void;
   /**
    * New state of the selected helper line for its popup (during a drag with the live position), or
    * `null`: no helper line selected, or crop, swap or pick mode is on. Only reported when a value
@@ -182,7 +183,7 @@ export class CollageRenderer {
   /** A drag, rotate or resize of the selected element runs (the toolbar is hidden). */
   private elementGesture = false;
   /** Last reported toolbar anchor. */
-  private toolbarAnchor: Point | null = null;
+  private toolbarAnchor: SelectionToolbarAnchor | null = null;
   /** Last reported anchor of the selected helper line. */
   private helperLineAnchor: HelperLineAnchor | null = null;
 
@@ -953,9 +954,9 @@ export class CollageRenderer {
   }
 
   /**
-   * Reports the toolbar anchor if it changed: bottom centre of the selected element, or
-   * `null` (see `RendererCallbacks.onToolbarAnchorChange`). Also called during construction (zoom
-   * change of the navigator), before the crop mode exists.
+   * Reports the toolbar anchor if it changed: bottom centre and bounds size of the selected
+   * element, or `null` (see `RendererCallbacks.onToolbarAnchorChange`). Also called during
+   * construction (zoom change of the navigator), before the crop mode exists.
    */
   private updateToolbarAnchor(): void {
     const anchor = this.computeToolbarAnchor();
@@ -965,13 +966,13 @@ export class CollageRenderer {
     }
   }
 
-  private computeToolbarAnchor(): Point | null {
+  private computeToolbarAnchor(): SelectionToolbarAnchor | null {
     const selection = this.scene?.selection ?? null;
     if (!selection || !this.cropMode || this.cropMode.photoId !== null || this.elementGesture) {
       return null;
     }
     const group = this.elementGroup(selection);
-    return group ? bottomCentreOf(group) : null;
+    return group ? selectionToolbarAnchorOf(group) : null;
   }
 
   /** The Konva group of a selected photo, text or shape; none for a helper line (it has its own popup). */

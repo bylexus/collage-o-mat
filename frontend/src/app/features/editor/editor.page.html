@@ -339,6 +339,7 @@
               kind="photo"
               [style.--anchor-x.px]="anchor.x"
               [style.--anchor-y.px]="anchor.y"
+              [selectionAnchor]="anchor"
               [photo]="photo"
               [defaultBorder]="settings.defaultBorder"
               [defaultShadow]="settings.defaultShadow"
@@ -376,6 +377,7 @@
               kind="text"
               [style.--anchor-x.px]="anchor.x"
               [style.--anchor-y.px]="anchor.y"
+              [selectionAnchor]="anchor"
               [text]="text"
               [openTextEditFor]="pendingTextEdit()"
               [collageId]="collage.id"
@@ -397,6 +399,7 @@
               kind="shape"
               [style.--anchor-x.px]="anchor.x"
               [style.--anchor-y.px]="anchor.y"
+              [selectionAnchor]="anchor"
               [shape]="shape"
               [openShapeEditFor]="pendingShapeEdit()"
               [collageId]="collage.id"
@@ -415,20 +418,22 @@
           }
         }
         @if (helperLineAnchor(); as anchor) {
-          <!-- One popup per line: an entered value never goes to the line that is selected next. -->
-          @for (line of [anchor]; track line.id) {
-            <app-helper-line-popup
-              class="helper-line-popup"
-              [class.horizontal]="line.orientation === 'horizontal'"
-              [style.--line-offset.px]="line.offsetPx"
-              [orientation]="line.orientation"
-              [positionMm]="line.positionMm"
-              [page]="settings.page"
-              [lengthUnit]="lengthUnit()"
-              (positionChange)="store.updateHelperLine(line.id, $event)"
-              (delete)="store.deleteHelperLine(line.id)"
-            />
-          }
+          <div class="helper-line-layer">
+            <!-- One popup per line: an entered value never goes to the line that is selected next. -->
+            @for (line of [anchor]; track line.id) {
+              <app-helper-line-popup
+                class="helper-line-popup"
+                [class.horizontal]="line.orientation === 'horizontal'"
+                [style.--line-offset.px]="line.offsetPx"
+                [orientation]="line.orientation"
+                [positionMm]="line.positionMm"
+                [page]="settings.page"
+                [lengthUnit]="lengthUnit()"
+                (positionChange)="store.updateHelperLine(line.id, $event)"
+                (delete)="store.deleteHelperLine(line.id)"
+              />
+            }
+          </div>
         }
         @if (store.photos().length === 0) {
           <p class="editor-hint" i18n="@@editor.noPhotos">

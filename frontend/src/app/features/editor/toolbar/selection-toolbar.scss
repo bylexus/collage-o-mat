@@ -30,10 +30,9 @@
 }
 
 /*
- * Popover surface (rendered in the CDK overlay container). Natural height, limited to the window
- * height minus the margins (max-height of the overlay pane, set by `placePopover`); then the section
- * below the grip bar scrolls. It may go below the window bottom. `cdkDrag` moves the surface with a
- * CSS transform.
+ * Popover surface (rendered in the CDK overlay container). Its size does not depend on its place, so
+ * it is always usable and fits completely into the window after a drag. Higher content scrolls below
+ * the grip bar. `placePopover` sets the place; `cdkDrag` moves the surface with a CSS transform.
  */
 .toolbar-popover {
   outline: none;
@@ -42,7 +41,7 @@
   flex-direction: column;
   width: 340px;
   max-width: calc(100vw - 16px);
-  max-height: inherit;
+  max-height: min(480px, calc(100vh - 16px));
   border-radius: var(--mat-sys-corner-medium);
   background-color: var(--mat-sys-surface-container);
   box-shadow: var(--mat-sys-level2);

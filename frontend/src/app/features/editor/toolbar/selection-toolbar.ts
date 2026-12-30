@@ -13,6 +13,7 @@ import {
   computed,
   DOCUMENT,
   effect,
+  ElementRef,
   inject,
   Injector,
   input,
@@ -30,6 +31,7 @@ import { Photo, PhotoAdjust } from '../../../core/models/photo';
 import type { Shadow } from '../../../core/models/shadow';
 import type { CollageShape, ShapeProps } from '../../../core/models/shape';
 import { CollageText, TextProps } from '../../../core/models/text';
+import type { SelectionToolbarAnchor } from '../canvas/element-anchor';
 import { duplicateShortcutLabel } from '../duplicate-shortcut';
 import { FrameRatio } from '../geometry/frame-ratio';
 import { LengthUnit } from '../geometry/length-unit';
@@ -43,6 +45,12 @@ import { ShapeShadowSection } from '../shape-panel/shape-shadow-section';
 import { TextEditSection } from '../text-panel/text-edit-section';
 import { TextOutlineSection } from '../text-panel/text-outline-section';
 import { TextShadowSection } from '../text-panel/text-shadow-section';
+import {
+  choosePopoverPlacement,
+  PopoverPlacementInput,
+  popoverPlacementAt,
+  PopoverSide,
+} from './popover-placement';
 
 /** Kind of the selected element the toolbar is for. */
 export type SelectionToolbarKind = 'photo' | 'text' | 'shape';
@@ -73,25 +81,15 @@ interface OpenPopover {
   origin: CdkOverlayOrigin;
 }
 
-/** Gap between the toolbar and the popover (px). */
-const POPOVER_OFFSET = 8;
-/** Minimum distance between the popover and the window edges (px). */
-const POPOVER_VIEWPORT_MARGIN = 8;
+/** Existing gap between the selected element and its toolbar (also set in `editor.page.scss`). */
+const ELEMENT_TOOLBAR_OFFSET = 8;
 
 /**
- * Only below the button, centred on it (no "above" fallback: the popover must not cover the
- * element). The toolbar has no vertical padding, so the button edges are the toolbar edges.
- * No CDK push (it also moves the popover up when it goes below the window bottom): the horizontal
- * offset that keeps it inside the window is set by `SelectionToolbar.placePopover`.
+ * Top left corner of the popover at the top left corner of its button: only the reference point for
+ * the offsets that `SelectionToolbar.placePopover` calculates.
  */
 const POPOVER_POSITIONS: ConnectedPosition[] = [
-  {
-    originX: 'center',
-    originY: 'bottom',
-    overlayX: 'center',
-    overlayY: 'top',
-    offsetY: POPOVER_OFFSET,
-  },
+  { originX: 'start', originY: 'top', overlayX: 'start', overlayY: 'top' },
 ];
 
 /**
@@ -134,11 +132,14 @@ const POPOVER_POSITIONS: ConnectedPosition[] = [
   host: {
     role: 'toolbar',
     '[attr.aria-label]': 'toolbarLabels[kind()]',
+    '[style.visibility]': "elementBesideCanvas() ? 'hidden' : null",
     '(window:resize)': 'placePopover()',
   },
 })
 export class SelectionToolbar {
   readonly kind = input.required<SelectionToolbarKind>();
+  /** Bottom centre and axis-aligned bounds size of the selected element in canvas container px. */
+  readonly selectionAnchor = input.required<SelectionToolbarAnchor>();
   /** Photo only: the selected photo (input of the photo popovers). */
   readonly photo = input<Photo | null>(null);
   /** Photo only: default border of the collage (border popover). */
@@ -234,7 +235,6 @@ export class SelectionToolbar {
   readonly shapeEditOpened = output<void>();
 
   protected readonly popoverPositions = POPOVER_POSITIONS;
-  protected readonly popoverViewportMargin = POPOVER_VIEWPORT_MARGIN;
 
   /** Kind and id of the selected element; changes only when another element is selected. */
   private readonly elementKey = computed(
@@ -247,6 +247,17 @@ export class SelectionToolbar {
     computation: () => null,
   });
 
+  /**
+   * The element is completely left of the canvas (panned away). The toolbar can go over the side
+   * panel, but must not stay there without a visible element.
+   */
+  protected readonly elementBesideCanvas = computed(() => {
+    const { x, elementWidth } = this.selectionAnchor();
+    return x + elementWidth / 2 <= 0;
+  });
+
+  /** Side of the open popover (see `placePopover`). */
+  private popoverSide: { open: OpenPopover; side: PopoverSide } | null = null;
   private readonly popoverOverlay = viewChild(CdkConnectedOverlay);
   /** Drag of the popover surface (grip bar). */
   private readonly popoverDrag = viewChild(CdkDrag);
@@ -260,6 +271,7 @@ export class SelectionToolbar {
   private readonly focusTextPending = signal(false);
   private readonly injector = inject(Injector);
   private readonly document = inject(DOCUMENT);
+  private readonly hostElement: ElementRef<HTMLElement> = inject(ElementRef);
 
   constructor() {
     // Opens the requested "Edit text" popover once the shown text and its button exist (the
@@ -351,41 +363,62 @@ export class SelectionToolbar {
   }
 
   /**
-   * Places the open popover again: always below the toolbar with its natural height, also if it
-   * goes below the window bottom (the user drags it up to see it all). Its height is limited only
-   * to the window height minus the margins, so that it fits completely after a drag (the content
-   * then scrolls); the CDK applies `maxHeight` to the pane, the popover surface inherits it.
-   * Horizontally it is centred on its button and moved inside the window (offset of the position,
-   * as the CDK push would do, but without a vertical push). A drag offset of the surface (CSS
-   * transform of the surface, not of the pane) stays.
+   * Places the open popover below, right or left of the selected element (see
+   * `choosePopoverPlacement`). The size of the popover does not depend on the place (see
+   * `.toolbar-popover`). The side is selected when the popover opens; it changes later only if the
+   * popover is no longer visible enough there. After a drag (CSS transform of the surface, not of
+   * the pane) the popover only follows its button, so that it does not jump away from the place
+   * that the user selected.
    */
   protected placePopover(): void {
     const open = this.openPopover();
     const overlayRef = this.popoverOverlay()?.overlayRef;
-    if (open === null || !overlayRef?.hasAttached()) {
+    const surface = overlayRef?.overlayElement.querySelector<HTMLElement>('.toolbar-popover');
+    if (open === null || !overlayRef?.hasAttached() || !surface) {
+      return;
+    }
+    const current = this.popoverSide?.open === open ? this.popoverSide.side : null;
+    const drag = this.popoverDrag()?.getFreeDragPosition();
+    if (current && drag && (drag.x !== 0 || drag.y !== 0)) {
+      overlayRef.updatePosition();
       return;
     }
     const viewport = this.document.documentElement;
-    const maxHeight = Math.max(0, viewport.clientHeight - 2 * POPOVER_VIEWPORT_MARGIN);
-    if (overlayRef.getConfig().maxHeight !== maxHeight) {
-      overlayRef.updateSize({ maxHeight });
-    }
-    const originRect = open.origin.elementRef.nativeElement.getBoundingClientRect();
-    const width = overlayRef.overlayElement.getBoundingClientRect().width;
-    const centredLeft = originRect.left + originRect.width / 2 - width / 2;
-    const maxLeft = viewport.clientWidth - POPOVER_VIEWPORT_MARGIN - width;
-    const left = Math.max(POPOVER_VIEWPORT_MARGIN, Math.min(centredLeft, maxLeft));
+    const button = open.origin.elementRef.nativeElement.getBoundingClientRect();
+    const toolbar = this.hostElement.nativeElement.getBoundingClientRect();
+    const { elementWidth, elementHeight } = this.selectionAnchor();
+    // The toolbar is centred below the element.
+    const elementCentreX = toolbar.left + toolbar.width / 2;
+    const elementBottom = toolbar.top - ELEMENT_TOOLBAR_OFFSET;
+    const input: PopoverPlacementInput = {
+      // Without the CSS transform of a drag.
+      popover: { width: surface.offsetWidth, height: surface.offsetHeight },
+      window: { width: viewport.clientWidth, height: viewport.clientHeight },
+      button,
+      toolbar,
+      element: {
+        left: elementCentreX - elementWidth / 2,
+        right: elementCentreX + elementWidth / 2,
+        top: elementBottom - elementHeight,
+        bottom: elementBottom,
+      },
+    };
+    const placement =
+      (current && popoverPlacementAt(current, input)) ?? choosePopoverPlacement(input);
+    this.popoverSide = { open, side: placement.side };
+
     const strategy = overlayRef.getConfig().positionStrategy as FlexibleConnectedPositionStrategy;
-    strategy.withDefaultOffsetX(Math.round(left - centredLeft));
+    strategy.withDefaultOffsetX(Math.round(placement.left - button.left));
+    strategy.withDefaultOffsetY(Math.round(placement.top - button.top));
     overlayRef.updatePosition();
   }
 
   /**
    * Drag limit of the popover surface: inside the window, but a side where the surface already
-   * goes out of the window at drag start (e.g. below the window bottom) is limited only to that
+   * goes out of the window at drag start (e.g. no side has enough space) is limited only to that
    * start position. Like this the surface does not jump at drag start (the CDK boundary clamps the
-   * whole surface into the window at the first move), it follows the pointer and a drag up shows
-   * it completely. Returns the top-left corner of the surface (window coordinates).
+   * whole surface into the window at the first move), it follows the pointer and can be dragged
+   * back into the window. Returns the top-left corner of the surface (window coordinates).
    */
   protected readonly constrainPopoverDrag = (
     pointer: Point,

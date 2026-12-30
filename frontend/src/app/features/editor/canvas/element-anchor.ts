@@ -4,6 +4,12 @@ import type Konva from 'konva/lib/Core';
 import type { HelperLineState } from './helper-lines-view';
 import type { Point } from './viewport';
 
+/** Bottom centre and bounding-box size of the selected element for its toolbar (container px). */
+export interface SelectionToolbarAnchor extends Point {
+  elementWidth: number;
+  elementHeight: number;
+}
+
 /**
  * Bottom centre of the node's bounding box in container px (rotation, pan and zoom included;
  * shadow and stroke not). Works for the group of a `PhotoView` or a `TextView`.
@@ -13,9 +19,31 @@ export function bottomCentreOf(node: Konva.Node): Point {
   return { x: box.x + box.width / 2, y: box.y + box.height };
 }
 
-/** True if both anchors are `null` or at the same point. */
-export function sameAnchor(a: Point | null, b: Point | null): boolean {
-  return a === b || (a !== null && b !== null && a.x === b.x && a.y === b.y);
+/** Selection toolbar anchor with the node's bounding-box size, from the same client rect. */
+export function selectionToolbarAnchorOf(node: Konva.Node): SelectionToolbarAnchor {
+  const box = node.getClientRect({ skipShadow: true, skipStroke: true });
+  return {
+    x: box.x + box.width / 2,
+    y: box.y + box.height,
+    elementWidth: box.width,
+    elementHeight: box.height,
+  };
+}
+
+/** True if both toolbar anchors are `null` or have the same point and element size. */
+export function sameAnchor(
+  a: SelectionToolbarAnchor | null,
+  b: SelectionToolbarAnchor | null,
+): boolean {
+  return (
+    a === b ||
+    (a !== null &&
+      b !== null &&
+      a.x === b.x &&
+      a.y === b.y &&
+      a.elementWidth === b.elementWidth &&
+      a.elementHeight === b.elementHeight)
+  );
 }
 
 /** The selected helper line and where it is on screen (for its popup). */

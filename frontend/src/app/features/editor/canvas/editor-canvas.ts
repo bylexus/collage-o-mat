@@ -21,7 +21,13 @@ import type { CollageShape, ShapeProps } from '../../../core/models/shape';
 import type { CollageText, TextProps } from '../../../core/models/text';
 import { isApplePlatform } from '../platform';
 import type { EditorSelection } from '../selection';
-import { CollageRenderer, CropModeState, HelperLineAnchor, Scene } from './collage-renderer';
+import {
+  CollageRenderer,
+  CropModeState,
+  HelperLineAnchor,
+  Scene,
+  SelectionToolbarAnchor,
+} from './collage-renderer';
 import type { MirrorAxis } from './crop-mode';
 import { sceneBackground, scenePhotos, sceneShapes, sceneTexts } from './scene';
 import { snapTargetsOf } from '../geometry/snap-grid';
@@ -246,11 +252,11 @@ export class EditorCanvas {
   /** Pick mode: click on a photo (its id). */
   readonly pickTarget = output<number>();
   /**
-   * Position of the selection toolbar in px of this component (bottom centre of the selected
-   * element), or `null` when it must be hidden (no photo, text or shape selected, gesture, crop mode). In swap mode
-   * it is the anchor of the source photo.
+   * Position and selected-element bounds size of the selection toolbar anchor in px of this
+   * component (bottom centre of the selected element), or `null` when it must be hidden (no photo,
+   * text or shape selected, gesture, crop mode). In swap mode it is the anchor of the source photo.
    */
-  readonly toolbarAnchorChange = output<Point | null>();
+  readonly toolbarAnchorChange = output<SelectionToolbarAnchor | null>();
   /**
    * The selected helper line with its position in px of this component, or `null` when its popup
    * must be hidden (none selected, or crop, swap or pick mode). During a drag with the live values.

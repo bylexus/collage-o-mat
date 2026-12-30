@@ -109,16 +109,16 @@
   display: flex;
   flex: 1;
   min-height: 0;
+  /* Clips the selection toolbar at the right window edge (no page scrollbar). */
+  overflow-x: clip;
 }
 
 .editor-canvas-area {
   position: relative;
   flex: 1;
   min-width: 0;
-  /* Clips the selection toolbar at the canvas edges like the canvas itself. */
-  overflow: hidden;
-  /* cqw / cqh = size of the canvas (see .helper-line-popup). */
-  container-type: size;
+  /* Clips the selection toolbar at the top and bottom only: it can go over the side panel. */
+  overflow-y: clip;
 }
 
 .editor-canvas {
@@ -126,12 +126,28 @@
   inset: 0;
 }
 
-/* Below the selected element, centred on it; not clamped (the user pans to see it). */
+/*
+ * Below the selected element, centred on it; not clamped (the user pans to see it). Over the side
+ * panel and its resize handle.
+ */
 .selection-toolbar {
   position: absolute;
+  z-index: 2;
   top: calc(var(--anchor-y) + 8px);
   left: var(--anchor-x);
   transform: translateX(-50%);
+}
+
+/*
+ * Area of the helper line popup: cqw / cqh = size of the canvas. Own element, because a container can
+ * be a stacking context, which would keep the selection toolbar below the resize handle.
+ */
+.helper-line-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  container-type: size;
+  pointer-events: none;
 }
 
 /*
@@ -147,6 +163,7 @@
   position: absolute;
   top: 0;
   left: 0;
+  pointer-events: auto;
   transform: translate(
     clamp(
       var(--margin),

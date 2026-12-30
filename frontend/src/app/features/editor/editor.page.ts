@@ -35,7 +35,7 @@ import { NotificationService } from '../../shared/notification.service';
 import { connectorTypeAvailable, connectorTypeLabel } from '../connectors/connector-types';
 import { resolveCentrePhotoId } from './arrange/arrange';
 import { EditorCanvas } from './canvas/editor-canvas';
-import type { HelperLineAnchor } from './canvas/element-anchor';
+import type { HelperLineAnchor, SelectionToolbarAnchor } from './canvas/element-anchor';
 import type { Point } from './canvas/viewport';
 import { renderPageImage } from './canvas/page-image-renderer';
 import { EditorStore } from './editor.store';
@@ -142,8 +142,8 @@ export class EditorPage {
   protected readonly sidebarWidth = signal(readStoredSidebarWidth());
   protected readonly storeSidebarWidth = storeSidebarWidth;
 
-  /** Position of the selection toolbar in canvas area px; `null`: hidden (see `EditorCanvas`). */
-  protected readonly toolbarAnchor = signal<Point | null>(null);
+  /** Selection toolbar position and element bounds size in canvas area px; `null`: hidden. */
+  protected readonly toolbarAnchor = signal<SelectionToolbarAnchor | null>(null);
   /** The selected helper line for its popup; `null`: hidden (see `EditorCanvas`). */
   protected readonly helperLineAnchor = signal<HelperLineAnchor | null>(null);
 
