@@ -119,9 +119,10 @@ The originals are in `photos/` (not in the image). The site serves the AVIF and 
 | `demo_text Fun.jpg` | `text` |
 | `demo_photo Heap.jpg` | `photo-heap` |
 | `demo_blocks.jpg` | `blocks` |
+| `demo_shapes.jpg` | `shapes` |
 | `demo_hero.jpg` | `hero`, `hero-portrait`, `og.jpg` |
 
-One example of the gallery:
+One example of the gallery (examples with a `Size` need the widths 640, 960, 1200 and 1600 for AVIF):
 
 ```sh
 name=grid; src=photos/demo_grid.jpg; tmp=$(mktemp -d)

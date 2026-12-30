@@ -76,11 +76,12 @@ var examples = []example{
 	{Name: "text", Key: "text", Width: 1600, Height: 1131, Size: "wide"},
 	{Name: "photo-heap", Key: "heap", Width: 1600, Height: 1131},
 	{Name: "blocks", Key: "blocks", Width: 1600, Height: 1131},
+	{Name: "shapes", Key: "shapes", Width: 1600, Height: 1131, Size: "wide"},
 }
 
 // features are the keys of the feature list: texts features.<key>.*, icon
 // "icon-<key>" in icons.html.
-var features = []string{"import", "arrange", "borders", "adjust", "text", "snap", "export", "selfHosted"}
+var features = []string{"import", "arrange", "borders", "adjust", "text", "snap", "touch", "export", "selfHosted"}
 
 // view is the data of the templates.
 type view struct {

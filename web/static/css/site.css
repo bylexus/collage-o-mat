@@ -577,7 +577,7 @@ a {
 
 /*
  * Wide screens, three rows with (nearly) equal heights inside a row:
- * [large | 2 landscape], [square, square, landscape], [landscape, landscape].
+ * [large | 2 landscape], [square, square, landscape], [3 landscape].
  * 60 columns: the spans follow the aspect ratios of the images.
  */
 @media (min-width: 960px) {
@@ -589,7 +589,7 @@ a {
 
   .tile {
     margin-inline: 10px;
-    grid-column: span 30;
+    grid-column: span 20;
   }
 
   .tile-large {
@@ -607,7 +607,7 @@ a {
     grid-column: span 18;
   }
 
-  .tile-wide {
+  .tile:nth-child(6) {
     grid-column: span 24;
   }
 
