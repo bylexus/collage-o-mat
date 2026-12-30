@@ -12,30 +12,6 @@ export function isFillTransparent(fill: FillSettings): boolean {
 }
 
 /**
- * Strength of the frosted glass behind `fill` as a black gradient (its alpha is the strength), or
- * `null` if the glass has full strength everywhere: a solid colour, or From and To with the same
- * opacity. The glass fades with the colour: full strength at the more opaque colour, and at the other
- * one the ratio of both opacities, so it is not visible where the colour is fully transparent.
- */
-export function glassFade(fill: PaintFill): PaintFill | null {
-  if (fill.fillType !== 'gradient') {
-    return null;
-  }
-  const from = colorOpacityPercent(fill.gradient.from);
-  const to = colorOpacityPercent(fill.gradient.to);
-  if (from === to) {
-    return null;
-  }
-  const max = Math.max(from, to);
-  const strength = (percent: number) => joinColorAlpha('#000000', (percent / max) * 100);
-  return {
-    fillType: 'gradient',
-    color: '#000000',
-    gradient: { ...fill.gradient, from: strength(from), to: strength(to) },
-  };
-}
-
-/**
  * The fill of a text without its image: the colour or gradient in use, or the solid colour for the
  * type `image` (drawn while there is no image).
  */

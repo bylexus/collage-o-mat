@@ -895,7 +895,7 @@ cannot.
   (`start`, From, `end`, To). *Why:* a canvas gradient whose start and end point are equal draws nothing, so
   a shorter line cannot give a hard edge (start = end); two stops at the same offset can. A radial gradient
   has its centre at `x` / `y` of the area and ends at the farthest corner (CSS `farthest-corner`). A gradient
-  without a position (borders) is drawn with the default position. `glassFade` keeps the position.
+  without a position (borders) is drawn with the default position.
 - **Border area:** the full frame. A radial gradient starts (From) at the inner border edge, at the point
   nearest to the frame centre (`BorderFill.radialStartRadiusMm`), and ends (To) at the frame corners.
   *Why:* the photo hides the centre, so From would not be visible. The corner radius does not change this:
@@ -1025,11 +1025,9 @@ opaque (all colours in use of the border/card fill, or of the text fill and the 
   after the glass.
 - **UI:** `BackdropBlurField` (`fields/backdrop-blur-field.ts`, slider "Blur: N mm" in the display unit,
   0–10 mm, step 0.5, `BACKDROP_BLUR_LIMITS`) below the opacity slider; visible only while a colour in use
-  is not opaque (text: text fill, incl. the image opacity, or an enabled outline colour). With a gradient of two different opacities the blur
-  fades with the colour (`glassFade` in `fill.ts`): full strength at the more opaque colour, at the other one
-  the ratio of both opacities, so 0 % is not visible. `PhotoView` and `TextView` draw it with a gradient mask
-  (`drawMasked`); below a text outline the blur keeps its full strength. Where the glass of a border fades,
-  the photo's own drop shadow shows through. The stored value stays while hidden. Live
+  is not opaque (text: text fill, incl. the image opacity, or an enabled outline colour). The blur does not depend
+  on the opacity: it has full strength everywhere, also where a solid colour, a gradient or an image is fully
+  transparent (0 %). The stored value stays while hidden. Live
   preview while sliding (`previewed`), commit on release (`committed`). Used by `BorderFields` and
   `text-edit-section`.
 - **Limitations:**

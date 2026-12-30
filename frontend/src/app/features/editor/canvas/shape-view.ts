@@ -4,7 +4,7 @@ import Konva from 'konva/lib/Core';
 import { Shape } from 'konva/lib/Shape';
 import type { FillSettings } from '../../../core/models/collage';
 import type { ShapeProps } from '../../../core/models/shape';
-import { fillWithoutImage, glassFade, isFillTransparent } from '../fill';
+import { fillWithoutImage, isFillTransparent } from '../fill';
 import { clamp, nonNegative } from '../geometry/numbers';
 import { pageRect, Rect } from '../geometry/rect';
 import { ContourPath, shapeRadiusMm, traceContour } from '../geometry/shape-contour';
@@ -16,7 +16,7 @@ import { fillAttrs, fillPaint } from './fill-attrs';
 import { BlurredFill, imageFillAttrs } from './image-pattern';
 import { visualBounds } from './visual-bounds';
 
-/** Any opaque colour: erasers, glass masks and the hit fill. */
+/** Any opaque colour: the eraser and the hit fill. */
 const OPAQUE = '#000000';
 
 /**
@@ -24,7 +24,8 @@ const OPAQUE = '#000000';
  * that all use the same contour (`traceContour`), in this order:
  * 1. `capture`: reads and blurs what the layer holds below the box (before the own shadow),
  * 2. `shadow`: only the drop shadow of the contour (`ContourShadow`),
- * 3. `glass`: the blurred backdrop, clipped to the contour,
+ * 3. `glass`: the blurred backdrop, clipped to the contour (full strength, also where the fill or
+ *    border is fully transparent),
  * 4. `body`: the fill, and with a border the ring inside the contour,
  * 5. `hit`: draws nothing; the click area is the contour, also with a transparent fill.
  *
@@ -52,9 +53,6 @@ export class ShapeView extends FilledElementView<ShapeProps> {
   private blurred: BlurredFill | null = null;
   /** Blur of the glass in mm (0 = no glass). */
   private glassBlurMm = 0;
-  /** Strength of a glass that fades with the gradient of the fill / border; `null` = full. */
-  private fillFade: FillSettings | null = null;
-  private borderFade: FillSettings | null = null;
 
   constructor(
     readonly id: string,
@@ -166,9 +164,6 @@ export class ShapeView extends FilledElementView<ShapeProps> {
     if (!frosted) {
       this.backdrop.forget();
     }
-    // A drawn image has one opacity: its glass has the same strength everywhere.
-    this.fillFade = frosted && !image ? glassFade(fillWithoutImage(props)) : null;
-    this.borderFade = frosted && bordered ? glassFade(border) : null;
   }
 
   /** The box in frame-local mm. */
@@ -242,43 +237,13 @@ export class ShapeView extends FilledElementView<ShapeProps> {
     }
   }
 
-  /** Scene function of `glass`: the blurred backdrop inside the contour, faded with gradients. */
+  /** Scene function of `glass`: the blurred backdrop inside the contour. */
   private drawGlass(context: Context): void {
     context.save();
     context.beginPath();
     this.trace(context);
     context.clip();
-    if (this.fillFade || this.borderFade) {
-      this.backdrop.drawMasked(context, (mask) => this.drawGlassMask(mask.getContext()._context));
-    } else {
-      this.backdrop.draw(context);
-    }
+    this.backdrop.draw(context);
     context.restore();
-  }
-
-  /**
-   * Strength of a fading glass: the fill area and, with a border, the ring with their own
-   * strengths, combined like `body` (the clip of `glass` cuts off the outside).
-   */
-  private drawGlassMask(mask: CanvasRenderingContext2D): void {
-    const props = this.props;
-    if (!props) {
-      return;
-    }
-    mask.beginPath();
-    this.trace(mask);
-    mask.fillStyle = this.fillFade ? fillPaint(mask, this.fillFade, this.box()) : OPAQUE;
-    mask.fill();
-    if (!props.border.enabled || !(props.border.widthMm > 0)) {
-      return;
-    }
-    mask.lineWidth = 2 * props.border.widthMm;
-    mask.lineJoin = this.lineJoin();
-    mask.globalCompositeOperation = 'destination-out';
-    mask.strokeStyle = OPAQUE;
-    mask.stroke();
-    mask.globalCompositeOperation = 'lighter';
-    mask.strokeStyle = this.borderFade ? this.borderPaint(mask, this.borderFade) : OPAQUE;
-    mask.stroke();
   }
 }

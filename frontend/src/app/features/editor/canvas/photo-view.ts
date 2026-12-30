@@ -25,7 +25,6 @@ import { fullCrop } from '../geometry/crop';
 import { pageRect } from '../geometry/rect';
 import type { Point, Rect } from '../geometry/rect';
 import type { ImageSize } from '../geometry/transform';
-import { glassFade } from '../fill';
 import { effectiveBorder } from '../photo-border';
 import { effectiveShadow } from '../shadow';
 import { adjustedSource } from './adjusted-image';
@@ -106,8 +105,8 @@ export interface FrameTransform {
  *   blurs what the layer holds below the frame. Read before the drop shadow is drawn, so the
  *   photo's own shadow is not in the glass.
  * - `backdropGlass`, the first child of the clipped group (below the border rect): draws the
- *   blurred backdrop into the frame clip (opaque; with a gradient of different opacities it fades
- *   with the colour, see `glassFade`). The image covers the inner part, so it shows in
+ *   blurred backdrop into the frame clip (opaque, also where the border fill is fully
+ *   transparent). The image covers the inner part, so it shows in
  *   the ring only, tinted by the transparent border fill on top. It covers the drop shadow in
  *   the ring (the photo's own shadow is then not seen through the ring).
  * Both run on every draw, so the glass follows anything that moves below (the last blur is used again
@@ -133,13 +132,6 @@ export class PhotoView extends ElementView<PhotoProps> {
   /** Draws the blurred backdrop into the frame clip (first in `content`); hidden without blur. */
   private readonly backdropGlass: Shape;
   private readonly backdrop = new BackdropBlur();
-  /**
-   * Mask of a glass that fades with a gradient (see `glassFade`): a rect of frame size. Not in the
-   * group: drawn only by `backdropGlass` into the mask canvas.
-   */
-  private readonly glassMask = new KonvaRect({ perfectDrawEnabled: false, listening: false });
-  /** True if the glass of the last `showProps` fades (drawn with `glassMask`). */
-  private glassFades = false;
   private source: HTMLImageElement | null = null;
   /** Border layout of the last `showProps`; decides where and how the crop is drawn. */
   private layout: BorderLayout | null = null;
@@ -302,11 +294,6 @@ export class PhotoView extends ElementView<PhotoProps> {
     return node === this.group || this.group.isAncestorOf(node);
   }
 
-  override destroy(): void {
-    super.destroy();
-    this.glassMask.destroy();
-  }
-
   /**
    * Border of the effective border (own or collage default) inside the frame: a filled rect of
    * frame size with the solid or gradient fill of the layout; the frame is clipped to its (rounded)
@@ -333,13 +320,6 @@ export class PhotoView extends ElementView<PhotoProps> {
     this.backdropGlass.visible(frosted);
     if (!frosted) {
       this.backdrop.forget();
-    }
-    const fade = frosted && fill !== null ? glassFade(fill.settings) : null;
-    this.glassFades = fade !== null;
-    if (fill !== null && fade !== null) {
-      const frame = { x: 0, y: 0, width: props.widthMm, height: props.heightMm };
-      this.glassMask.size({ width: props.widthMm, height: props.heightMm });
-      this.glassMask.setAttrs(fillAttrs(fade, frame, fill.radialStartRadiusMm));
     }
     const frameRect = { x: 0, y: 0, width: props.widthMm, height: props.heightMm };
     clipRounded(this.content, frameRect, layout.radiusMm);
@@ -386,13 +366,9 @@ export class PhotoView extends ElementView<PhotoProps> {
     this.backdrop.capture(context, shape, frame, pageRect(page), blurMm);
   }
 
-  /** Scene function of `backdropGlass`: the blurred backdrop, faded with a gradient (`glassMask`). */
+  /** Scene function of `backdropGlass`: the blurred backdrop. */
   private drawGlass(context: Context): void {
-    if (this.glassFades) {
-      this.backdrop.drawMasked(context, (mask) => this.glassMask.drawScene(mask));
-    } else {
-      this.backdrop.draw(context);
-    }
+    this.backdrop.draw(context);
   }
 
   /** Drop shadow of the effective shadow (own or collage default); drawn by `castShadow`. */

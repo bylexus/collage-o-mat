@@ -84,8 +84,21 @@ Tick an item when it is fixed.
   - Notes: the card shows the overlay while its id is in `deletingIds`. `npx ng build` and `git diff --check` passed; the
     developer approved the result.
 
-- [ ] **Blur should not be affected by transparency**: If a gradient fill is semi-transparent, and blurred,
+- [x] **Blur should not be affected by transparency**: If a gradient fill is semi-transparent, and blurred,
       then the blur is also semi-transparent. This should not be the case: The blur should also work in transparent areas.
+  - Code: `glassFade()` in `frontend/src/app/features/editor/fill.ts`, used by `photo-view.ts`, `text-view.ts` and
+    `shape-view.ts` in `frontend/src/app/features/editor/canvas/`
+  - Cause: no technical limitation. It was a decision in `done/003-border-gradient-transparency.md` (2026-12-24): the blur
+    of a gradient faded with the colour, so that 0 % opacity was invisible. Solid colours and images had a constant blur.
+  - Decision (2026-12-30, replaces the decision of plan 003): the blur has full strength for all fills, also at 0 %
+    opacity. `glassFade()` and its gradient masks are removed.
+  - Effect: existing collages with a blurred gradient of two different opacities look different.
+  - Testing: no automated tests (existing frontend strategy). Verify with `npx ng build` in `frontend/`, then manually
+    check photo border, Polaroid card, text and shape with a gradient from 100 % to 0 %, and the export.
+  - Landing page: no change (no new feature).
+  - Status: done (reviewed 2026-12-30).
+  - Notes: photo borders, Polaroid cards, texts and shapes all use the constant blur. `npx ng build` and
+    `git diff --check` passed; the developer approved the result.
 - [ ] **New geometric shape: Heart**: a new polygon forming a Heart as geometric shape
 - [x] **Export package name does not follow same rules as image export**: should follow the same rules.
   - Code: `PackageFileName()` in `backend/internal/collage/package.go`

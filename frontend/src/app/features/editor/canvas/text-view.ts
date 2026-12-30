@@ -3,9 +3,8 @@ import type { Context } from 'konva/lib/Context';
 import Konva from 'konva/lib/Core';
 import { Shape } from 'konva/lib/Shape';
 import { Text as KonvaText } from 'konva/lib/shapes/Text';
-import type { FillSettings } from '../../../core/models/collage';
 import { TextProps } from '../../../core/models/text';
-import { colorOpacityPercent, fillWithoutImage, glassFade, isFillTransparent } from '../fill';
+import { colorOpacityPercent, fillWithoutImage, isFillTransparent } from '../fill';
 import { clamp } from '../geometry/numbers';
 import { pageRect, Rect } from '../geometry/rect';
 import { BackdropBlur } from './backdrop-blur';
@@ -60,7 +59,8 @@ export function textFontFace(props: Pick<TextProps, 'bold' | 'italic' | 'fontFam
  * Frosted text (`backdropBlurMm` > 0 and the image, a colour of the fill or the drawn outline
  * colour not opaque): the custom shape `glass`, first in the group, reads and blurs what the layer holds below
  * the text (`BackdropBlur`) and draws it masked to the letters and the full outline stroke (`maskText`,
- * the same layout drawn opaque). `text` and `ring` then draw on top as without blur.
+ * the same layout drawn opaque, so the glass has full strength also where the fill is fully
+ * transparent). `text` and `ring` then draw on top as without blur.
  */
 export class TextView extends FilledElementView<TextProps> {
   /** Draws the text; also the layout (wrap, box size) and click area all other code uses. */
@@ -89,15 +89,6 @@ export class TextView extends FilledElementView<TextProps> {
    * drawn only by `glass` into the mask canvas, with the same layout attributes as `text`.
    */
   private readonly maskText: KonvaText;
-  /**
-   * Mask of a glass that fades with a gradient (see `glassFade`), drawn like `maskText`: the
-   * letters filled with the strength of the glass. With an outline, `fadeEraser` first removes the
-   * letters from the opaque `maskText`, so the glass keeps its full strength below the outline only.
-   */
-  private readonly fadeText: KonvaText;
-  private readonly fadeEraser: KonvaText;
-  /** Strength of a fading glass; `null` = full strength everywhere (or no glass). */
-  private fade: FillSettings | null = null;
   private readonly backdrop = new BackdropBlur();
   /** Blur of the glass in mm (0 = no glass). */
   private glassBlurMm = 0;
@@ -128,14 +119,6 @@ export class TextView extends FilledElementView<TextProps> {
       fill: 'black',
       stroke: 'black',
       lineJoin: 'round',
-      perfectDrawEnabled: false,
-      listening: false,
-    });
-    this.fadeText = new KonvaText({ wrap: 'word', perfectDrawEnabled: false, listening: false });
-    this.fadeEraser = new KonvaText({
-      wrap: 'word',
-      fill: 'black',
-      globalCompositeOperation: 'destination-out',
       perfectDrawEnabled: false,
       listening: false,
     });
@@ -214,12 +197,6 @@ export class TextView extends FilledElementView<TextProps> {
     } else {
       this.backdrop.forget();
     }
-    // A drawn image has one opacity: the glass has the same strength everywhere.
-    this.fade = this.glassBlurMm > 0 && !image ? glassFade(fillWithoutImage(props)) : null;
-    if (this.fade) {
-      this.fadeText.setAttrs(layout);
-      this.fadeEraser.setAttrs(layout);
-    }
     this.applyFill();
   }
 
@@ -231,8 +208,8 @@ export class TextView extends FilledElementView<TextProps> {
   relayout(): void {
     // Also the hidden ring and mask texts: they keep their attributes while hidden, and a later
     // `showProps` with the same attributes would not measure them again.
-    const { text, outlineText, eraserText, maskText, fadeText, fadeEraser } = this;
-    for (const node of [text, outlineText, eraserText, maskText, fadeText, fadeEraser]) {
+    const { text, outlineText, eraserText, maskText } = this;
+    for (const node of [text, outlineText, eraserText, maskText]) {
       node._setTextData();
     }
     // The new glyphs and line widths change the area of a gradient or image.
@@ -251,8 +228,6 @@ export class TextView extends FilledElementView<TextProps> {
   override destroy(): void {
     super.destroy();
     this.maskText.destroy();
-    this.fadeText.destroy();
-    this.fadeEraser.destroy();
   }
 
   /**
@@ -275,22 +250,12 @@ export class TextView extends FilledElementView<TextProps> {
       height: this.text.height() + 2 * margin,
     };
     this.backdrop.capture(context, shape, box, pageRect(page), this.glassBlurMm);
-    this.backdrop.drawMasked(context, (mask) => {
-      if (!this.fade || stroke > 0) {
-        this.maskText.drawScene(mask);
-      }
-      if (this.fade) {
-        if (stroke > 0) {
-          this.fadeEraser.drawScene(mask);
-        }
-        this.fadeText.drawScene(mask);
-      }
-    });
+    this.backdrop.drawMasked(context, (mask) => this.maskText.drawScene(mask));
   }
 
   /**
-   * Sets the fill of `text` and the strength of a fading glass; call after the layout attributes (a
-   * gradient and an image depend on the wrap).
+   * Sets the fill of `text`; call after the layout attributes (a gradient and an image depend on
+   * the wrap).
    */
   private applyFill(): void {
     const props = this.props;
@@ -309,9 +274,6 @@ export class TextView extends FilledElementView<TextProps> {
     const area =
       fill.fillType === 'gradient' ? visibleTextRect(this.text) : this.text.getSelfRect();
     this.text.setAttrs({ fillPatternImage: undefined, ...fillAttrs(fill, area) });
-    if (this.fade) {
-      this.fadeText.setAttrs(fillAttrs(this.fade, area));
-    }
   }
 
   /** Fills the letters with the visible part of the image over `area` (see `imageFillAttrs`). */
