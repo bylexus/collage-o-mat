@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
@@ -7,10 +7,8 @@ import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/materia
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { MatSelectModule } from '@angular/material/select';
 import { Language } from '../../../core/i18n/languages';
 import { CreateUserRequest } from '../../../core/models/admin';
-import { errorMessage } from '../../../shared/error-message';
 import { formatStorageLimit } from '../../../shared/storage-size';
 import {
   matchesPassword,
@@ -21,13 +19,9 @@ import {
   requiredText,
   storageLimitRules,
 } from '../../../shared/validators';
-import {
-  applyStorageDefault,
-  storageLimitRequest,
-  storageLimitValues,
-  LANGUAGE_OPTIONS,
-  userLanguageLabel,
-} from './user-fields';
+import { applyStorageDefault, storageLimitRequest, storageLimitValues } from './user-fields';
+import { DialogSave } from '../../../shared/dialog-save';
+import { UserLimitFields } from './user-limit-fields';
 
 /** Input of the create user dialog. */
 export interface UserCreateDialogData {
@@ -54,7 +48,7 @@ export interface UserCreateDialogData {
     MatFormFieldModule,
     MatInputModule,
     MatProgressSpinnerModule,
-    MatSelectModule,
+    UserLimitFields,
   ],
   template: `
     <h2 mat-dialog-title i18n="@@admin.create.title">New user</h2>
@@ -119,35 +113,7 @@ export interface UserCreateDialogData {
 
         <mat-checkbox formControlName="isAdmin" i18n="@@admin.user.isAdmin">Admin</mat-checkbox>
 
-        <mat-checkbox formControlName="useDefaultStorage" i18n="@@admin.user.useDefaultStorage"
-          >Use server default ({{ defaultLimit }})</mat-checkbox
-        >
-        <mat-form-field>
-          <mat-label i18n="@@admin.user.storageLimit">Storage limit (GB)</mat-label>
-          <input
-            matInput
-            type="number"
-            formControlName="storageLimitGb"
-            min="0"
-            step="any"
-            required
-          />
-          <mat-hint i18n="@@admin.user.storageLimitHint">0 = unlimited</mat-hint>
-          @if (form.controls.storageLimitGb.hasError('required')) {
-            <mat-error i18n="@@admin.user.storageLimitRequired">Enter a value</mat-error>
-          } @else if (form.controls.storageLimitGb.hasError('min')) {
-            <mat-error i18n="@@admin.user.storageLimitMin">Enter 0 or more</mat-error>
-          }
-        </mat-form-field>
-
-        <mat-form-field>
-          <mat-label i18n="@@admin.user.language">Language</mat-label>
-          <mat-select formControlName="language" [canSelectNullableOptions]="true">
-            @for (option of languageOptions; track option) {
-              <mat-option [value]="option">{{ languageLabel(option) }}</mat-option>
-            }
-          </mat-select>
-        </mat-form-field>
+        <app-user-limit-fields [controls]="form.controls" [defaultLimit]="defaultLimit" />
 
         @if (error(); as message) {
           <p class="dialog-error" role="alert">{{ message }}</p>
@@ -177,10 +143,6 @@ export class UserCreateDialog {
   protected readonly minChars = PASSWORD_MIN_CHARS;
   protected readonly maxBytes = PASSWORD_MAX_BYTES;
   protected readonly defaultLimit = formatStorageLimit(this.data.defaultStorageBytes);
-  protected readonly languageOptions = LANGUAGE_OPTIONS;
-  protected readonly languageLabel = userLanguageLabel;
-  protected readonly saving = signal(false);
-  protected readonly error = signal<string | null>(null);
 
   protected readonly form = inject(NonNullableFormBuilder).group({
     username: ['', requiredText(USERNAME_MAX_CHARS)],
@@ -194,6 +156,10 @@ export class UserCreateDialog {
     ],
     language: [null as Language | null],
   });
+
+  private readonly save = new DialogSave(this.ref, this.form, () => this.applyStorageDefault());
+  protected readonly saving = this.save.saving;
+  protected readonly error = this.save.error;
 
   constructor() {
     this.applyStorageDefault();
@@ -213,32 +179,17 @@ export class UserCreateDialog {
     }
     const { username, password, isAdmin, useDefaultStorage, storageLimitGb, language } =
       this.form.getRawValue();
-    this.setSaving(true);
-    this.error.set(null);
-    try {
-      await this.data.save({
-        username: username.trim(),
-        password,
-        isAdmin,
-        maxStorageBytes: storageLimitRequest(useDefaultStorage, storageLimitGb),
-        language,
-      });
-      this.ref.close(true);
-    } catch (err) {
-      this.error.set(errorMessage(err));
-      this.setSaving(false);
-    }
-  }
-
-  private setSaving(saving: boolean): void {
-    this.saving.set(saving);
-    this.ref.disableClose = saving;
-    if (saving) {
-      this.form.disable();
-    } else {
-      this.form.enable();
-      this.applyStorageDefault();
-    }
+    await this.save.run(() =>
+      this.data
+        .save({
+          username: username.trim(),
+          password,
+          isAdmin,
+          maxStorageBytes: storageLimitRequest(useDefaultStorage, storageLimitGb),
+          language,
+        })
+        .then(() => true),
+    );
   }
 
   private applyStorageDefault(): void {

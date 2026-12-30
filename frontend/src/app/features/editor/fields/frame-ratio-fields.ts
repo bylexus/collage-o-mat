@@ -1,5 +1,4 @@
 import { Component, computed, input, output } from '@angular/core';
-import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import {
   FormControl,
   FormGroup,
@@ -8,7 +7,6 @@ import {
 } from '@angular/forms';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatSelectModule } from '@angular/material/select';
-import { startWith, switchMap } from 'rxjs';
 import { limitValidators } from '../../../shared/validators';
 import {
   CUSTOM_RATIO_LIMITS,
@@ -20,6 +18,7 @@ import {
   hasOrientation,
 } from '../geometry/frame-ratio';
 import { NumberField } from './number-field';
+import { controlValue } from './form-signals';
 
 /** Options of the "Ratio" select, in display order (the presets are not translated). */
 const RATIO_OPTIONS: readonly { value: FrameRatioKind; label: string }[] = FRAME_RATIO_KINDS.map(
@@ -121,28 +120,7 @@ export function frameRatioFromForm(group: FrameRatioFormGroup): FrameRatio | nul
       </div>
     }
   `,
-  styles: `
-    :host {
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-
-    mat-form-field {
-      width: 100%;
-    }
-
-    .field-row {
-      display: flex;
-      align-items: flex-start;
-      gap: 12px;
-
-      > * {
-        flex: 1;
-        min-width: 0;
-      }
-    }
-  `,
+  styleUrl: './panel-section.scss',
 })
 export class FrameRatioFields {
   readonly group = input.required<FrameRatioFormGroup>();
@@ -152,13 +130,8 @@ export class FrameRatioFields {
   protected readonly ratioOptions = RATIO_OPTIONS;
   protected readonly orientationOptions = ORIENTATION_OPTIONS;
 
-  /** Value of the `kind` control (selections and resets); follows a new group instance. */
-  protected readonly kind = toSignal(
-    toObservable(this.group).pipe(
-      switchMap(({ controls: { kind } }) => kind.valueChanges.pipe(startWith(kind.value))),
-    ),
-    { initialValue: 'original' as FrameRatioKind },
-  );
+  /** Value of the `kind` control (see `controlValue`). */
+  protected readonly kind = controlValue(computed(() => this.group().controls.kind));
   protected readonly withOrientation = computed(() => hasOrientation(this.kind()));
 }
 

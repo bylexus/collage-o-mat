@@ -1,5 +1,4 @@
 import { Component, computed, input, output, Signal } from '@angular/core';
-import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import {
   FormControl,
   FormGroup,
@@ -8,7 +7,6 @@ import {
 } from '@angular/forms';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatSelectModule } from '@angular/material/select';
-import { startWith, switchMap } from 'rxjs';
 import type {
   BorderSettings,
   BorderType,
@@ -436,28 +434,8 @@ export function borderWithPreviewColor(
       }
     }
   `,
+  styleUrl: './panel-section.scss',
   styles: `
-    :host {
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-
-    mat-form-field {
-      width: 100%;
-    }
-
-    .field-row {
-      display: flex;
-      align-items: flex-start;
-      gap: 12px;
-
-      > * {
-        flex: 1;
-        min-width: 0;
-      }
-    }
-
     .color-cell {
       align-self: center;
     }
@@ -482,13 +460,8 @@ export class BorderFields {
   protected readonly cornerLimits = CORNER_SIZE_LIMITS;
   protected readonly sizeModeOptions = CORNER_SIZE_MODE_OPTIONS;
 
-  /** Value of the `type` control; follows a new group instance. */
-  protected readonly type = toSignal(
-    toObservable(this.group).pipe(
-      switchMap(({ controls: { type } }) => type.valueChanges.pipe(startWith(type.value))),
-    ),
-    { initialValue: 'none' as BorderType },
-  );
+  /** Value of the `type` control (see `controlValue`). */
+  protected readonly type = controlValue(computed(() => this.group().controls.type));
 
   /** Fill option and transparency of the colour border and the Polaroid card (see `fillState`). */
   protected readonly colorFill = fillState(computed(() => this.group().controls.color.controls));
@@ -496,15 +469,9 @@ export class BorderFields {
     computed(() => this.group().controls.polaroid.controls),
   );
 
-  /** Value of the corners `sizeMode` control; follows a new group instance. */
-  protected readonly sizeMode = toSignal(
-    toObservable(this.group).pipe(
-      switchMap(({ controls: { corners } }) => {
-        const { sizeMode } = corners.controls;
-        return sizeMode.valueChanges.pipe(startWith(sizeMode.value));
-      }),
-    ),
-    { initialValue: 'relative' as CornerSizeMode },
+  /** Value of the corners `sizeMode` control. */
+  protected readonly sizeMode = controlValue(
+    computed(() => this.group().controls.corners.controls.sizeMode),
   );
 
   /** Writes the selected option to the fill type (and gradient kind) controls and commits. */

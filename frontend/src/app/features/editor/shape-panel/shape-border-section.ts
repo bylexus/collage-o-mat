@@ -1,5 +1,4 @@
-import { Component, computed, DestroyRef, inject, input, output, signal } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Component, computed, inject, input, output } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { MatCheckboxModule } from '@angular/material/checkbox';
 import { defaultGradient, FillType } from '../../../core/models/collage';
@@ -11,20 +10,14 @@ import { FillOption, fillOption, FillSelect } from '../fields/fill-select';
 import { GradientFields, gradientFormGroup } from '../fields/gradient-fields';
 import { LengthField } from '../fields/length-field';
 import { OpacityField } from '../fields/opacity-field';
-import { syncFromInput } from '../fields/form-signals';
-import { isFillTransparent, sameFill } from '../fill';
+import { isFillTransparent } from '../fill';
 import { LengthUnit } from '../geometry/length-unit';
 import { BACKDROP_BLUR_LIMITS, BORDER_WIDTH_LIMITS } from '../limits';
+import { bindElementForm } from '../fields/element-form';
 
 /** Values of the border form. */
 interface BorderFormValue extends ShapeBorder {
   backdropBlurMm: number;
-}
-
-/** Form values shown for one shape. */
-interface ShownBorder {
-  id: string;
-  value: BorderFormValue;
 }
 
 /**
@@ -73,8 +66,16 @@ export class ShapeBorderSection {
     backdropBlurMm: [0, limitValidators(BACKDROP_BLUR_LIMITS)],
   });
 
-  /** Current form values as a signal (also after a reset from the input). */
-  private readonly formValue = signal<BorderFormValue>(this.form.getRawValue());
+  private readonly elementForm = bindElementForm({
+    form: this.form,
+    shown: () => ({ id: this.shape().id, value: toFormValue(this.shape().props) }),
+    validProps: () => this.validProps(),
+    preview: this.preview,
+    propsChange: this.propsChange,
+  });
+  protected readonly formValue = this.elementForm.value;
+  protected readonly commit = this.elementForm.commit;
+
   protected readonly enabled = computed(() => this.formValue().enabled);
 
   protected readonly selectedFill = computed<FillOption>(() => {
@@ -88,27 +89,6 @@ export class ShapeBorderSection {
     return value.widthMm > 0 && isFillTransparent(value);
   });
 
-  /** Changes only when another shape is shown or the shown values change (not on a move). */
-  private readonly shownBorder = computed<ShownBorder>(
-    () => ({ id: this.shape().id, value: toFormValue(this.shape().props) }),
-    { equal: sameShownBorder },
-  );
-
-  constructor() {
-    syncFromInput(this.shownBorder, ({ value }) => {
-      // No valueChanges event: a reset is no user edit and must not emit a preview.
-      this.form.reset(value, { emitEvent: false });
-      this.formValue.set(this.form.getRawValue());
-    });
-    this.form.valueChanges.pipe(takeUntilDestroyed(inject(DestroyRef))).subscribe(() => {
-      this.formValue.set(this.form.getRawValue());
-      const props = this.validProps();
-      if (props) {
-        this.preview.emit(props);
-      }
-    });
-  }
-
   /** Writes the selected option to the fill type (and gradient kind) controls and commits. */
   protected selectFill(option: FillOption): void {
     const { fillType, gradient } = this.form.controls;
@@ -120,16 +100,6 @@ export class ShapeBorderSection {
       fillType.setValue(option);
     }
     this.commit();
-  }
-
-  /** Emits the form values as committed props; invalid values show their error instead. */
-  protected commit(): void {
-    const props = this.validProps();
-    if (props) {
-      this.propsChange.emit(props);
-    } else {
-      this.form.markAllAsTouched();
-    }
   }
 
   /**
@@ -155,14 +125,4 @@ export class ShapeBorderSection {
 /** Border form values of shape props. */
 function toFormValue({ border, backdropBlurMm }: ShapeProps): BorderFormValue {
   return { ...border, gradient: { ...border.gradient }, backdropBlurMm };
-}
-
-function sameShownBorder(a: ShownBorder, b: ShownBorder): boolean {
-  return (
-    a.id === b.id &&
-    a.value.enabled === b.value.enabled &&
-    a.value.widthMm === b.value.widthMm &&
-    a.value.backdropBlurMm === b.value.backdropBlurMm &&
-    sameFill(a.value, b.value)
-  );
 }

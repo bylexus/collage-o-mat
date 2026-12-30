@@ -26,3 +26,17 @@ export function nextPaint(): Promise<void> {
     setTimeout(resolve, MAX_WAIT_MS);
   });
 }
+
+/** True if both values hold the same data (plain objects, arrays and simple values). */
+export function sameData(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) {
+    return true;
+  }
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) {
+    return false;
+  }
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  return [...keys].every((key) =>
+    sameData((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]),
+  );
+}

@@ -16,30 +16,6 @@
   color: var(--mat-sys-on-surface-variant);
 }
 
-.selection-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-  margin-bottom: 8px;
-}
-
-.selection-count {
-  flex: 1;
-  min-width: 140px;
-}
-
-.size-choice {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.size-label {
-  color: var(--mat-sys-on-surface-variant);
-  font: var(--mat-sys-label-large);
-}
-
 .load-more {
   display: flex;
   justify-content: center;

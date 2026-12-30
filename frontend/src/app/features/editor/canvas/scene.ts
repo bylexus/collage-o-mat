@@ -22,6 +22,7 @@ import { finiteOr } from '../geometry/numbers';
 import type { SnapTargets } from '../geometry/snap-grid';
 import { normalizeRotationDeg } from '../geometry/transform';
 import type { FrameBox, ImageSize } from '../geometry/transform';
+import { sameData } from '../../../shared/helpers';
 
 /** A placed photo as the renderer needs it. */
 export interface ScenePhoto {
@@ -212,20 +213,6 @@ export function sameOrientation(a: ImageOrientation, b: ImageOrientation): boole
 /** True if both crops are the same rectangle. */
 export function sameCrop(a: NormalizedRect, b: NormalizedRect): boolean {
   return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
-}
-
-/** True if both values hold the same data (plain objects, arrays and simple values). */
-export function sameData(a: unknown, b: unknown): boolean {
-  if (Object.is(a, b)) {
-    return true;
-  }
-  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) {
-    return false;
-  }
-  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
-  return [...keys].every((key) =>
-    sameData((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]),
-  );
 }
 
 /**

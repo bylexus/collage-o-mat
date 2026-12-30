@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
@@ -11,7 +11,6 @@ import {
   ConnectorType,
   connectorTypeLabel,
 } from '../../core/models/connector';
-import { errorMessage } from '../../shared/error-message';
 import {
   createGooglePhotosConfigGroup,
   GooglePhotosConfigForm,
@@ -23,6 +22,7 @@ import {
   SynologyConfigForm,
   SynologyConfigGroup,
 } from './synology-config-form';
+import { DialogSave } from '../../shared/dialog-save';
 
 /** Config form group of any connector type. */
 type ConfigGroup = ImmichConfigGroup | SynologyConfigGroup | GooglePhotosConfigGroup;
@@ -207,8 +207,10 @@ export class ConnectorDialog {
     name: [this.connector?.name ?? '', Validators.required],
     config: this.config,
   });
-  protected readonly saving = signal(false);
-  protected readonly error = signal<string | null>(null);
+
+  private readonly save = new DialogSave(this.ref, this.form);
+  protected readonly saving = this.save.saving;
+  protected readonly error = this.save.error;
 
   protected async submit(): Promise<void> {
     if (this.form.invalid || this.saving()) {
@@ -217,24 +219,8 @@ export class ConnectorDialog {
     }
     const name = this.form.controls.name.getRawValue();
     const config: ConnectorConfigInput = this.config.getRawValue();
-    this.setSaving(true);
-    this.error.set(null);
-    try {
-      await this.data.save({ type: this.type, name: name.trim(), config });
-      this.ref.close(true);
-    } catch (err) {
-      this.error.set(errorMessage(err));
-      this.setSaving(false);
-    }
-  }
-
-  private setSaving(saving: boolean): void {
-    this.saving.set(saving);
-    this.ref.disableClose = saving;
-    if (saving) {
-      this.form.disable();
-    } else {
-      this.form.enable();
-    }
+    await this.save.run(() =>
+      this.data.save({ type: this.type, name: name.trim(), config }).then(() => true),
+    );
   }
 }

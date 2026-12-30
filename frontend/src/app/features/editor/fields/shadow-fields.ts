@@ -1,5 +1,4 @@
-import { Component, input, output } from '@angular/core';
-import { toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { Component, computed, input, output } from '@angular/core';
 import {
   FormControl,
   FormGroup,
@@ -7,7 +6,6 @@ import {
   ReactiveFormsModule,
 } from '@angular/forms';
 import { MatCheckboxModule } from '@angular/material/checkbox';
-import { startWith, switchMap } from 'rxjs';
 import type { Shadow } from '../../../core/models/shadow';
 import { limitValidators } from '../../../shared/validators';
 import { LengthUnit } from '../geometry/length-unit';
@@ -15,6 +13,7 @@ import { ColorField } from './color-field';
 import { LengthField } from './length-field';
 import { NumberField } from './number-field';
 import { SHADOW_LIMITS } from '../limits';
+import { controlValue } from './form-signals';
 
 /** Values of the shadow form: a `Shadow` with the opacity in percent. */
 export interface ShadowFormValue {
@@ -80,10 +79,6 @@ export function shadowFromFormValue(value: ShadowFormValue): Shadow {
  * `hideSpread`) and offset X/Y (lengths in the display unit, the form in mm). The owner creates the
  * form group (e.g. with `shadowFormGroup`); `committed` is emitted when the checkbox changes or a
  * field is committed, `colorPreview` while the colour is changed in the picker.
- *
- * The fields follow the `valueChanges` of the `enabled` control. An owner that resets the group with
- * `emitEvent: false` must then emit them for that control (e.g.
- * `enabled.updateValueAndValidity({ onlySelf: true })`).
  */
 @Component({
   selector: 'app-shadow-fields',
@@ -155,24 +150,8 @@ export function shadowFromFormValue(value: ShadowFormValue): Shadow {
       </div>
     }
   `,
+  styleUrl: './panel-section.scss',
   styles: `
-    :host {
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-
-    .field-row {
-      display: flex;
-      align-items: flex-start;
-      gap: 12px;
-
-      > * {
-        flex: 1;
-        min-width: 0;
-      }
-    }
-
     .color-cell {
       align-self: center;
     }
@@ -190,11 +169,6 @@ export class ShadowFields {
 
   protected readonly limits = SHADOW_LIMITS;
 
-  /** Value of the `enabled` control; follows a new group instance. */
-  protected readonly enabled = toSignal(
-    toObservable(this.group).pipe(
-      switchMap(({ controls: { enabled } }) => enabled.valueChanges.pipe(startWith(enabled.value))),
-    ),
-    { initialValue: false },
-  );
+  /** Value of the `enabled` control (see `controlValue`). */
+  protected readonly enabled = controlValue(computed(() => this.group().controls.enabled));
 }

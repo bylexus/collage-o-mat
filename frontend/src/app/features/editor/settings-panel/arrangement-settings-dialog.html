@@ -41,25 +41,7 @@
         <p class="settings-note" i18n="@@editor.settings.autoHint">
           Leave rows or columns empty to compute them from the photo count.
         </p>
-        <div class="field-row">
-          <app-length-field
-            [control]="grid.gapMm"
-            [limits]="limits.gapMm"
-            [lengthUnit]="lengthUnit"
-            i18n-label="@@editor.settings.gap"
-            label="Gap"
-          />
-          <app-length-field
-            [control]="grid.marginMm"
-            [limits]="limits.marginMm"
-            [lengthUnit]="lengthUnit"
-            i18n-label="@@editor.settings.margin"
-            label="Margin"
-          />
-        </div>
-        <mat-checkbox [formControl]="grid.randomOrder" i18n="@@editor.settings.randomOrder">
-          Random order
-        </mat-checkbox>
+        <app-spacing-fields [controls]="grid" [lengthUnit]="lengthUnit" />
       }
       @case ('center') {
         @let center = form.controls.center.controls;
@@ -192,25 +174,7 @@
             Empty = automatic. Middle = both sides together.
           </p>
         }
-        <div class="field-row">
-          <app-length-field
-            [control]="center.gapMm"
-            [limits]="limits.gapMm"
-            [lengthUnit]="lengthUnit"
-            i18n-label="@@editor.settings.gap"
-            label="Gap"
-          />
-          <app-length-field
-            [control]="center.marginMm"
-            [limits]="limits.marginMm"
-            [lengthUnit]="lengthUnit"
-            i18n-label="@@editor.settings.margin"
-            label="Margin"
-          />
-        </div>
-        <mat-checkbox [formControl]="center.randomOrder" i18n="@@editor.settings.randomOrder">
-          Random order
-        </mat-checkbox>
+        <app-spacing-fields [controls]="center" [lengthUnit]="lengthUnit" />
       }
       @case ('heap') {
         @let heap = form.controls.heap.controls;
@@ -295,25 +259,7 @@
             />
           }
         </div>
-        <div class="field-row">
-          <app-length-field
-            [control]="masonry.gapMm"
-            [limits]="limits.gapMm"
-            [lengthUnit]="lengthUnit"
-            i18n-label="@@editor.settings.gap"
-            label="Gap"
-          />
-          <app-length-field
-            [control]="masonry.marginMm"
-            [limits]="limits.marginMm"
-            [lengthUnit]="lengthUnit"
-            i18n-label="@@editor.settings.margin"
-            label="Margin"
-          />
-        </div>
-        <mat-checkbox [formControl]="masonry.randomOrder" i18n="@@editor.settings.randomOrder">
-          Random order
-        </mat-checkbox>
+        <app-spacing-fields [controls]="masonry" [lengthUnit]="lengthUnit" />
       }
       @case ('blocks') {
         @let blocks = form.controls.blocks.controls;
@@ -328,25 +274,7 @@
         <p class="settings-note" i18n="@@editor.settings.blocks.countHint">
           Empty = all. The other photos are placed beside the page.
         </p>
-        <div class="field-row">
-          <app-length-field
-            [control]="blocks.gapMm"
-            [limits]="limits.gapMm"
-            [lengthUnit]="lengthUnit"
-            i18n-label="@@editor.settings.gap"
-            label="Gap"
-          />
-          <app-length-field
-            [control]="blocks.marginMm"
-            [limits]="limits.marginMm"
-            [lengthUnit]="lengthUnit"
-            i18n-label="@@editor.settings.margin"
-            label="Margin"
-          />
-        </div>
-        <mat-checkbox [formControl]="blocks.randomOrder" i18n="@@editor.settings.randomOrder">
-          Random order
-        </mat-checkbox>
+        <app-spacing-fields [controls]="blocks" [lengthUnit]="lengthUnit" />
       }
     }
     <mat-checkbox [formControl]="includeStash" i18n="@@editor.arrangementDialog.includeStash">

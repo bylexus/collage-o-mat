@@ -6,7 +6,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { AdminUser } from '../../../core/models/admin';
-import { errorMessage } from '../../../shared/error-message';
+import { DialogSave } from '../../../shared/dialog-save';
 
 /** Input of the delete user dialog. */
 export interface UserDeleteDialogData {
@@ -34,9 +34,10 @@ export interface UserDeleteDialogData {
     <form (ngSubmit)="submit()">
       <mat-dialog-content class="dialog-fields">
         <p class="dialog-text" i18n="@@admin.delete.message">
-          The user "{{ data.user.username }}" will be deleted with all collages
-          ({{ data.user.collageCount }}), photos ({{ data.user.photoCount }}), connectors and the
-          avatar. This cannot be undone.
+          The user "{{ data.user.username }}" will be deleted with all collages ({{
+            data.user.collageCount
+          }}), photos ({{ data.user.photoCount }}), connectors and the avatar. This cannot be
+          undone.
         </p>
         <mat-form-field>
           <mat-label i18n="@@admin.delete.typeUsername">Type the username to confirm</mat-label>
@@ -81,26 +82,14 @@ export class UserDeleteDialog {
   private readonly ref = inject<MatDialogRef<UserDeleteDialog, boolean>>(MatDialogRef);
 
   protected readonly typed = signal('');
-  protected readonly deleting = signal(false);
-  protected readonly error = signal<string | null>(null);
+  private readonly save = new DialogSave(this.ref);
+  protected readonly deleting = this.save.saving;
+  protected readonly error = this.save.error;
 
   protected async submit(): Promise<void> {
     if (this.typed() !== this.data.user.username || this.deleting()) {
       return;
     }
-    this.setDeleting(true);
-    this.error.set(null);
-    try {
-      await this.data.remove();
-      this.ref.close(true);
-    } catch (err) {
-      this.error.set(errorMessage(err));
-      this.setDeleting(false);
-    }
-  }
-
-  private setDeleting(deleting: boolean): void {
-    this.deleting.set(deleting);
-    this.ref.disableClose = deleting;
+    await this.save.run(() => this.data.remove().then(() => true));
   }
 }

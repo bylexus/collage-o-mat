@@ -18,7 +18,7 @@ export function userLanguageLabel(language: Language | null): string {
 }
 
 /** Form controls of the storage limit in the user dialogs. */
-interface StorageLimitControls {
+export interface StorageLimitControls {
   /** Checked: the user has no own limit, the server default applies. */
   useDefaultStorage: FormControl<boolean>;
   /** Own limit in GB; disabled while the server default is used. */

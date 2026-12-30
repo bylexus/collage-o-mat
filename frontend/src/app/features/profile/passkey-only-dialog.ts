@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
@@ -6,13 +6,13 @@ import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/materia
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { errorMessage } from '../../shared/error-message';
 import {
   matchesPassword,
   PASSWORD_MAX_BYTES,
   PASSWORD_MIN_CHARS,
   passwordRules,
 } from '../../shared/validators';
+import { DialogSave } from '../../shared/dialog-save';
 
 /** Input of the passkey-only dialog. */
 export interface PasskeyOnlyDialogData {
@@ -185,8 +185,6 @@ export class PasskeyOnlyDialog {
 
   protected readonly minChars = PASSWORD_MIN_CHARS;
   protected readonly maxBytes = PASSWORD_MAX_BYTES;
-  protected readonly saving = signal(false);
-  protected readonly error = signal<string | null>(null);
 
   protected readonly form = inject(NonNullableFormBuilder).group({
     currentPassword: ['', this.data.enable ? Validators.required : []],
@@ -196,6 +194,10 @@ export class PasskeyOnlyDialog {
       this.data.enable ? [] : [Validators.required, matchesPassword('newPassword')],
     ],
   });
+
+  private readonly save = new DialogSave(this.ref, this.form);
+  protected readonly saving = this.save.saving;
+  protected readonly error = this.save.error;
 
   constructor() {
     // The repeat check depends on the new password: check it again when the new password changes.
@@ -210,29 +212,9 @@ export class PasskeyOnlyDialog {
       return;
     }
     const { currentPassword, newPassword } = this.form.getRawValue();
-    this.setSaving(true);
-    this.error.set(null);
-    try {
-      await this.data.save(this.data.enable ? currentPassword : newPassword);
-      this.ref.close(true);
-    } catch (err) {
-      this.error.set(
-        errorMessage(
-          err,
-          $localize`:@@profile.passkeys.only.error:Could not change the sign-in setting.`,
-        ),
-      );
-      this.setSaving(false);
-    }
-  }
-
-  private setSaving(saving: boolean): void {
-    this.saving.set(saving);
-    this.ref.disableClose = saving;
-    if (saving) {
-      this.form.disable();
-    } else {
-      this.form.enable();
-    }
+    await this.save.run(
+      () => this.data.save(this.data.enable ? currentPassword : newPassword).then(() => true),
+      $localize`:@@profile.passkeys.only.error:Could not change the sign-in setting.`,
+    );
   }
 }

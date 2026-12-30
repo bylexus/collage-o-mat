@@ -5,10 +5,10 @@ import type Konva from 'konva/lib/Core';
 import type { Node as KonvaNode } from 'konva/lib/Node';
 import type { Rect } from '../geometry/rect';
 import { HAS_CANVAS_FILTER } from './backdrop-blur';
-import { sameData } from './scene';
 import type { StepPainter, ViewLayer } from './view-layer';
 import { viewOf } from './view-motion';
 import { rectsOverlap } from './viewport';
+import { sameData } from '../../../shared/helpers';
 
 /** The view of an element as the motion needs it. */
 interface MovableView {

@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NonNullableFormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
@@ -8,9 +8,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { MatSelectModule } from '@angular/material/select';
 import { AdminUser, UpdateUserRequest } from '../../../core/models/admin';
-import { errorMessage } from '../../../shared/error-message';
 import { formatStorageLimit } from '../../../shared/storage-size';
 import {
   matchesPassword,
@@ -19,13 +17,9 @@ import {
   passwordRules,
   storageLimitRules,
 } from '../../../shared/validators';
-import {
-  applyStorageDefault,
-  storageLimitRequest,
-  storageLimitValues,
-  LANGUAGE_OPTIONS,
-  userLanguageLabel,
-} from './user-fields';
+import { applyStorageDefault, storageLimitRequest, storageLimitValues } from './user-fields';
+import { DialogSave } from '../../../shared/dialog-save';
+import { UserLimitFields } from './user-limit-fields';
 
 /** Input of the edit user dialog. */
 export interface UserEditDialogData {
@@ -64,7 +58,7 @@ export type UserEditDialogResult = 'saved' | 'deleted';
     MatIconModule,
     MatInputModule,
     MatProgressSpinnerModule,
-    MatSelectModule,
+    UserLimitFields,
   ],
   template: `
     <h2 mat-dialog-title i18n="@@admin.edit.title">Edit user "{{ data.user.username }}"</h2>
@@ -84,35 +78,7 @@ export type UserEditDialogResult = 'saved' | 'deleted';
           >
         </div>
 
-        <mat-checkbox formControlName="useDefaultStorage" i18n="@@admin.user.useDefaultStorage"
-          >Use server default ({{ defaultLimit }})</mat-checkbox
-        >
-        <mat-form-field>
-          <mat-label i18n="@@admin.user.storageLimit">Storage limit (GB)</mat-label>
-          <input
-            matInput
-            type="number"
-            formControlName="storageLimitGb"
-            min="0"
-            step="any"
-            required
-          />
-          <mat-hint i18n="@@admin.user.storageLimitHint">0 = unlimited</mat-hint>
-          @if (form.controls.storageLimitGb.hasError('required')) {
-            <mat-error i18n="@@admin.user.storageLimitRequired">Enter a value</mat-error>
-          } @else if (form.controls.storageLimitGb.hasError('min')) {
-            <mat-error i18n="@@admin.user.storageLimitMin">Enter 0 or more</mat-error>
-          }
-        </mat-form-field>
-
-        <mat-form-field>
-          <mat-label i18n="@@admin.user.language">Language</mat-label>
-          <mat-select formControlName="language" [canSelectNullableOptions]="true">
-            @for (option of languageOptions; track option) {
-              <mat-option [value]="option">{{ languageLabel(option) }}</mat-option>
-            }
-          </mat-select>
-        </mat-form-field>
+        <app-user-limit-fields [controls]="form.controls" [defaultLimit]="defaultLimit" />
 
         @if (!data.isSelf) {
           <p class="dialog-hint" i18n="@@admin.edit.passwordHint">
@@ -190,10 +156,6 @@ export class UserEditDialog {
   protected readonly minChars = PASSWORD_MIN_CHARS;
   protected readonly maxBytes = PASSWORD_MAX_BYTES;
   protected readonly defaultLimit = formatStorageLimit(this.data.defaultStorageBytes);
-  protected readonly languageOptions = LANGUAGE_OPTIONS;
-  protected readonly languageLabel = userLanguageLabel;
-  protected readonly saving = signal(false);
-  protected readonly error = signal<string | null>(null);
 
   private readonly storageStart = storageLimitValues(
     this.data.user.maxStorageBytes,
@@ -209,6 +171,13 @@ export class UserEditDialog {
     newPassword: ['', passwordRules],
     repeatPassword: ['', matchesPassword('newPassword')],
   });
+
+  private readonly save = new DialogSave(this.ref, this.form, () => {
+    this.lockOwnAccount();
+    this.applyStorageDefault();
+  });
+  protected readonly saving = this.save.saving;
+  protected readonly error = this.save.error;
 
   constructor() {
     this.lockOwnAccount();
@@ -238,15 +207,7 @@ export class UserEditDialog {
     if (!this.data.isSelf && newPassword !== '') {
       request.newPassword = newPassword;
     }
-    this.setSaving(true);
-    this.error.set(null);
-    try {
-      await this.data.save(request);
-      this.ref.close('saved');
-    } catch (err) {
-      this.error.set(errorMessage(err));
-      this.setSaving(false);
-    }
+    await this.save.run(() => this.data.save(request).then(() => 'saved' as const));
   }
 
   protected async remove(): Promise<void> {
@@ -256,18 +217,6 @@ export class UserEditDialog {
     this.error.set(null);
     if (await this.data.remove()) {
       this.ref.close('deleted');
-    }
-  }
-
-  private setSaving(saving: boolean): void {
-    this.saving.set(saving);
-    this.ref.disableClose = saving;
-    if (saving) {
-      this.form.disable();
-    } else {
-      this.form.enable();
-      this.lockOwnAccount();
-      this.applyStorageDefault();
     }
   }
 

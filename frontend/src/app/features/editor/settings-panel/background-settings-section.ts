@@ -4,7 +4,6 @@ import { NonNullableFormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
-import { MatSliderModule } from '@angular/material/slider';
 import {
   BackgroundSettings,
   defaultCollageSettings,
@@ -16,6 +15,7 @@ import { GradientFields, positionedGradientFormGroup } from '../fields/gradient-
 import { syncFromInput } from '../fields/form-signals';
 import { LengthUnit, toDisplayLength } from '../geometry/length-unit';
 import { SETTINGS_LIMITS } from '../limits';
+import { SliderField } from '../fields/slider-field';
 
 /**
  * Page background (type with its fields). Emits each valid change, and a preview while a colour is
@@ -28,10 +28,10 @@ import { SETTINGS_LIMITS } from '../limits';
     MatButtonModule,
     MatFormFieldModule,
     MatIconModule,
-    MatSliderModule,
     ColorField,
     FillSelect,
     GradientFields,
+    SliderField,
   ],
   template: `
     @let bg = form.controls;
@@ -80,44 +80,26 @@ import { SETTINGS_LIMITS } from '../limits';
           (previewed)="previewImage({ overlayColor: $event })"
           (committed)="commitBackground()"
         />
-        <div class="overlay-opacity">
-          <span class="slider-label" i18n="@@editor.settings.overlayOpacity">
-            Overlay opacity: {{ overlayOpacity() }} %
-          </span>
-          <mat-slider
-            [min]="limits.overlayOpacityPercent.min"
-            [max]="limits.overlayOpacityPercent.max"
-            [step]="limits.overlayOpacityPercent.step"
-            i18n-aria-label="@@editor.settings.overlayOpacityAria"
-            aria-label="Overlay opacity"
-          >
-            <input
-              matSliderThumb
-              [value]="overlayOpacity()"
-              (input)="previewOverlayOpacity($event)"
-              (change)="commitBackground()"
-            />
-          </mat-slider>
-        </div>
-        <div class="background-blur">
-          <span class="slider-label" i18n="@@editor.settings.backgroundBlur">
-            Blur: {{ blurDisplay() }} {{ lengthUnit().unit }}
-          </span>
-          <mat-slider
-            [min]="limits.backgroundBlurMm.min"
-            [max]="limits.backgroundBlurMm.max"
-            [step]="limits.backgroundBlurMm.step"
-            i18n-aria-label="@@editor.settings.backgroundBlurAria"
-            aria-label="Background blur"
-          >
-            <input
-              matSliderThumb
-              [value]="blurMm()"
-              (input)="previewBlur($event)"
-              (change)="commitBackground()"
-            />
-          </mat-slider>
-        </div>
+        <app-slider-field
+          i18n-label="@@editor.settings.overlayOpacity"
+          label="Overlay opacity: {{ overlayOpacity() }} %"
+          i18n-ariaLabel="@@editor.settings.overlayOpacityAria"
+          ariaLabel="Overlay opacity"
+          [limits]="limits.overlayOpacityPercent"
+          [value]="overlayOpacity()"
+          (moved)="previewOverlayOpacity($event)"
+          (committed)="commitBackground()"
+        />
+        <app-slider-field
+          i18n-label="@@editor.settings.backgroundBlur"
+          label="Blur: {{ blurDisplay() }} {{ lengthUnit().unit }}"
+          i18n-ariaLabel="@@editor.settings.backgroundBlurAria"
+          ariaLabel="Background blur"
+          [limits]="limits.backgroundBlurMm"
+          [value]="blurMm()"
+          (moved)="previewBlur($event)"
+          (committed)="commitBackground()"
+        />
       }
     }
   `,
@@ -134,21 +116,6 @@ import { SETTINGS_LIMITS } from '../limits';
       height: 64px;
       object-fit: cover;
       border-radius: var(--mat-sys-corner-small);
-    }
-
-    .overlay-opacity,
-    .background-blur {
-      display: flex;
-      flex-direction: column;
-    }
-
-    .slider-label {
-      font: var(--mat-sys-body-medium);
-    }
-
-    mat-slider {
-      width: 100%;
-      margin: 0;
     }
   `,
 })
@@ -249,15 +216,13 @@ export class BackgroundSettingsSection {
   }
 
   /** The slider thumb moves: shows the value and previews it (committed on release). */
-  protected previewOverlayOpacity(event: Event): void {
-    const percent = (event.target as HTMLInputElement).valueAsNumber;
+  protected previewOverlayOpacity(percent: number): void {
     this.overlayOpacity.set(percent);
     this.previewImage({ overlayOpacityPercent: percent });
   }
 
   /** The blur slider thumb moves: shows the value and previews it (committed on release). */
-  protected previewBlur(event: Event): void {
-    const blurMm = (event.target as HTMLInputElement).valueAsNumber;
+  protected previewBlur(blurMm: number): void {
     this.blurMm.set(blurMm);
     this.previewImage({ blurMm });
   }

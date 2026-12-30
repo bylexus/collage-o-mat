@@ -66,7 +66,7 @@ export class PhotoShadowSection {
   });
 
   constructor() {
-    // Resets with events: the shadow fields follow the `enabled` control.
+    // Resets with events: `useDefault` follows its control.
     syncFromInput(this.formState, ({ useDefault, shadow }) =>
       this.form.reset({ useDefault, shadow: toShadowFormValue(shadow) }),
     );

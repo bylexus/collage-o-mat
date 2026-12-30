@@ -22,6 +22,7 @@ import {
   signal,
   untracked,
   viewChild,
+  viewChildren,
 } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
@@ -41,16 +42,15 @@ import { PhotoFrameRatioSection } from '../photo-panel/photo-frame-ratio-section
 import { PhotoShadowSection } from '../photo-panel/photo-shadow-section';
 import { ShapeBorderSection } from '../shape-panel/shape-border-section';
 import { ShapeEditSection } from '../shape-panel/shape-edit-section';
-import { ShapeShadowSection } from '../shape-panel/shape-shadow-section';
 import { TextEditSection } from '../text-panel/text-edit-section';
 import { TextOutlineSection } from '../text-panel/text-outline-section';
-import { TextShadowSection } from '../text-panel/text-shadow-section';
 import {
   choosePopoverPlacement,
   PopoverPlacementInput,
   popoverPlacementAt,
   PopoverSide,
 } from './popover-placement';
+import { ElementShadowSection } from '../fields/element-shadow-section';
 
 /** Kind of the selected element the toolbar is for. */
 type SelectionToolbarKind = 'photo' | 'text' | 'shape';
@@ -74,6 +74,70 @@ type ToolbarPopoverId =
   | 'shapeEdit'
   | 'shapeBorder'
   | 'shapeShadow';
+
+/** Toolbar button that opens a popover; `label` is also the accessible name of the popover. */
+interface PopoverButton {
+  id: ToolbarPopoverId;
+  icon: string;
+  label: string;
+  /** Text below the icon on touch devices. */
+  shortLabel: string;
+}
+
+const BORDER_LABELS = {
+  label: $localize`:@@editor.toolbar.border:Border`,
+  shortLabel: $localize`:@@editor.toolbar.short.border:Border`,
+};
+const SHADOW_LABELS = {
+  label: $localize`:@@editor.toolbar.shadow:Shadow`,
+  shortLabel: $localize`:@@editor.toolbar.short.shadow:Shadow`,
+};
+const EDIT_SHORT_LABEL = $localize`:@@editor.toolbar.short.edit:Edit`;
+
+/** The popover buttons of each element kind, in display order. */
+const POPOVER_BUTTONS: Readonly<Record<SelectionToolbarKind, readonly PopoverButton[]>> = {
+  photo: [
+    {
+      id: 'photoFrameRatio',
+      icon: 'aspect_ratio',
+      label: $localize`:@@editor.frameRatio.heading:Frame ratio`,
+      shortLabel: $localize`:@@editor.toolbar.short.ratio:Ratio`,
+    },
+    { id: 'photoBorder', icon: 'border_style', ...BORDER_LABELS },
+    { id: 'photoShadow', icon: 'shadow', ...SHADOW_LABELS },
+    {
+      id: 'photoAdjust',
+      icon: 'tune',
+      label: $localize`:@@editor.toolbar.adjust:Adjustments`,
+      shortLabel: $localize`:@@editor.toolbar.short.adjust:Adjust`,
+    },
+  ],
+  text: [
+    {
+      id: 'textEdit',
+      icon: 'edit',
+      label: $localize`:@@editor.toolbar.editText:Edit text`,
+      shortLabel: EDIT_SHORT_LABEL,
+    },
+    {
+      id: 'textOutline',
+      icon: 'format_color_text',
+      label: $localize`:@@editor.toolbar.outline:Outline`,
+      shortLabel: $localize`:@@editor.toolbar.short.outline:Outline`,
+    },
+    { id: 'textShadow', icon: 'shadow', ...SHADOW_LABELS },
+  ],
+  shape: [
+    {
+      id: 'shapeEdit',
+      icon: 'edit',
+      label: $localize`:@@editor.shape.edit:Edit shape`,
+      shortLabel: EDIT_SHORT_LABEL,
+    },
+    { id: 'shapeBorder', icon: 'border_style', ...BORDER_LABELS },
+    { id: 'shapeShadow', icon: 'shadow', ...SHADOW_LABELS },
+  ],
+};
 
 /** The open popover and the toolbar button it is connected to. */
 interface OpenPopover {
@@ -122,10 +186,9 @@ const POPOVER_POSITIONS: ConnectedPosition[] = [
     PhotoShadowSection,
     ShapeBorderSection,
     ShapeEditSection,
-    ShapeShadowSection,
     TextEditSection,
     TextOutlineSection,
-    TextShadowSection,
+    ElementShadowSection,
   ],
   templateUrl: './selection-toolbar.html',
   styleUrl: './selection-toolbar.scss',
@@ -235,6 +298,7 @@ export class SelectionToolbar {
   readonly shapeEditOpened = output<void>();
 
   protected readonly popoverPositions = POPOVER_POSITIONS;
+  protected readonly popoverButtons = POPOVER_BUTTONS;
 
   /** Kind and id of the selected element; changes only when another element is selected. */
   private readonly elementKey = computed(
@@ -261,10 +325,8 @@ export class SelectionToolbar {
   private readonly popoverOverlay = viewChild(CdkConnectedOverlay);
   /** Drag of the popover surface (grip bar). */
   private readonly popoverDrag = viewChild(CdkDrag);
-  /** Origin of the "Edit text" button (text toolbar only). */
-  private readonly editTextOrigin = viewChild<CdkOverlayOrigin>('editTextOrigin');
-  /** Origin of the "Edit shape" button (shape toolbar only). */
-  private readonly editShapeOrigin = viewChild<CdkOverlayOrigin>('editShapeOrigin');
+  /** The popover buttons that are shown (see `originOf`). */
+  private readonly popoverOrigins = viewChildren(CdkOverlayOrigin);
   /** The section of the open "Edit text" popover. */
   private readonly textEditSection = viewChild(TextEditSection);
   /** The text area of the next "Edit text" section gets the focus (popover opened on request). */
@@ -278,7 +340,7 @@ export class SelectionToolbar {
     // request can come before the toolbar is shown, e.g. right after "Add text").
     effect(() => {
       const text = this.text();
-      const origin = this.editTextOrigin();
+      const origin = this.originOf('textEdit');
       const request = this.openTextEditFor();
       if (this.kind() !== 'text' || !text || !origin || request?.id !== text.id) {
         return;
@@ -292,7 +354,7 @@ export class SelectionToolbar {
     // Opens the requested "Edit shape" popover, as for texts.
     effect(() => {
       const shape = this.shape();
-      const origin = this.editShapeOrigin();
+      const origin = this.originOf('shapeEdit');
       const requested = this.openShapeEditFor();
       if (this.kind() !== 'shape' || !shape || !origin || requested !== shape.id) {
         return;
@@ -329,29 +391,16 @@ export class SelectionToolbar {
   }
 
   /** Accessible name of the open popover (its button label). */
-  protected readonly popoverLabel = computed(() => {
-    switch (this.openPopover()?.id) {
-      case 'photoFrameRatio':
-        return this.frameRatioLabel;
-      case 'photoBorder':
-      case 'shapeBorder':
-        return this.borderLabel;
-      case 'photoShadow':
-      case 'textShadow':
-      case 'shapeShadow':
-        return this.shadowLabel;
-      case 'photoAdjust':
-        return this.adjustLabel;
-      case 'textEdit':
-        return this.editTextLabel;
-      case 'textOutline':
-        return this.outlineLabel;
-      case 'shapeEdit':
-        return this.editShapeLabel;
-      default:
-        return null;
-    }
-  });
+  protected readonly popoverLabel = computed(
+    () => POPOVER_BUTTONS[this.kind()].find((button) => this.isOpen(button.id))?.label ?? null,
+  );
+
+  /** The button of a popover; `undefined` while it is not rendered (e.g. for another element kind). */
+  private originOf(id: ToolbarPopoverId): CdkOverlayOrigin | undefined {
+    return this.popoverOrigins().find(
+      ({ elementRef }) => (elementRef.nativeElement as HTMLElement).dataset['popover'] === id,
+    );
+  }
 
   protected isOpen(id: ToolbarPopoverId): boolean {
     return this.openPopover()?.id === id;
@@ -464,10 +513,6 @@ export class SelectionToolbar {
     shape: $localize`:@@editor.shape.toolbar:Selected shape`,
   };
   protected readonly cropLabel = $localize`:@@editor.toolbar.crop:Crop`;
-  protected readonly frameRatioLabel = $localize`:@@editor.frameRatio.heading:Frame ratio`;
-  protected readonly borderLabel = $localize`:@@editor.toolbar.border:Border`;
-  protected readonly shadowLabel = $localize`:@@editor.toolbar.shadow:Shadow`;
-  protected readonly adjustLabel = $localize`:@@editor.toolbar.adjust:Adjustments`;
   protected readonly bringToFrontLabel = $localize`:@@editor.toolbar.bringToFront:Bring to front`;
   protected readonly sendToBackLabel = $localize`:@@editor.toolbar.sendToBack:Send to back`;
   protected readonly useAsBackgroundLabel = $localize`:@@editor.toolbar.useAsBackground:Use as background`;
@@ -476,12 +521,9 @@ export class SelectionToolbar {
   protected readonly isBackgroundLabel = $localize`:@@editor.toolbar.isBackground:Background image`;
   protected readonly duplicateLabel = $localize`:@@editor.toolbar.duplicate:Duplicate (${duplicateShortcutLabel()}:shortcut:)`;
   protected readonly removeFromCanvasLabel = $localize`:@@editor.toolbar.removeFromCanvas:Remove from canvas`;
-  protected readonly editTextLabel = $localize`:@@editor.toolbar.editText:Edit text`;
-  protected readonly outlineLabel = $localize`:@@editor.toolbar.outline:Outline`;
   protected readonly movePopoverLabel = $localize`:@@editor.toolbar.movePopover:Move`;
   protected readonly pickPhotoLabel = $localize`:@@editor.imageFill.pickLabel:Select photo`;
   protected readonly pickPhotoHint = $localize`:@@editor.imageFill.pickActiveHint:Click the photo for the letters (Esc to cancel)`;
-  protected readonly editShapeLabel = $localize`:@@editor.shape.edit:Edit shape`;
   protected readonly pickShapePhotoHint = $localize`:@@editor.shape.pickActiveHint:Click the photo for the shape (Esc to cancel)`;
   protected readonly deleteTextLabel = $localize`:@@editor.toolbar.deleteText:Delete text`;
   protected readonly deleteShapeLabel = $localize`:@@editor.shape.delete:Delete shape`;

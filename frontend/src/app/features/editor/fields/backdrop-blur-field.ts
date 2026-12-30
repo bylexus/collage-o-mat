@@ -1,9 +1,9 @@
 import { booleanAttribute, Component, computed, input, output } from '@angular/core';
 import { FormControl } from '@angular/forms';
-import { MatSliderModule } from '@angular/material/slider';
 import { LengthUnit, toDisplayLength } from '../geometry/length-unit';
 import { controlValue } from './form-signals';
 import { BACKDROP_BLUR_LIMITS } from '../limits';
+import { SliderField } from './slider-field';
 
 /**
  * Slider for the blur behind a transparent colour ("Blur: N mm", 0–10 mm, step 0.5), bound to a
@@ -16,45 +16,35 @@ import { BACKDROP_BLUR_LIMITS } from '../limits';
  */
 @Component({
   selector: 'app-backdrop-blur-field',
-  imports: [MatSliderModule],
+  imports: [SliderField],
   template: `
     @if (behindLetters()) {
-      <span class="slider-label" i18n="@@editor.text.backdropBlur">
-        Blur behind the letters: {{ display() }} {{ lengthUnit().unit }}
-      </span>
-    } @else {
-      <span class="slider-label" i18n="@@editor.color.backdropBlur">
-        Blur: {{ display() }} {{ lengthUnit().unit }}
-      </span>
-    }
-    <mat-slider
-      [min]="limits.min"
-      [max]="limits.max"
-      [step]="limits.step"
-      i18n-aria-label="@@editor.color.backdropBlurAria"
-      aria-label="Blur behind the colour"
-    >
-      <input
-        matSliderThumb
+      <app-slider-field
+        i18n-label="@@editor.text.backdropBlur"
+        label="Blur behind the letters: {{ display() }} {{ lengthUnit().unit }}"
+        i18n-ariaLabel="@@editor.color.backdropBlurAria"
+        ariaLabel="Blur behind the colour"
+        [limits]="limits"
         [value]="value()"
-        (input)="preview($event)"
-        (change)="committed.emit()"
+        (moved)="preview($event)"
+        (committed)="committed.emit()"
       />
-    </mat-slider>
+    } @else {
+      <app-slider-field
+        i18n-label="@@editor.color.backdropBlur"
+        label="Blur: {{ display() }} {{ lengthUnit().unit }}"
+        i18n-ariaLabel="@@editor.color.backdropBlurAria"
+        ariaLabel="Blur behind the colour"
+        [limits]="limits"
+        [value]="value()"
+        (moved)="preview($event)"
+        (committed)="committed.emit()"
+      />
+    }
   `,
   styles: `
     :host {
-      display: flex;
-      flex-direction: column;
-    }
-
-    .slider-label {
-      font: var(--mat-sys-body-medium);
-    }
-
-    mat-slider {
-      width: 100%;
-      margin: 0;
+      display: block;
     }
   `,
 })
@@ -76,8 +66,7 @@ export class BackdropBlurField {
   /** The blur in the display unit for the label. */
   protected readonly display = computed(() => toDisplayLength(this.value(), this.lengthUnit()));
 
-  protected preview(event: Event): void {
-    const blurMm = (event.target as HTMLInputElement).valueAsNumber;
+  protected preview(blurMm: number): void {
     this.control().setValue(blurMm);
     this.value.set(blurMm);
     this.previewed.emit(blurMm);

@@ -38,7 +38,6 @@ import {
   applyShapeBox,
   applyTextBox,
   elementsByZ,
-  sameData,
   sameGeometry,
   sameSceneStructure,
   sameShapeBox,
@@ -59,6 +58,7 @@ import { ElementGesture, TouchGestures } from './touch-gestures';
 import { ViewLayer } from './view-layer';
 import { ViewMotion } from './view-motion';
 import { areaBounds, boxContains, frameBounds, Point, Rect, unionRects } from './viewport';
+import { sameData } from '../../../shared/helpers';
 
 export type { Scene, ScenePhoto, SceneShape, SceneText } from './scene';
 export type { CropModeState } from './crop-mode';

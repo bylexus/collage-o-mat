@@ -74,15 +74,15 @@ sort order, sidebar width and import size after a page reload; import, upload an
 
 ### 3. Duplicate UI code
 
-- [ ] 3.1 One shadow section for text and shape
-- [ ] 3.2 Import dialogs: shared selection bar component; shared logic only if the dialogs become easier to read
-- [ ] 3.3 `app-slider-field`
-- [ ] 3.4 `app-element-fill-fields` for text and shape
-- [ ] 3.5 Popover buttons of the selection toolbar from one list
-- [ ] 3.6 Shared save state of the dialogs
-- [ ] 3.7 Shared form binding of the element sections (a reset must not emit a preview)
-- [ ] 3.8 `fields/`: use `panel-section.scss` and `controlValue`
-- [ ] 3.9 Shared gap/margin fields and shared user limit fields
+- [x] 3.1 One shadow section for text and shape
+- [x] 3.2 Import dialogs: shared selection bar component; shared logic only if the dialogs become easier to read
+- [x] 3.3 `app-slider-field`
+- [x] 3.4 `app-element-fill-fields` for text and shape
+- [x] 3.5 Popover buttons of the selection toolbar from one list
+- [x] 3.6 Shared save state of the dialogs
+- [x] 3.7 Shared form binding of the element sections (a reset must not emit a preview)
+- [x] 3.8 `fields/`: use `panel-section.scss` and `controlValue`
+- [x] 3.9 Shared gap/margin fields and shared user limit fields
 
 **Manual test:** each toolbar popover for photo, text and shape (preview, commit, one undo step per change); the three
 import dialogs; user, connector and passkey dialogs with save and with an error; arrangement settings.

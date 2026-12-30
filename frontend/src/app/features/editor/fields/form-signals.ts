@@ -18,12 +18,13 @@ export function syncFromInput<T>(source: Signal<T>, apply: (value: T) => void): 
 
 /**
  * Signal with the current value of the `FormControl` in `control`. It follows every model change
- * of the control (`setValue`, `patchValue`, `reset`, also with `emitEvent: false`) and a new control
- * instance, independent of change detection. The owner can also write to the signal (`set`) when the
- * field itself writes the control.
+ * of the control (`setValue`, `patchValue`, `reset`, also with `emitEvent: false`), every edit in a
+ * field bound to it, and a new control instance, independent of change detection. The owner can also
+ * write to the signal (`set`) when the field itself writes the control.
  *
- * It uses `FormControl.registerOnChange`, which `setValue` calls for every model-to-view update
- * (only `emitModelToViewChange: false` skips it). There is no public way to unregister, so the
+ * It uses `valueChanges` and `FormControl.registerOnChange`: `valueChanges` misses changes with
+ * `emitEvent: false`, and `registerOnChange` misses edits in a field with the `formControl` directive
+ * (`emitModelToViewChange: false`). There is no public way to unregister, so the
  * callback stays on the control. This is acceptable: a control lives as long as its owner form and
  * the callback only sets a signal. A callback of a control that is no longer the input is ignored.
  *
@@ -32,7 +33,7 @@ export function syncFromInput<T>(source: Signal<T>, apply: (value: T) => void): 
 export function controlValue<T>(control: Signal<FormControl<T>>): WritableSignal<T> {
   const value = linkedSignal(() => control().value);
   const registered = new WeakSet<FormControl<T>>();
-  effect(() => {
+  effect((onCleanup) => {
     const current = control();
     if (!registered.has(current)) {
       registered.add(current);
@@ -42,6 +43,8 @@ export function controlValue<T>(control: Signal<FormControl<T>>): WritableSignal
         }
       });
     }
+    const edits = current.valueChanges.subscribe((next) => value.set(next));
+    onCleanup(() => edits.unsubscribe());
     // The control may have changed between the first read and this effect.
     value.set(current.value);
   });

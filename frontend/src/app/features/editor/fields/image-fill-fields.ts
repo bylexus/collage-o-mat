@@ -2,11 +2,11 @@ import { booleanAttribute, Component, computed, input, output } from '@angular/c
 import { FormControl, FormGroup, NonNullableFormBuilder } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
-import { MatSliderModule } from '@angular/material/slider';
 import type { ImageFillSettings } from '../../../core/models/collage';
 import { IMAGE_FILL_LIMITS } from '../geometry/image-fill';
 import { LengthUnit, toDisplayLength } from '../geometry/length-unit';
 import { controlValue } from './form-signals';
+import { SliderField } from './slider-field';
 
 /** Form group of the image fill values without the photo (see `imageFillFormGroup`). */
 type ImageFillFormGroup = FormGroup<{
@@ -50,7 +50,7 @@ export function imageFillFormGroup(
  */
 @Component({
   selector: 'app-image-fill-fields',
-  imports: [MatButtonModule, MatIconModule, MatSliderModule],
+  imports: [MatButtonModule, MatIconModule, SliderField],
   template: `
     @if (imageUrl(); as url) {
       <div class="image-row">
@@ -87,101 +87,58 @@ export function imageFillFormGroup(
       </p>
     }
     @if (imageUrl()) {
-      <div class="slider">
-        <span class="slider-label" i18n="@@editor.imageFill.zoom">Zoom: {{ zoom() }} ×</span>
-        <mat-slider
-          [min]="limits.zoom.min"
-          [max]="limits.zoom.max"
-          [step]="limits.zoom.step"
-          i18n-aria-label="@@editor.imageFill.zoomAria"
-          aria-label="Zoom"
-        >
-          <input
-            matSliderThumb
-            [value]="zoom()"
-            (input)="preview(group().controls.zoom, $event)"
-            (change)="committed.emit()"
-          />
-        </mat-slider>
-      </div>
-      <div class="slider">
-        <span class="slider-label" i18n="@@editor.imageFill.positionX">
-          Horizontal position: {{ xPercent() }} %
-        </span>
-        <mat-slider
-          [min]="limits.positionPercent.min"
-          [max]="limits.positionPercent.max"
-          [step]="limits.positionPercent.step"
-          [disabled]="!canMove().x"
-          i18n-aria-label="@@editor.imageFill.positionXAria"
-          aria-label="Horizontal position"
-        >
-          <input
-            matSliderThumb
-            [value]="xPercent()"
-            (input)="preview(group().controls.xPercent, $event)"
-            (change)="committed.emit()"
-          />
-        </mat-slider>
-      </div>
-      <div class="slider">
-        <span class="slider-label" i18n="@@editor.imageFill.positionY">
-          Vertical position: {{ yPercent() }} %
-        </span>
-        <mat-slider
-          [min]="limits.positionPercent.min"
-          [max]="limits.positionPercent.max"
-          [step]="limits.positionPercent.step"
-          [disabled]="!canMove().y"
-          i18n-aria-label="@@editor.imageFill.positionYAria"
-          aria-label="Vertical position"
-        >
-          <input
-            matSliderThumb
-            [value]="yPercent()"
-            (input)="preview(group().controls.yPercent, $event)"
-            (change)="committed.emit()"
-          />
-        </mat-slider>
-      </div>
-      <div class="slider">
-        <span class="slider-label" i18n="@@editor.imageFill.opacity">
-          Opacity: {{ opacityPercent() }} %
-        </span>
-        <mat-slider
-          [min]="limits.opacityPercent.min"
-          [max]="limits.opacityPercent.max"
-          [step]="limits.opacityPercent.step"
-          i18n-aria-label="@@editor.imageFill.opacityAria"
-          aria-label="Image opacity"
-        >
-          <input
-            matSliderThumb
-            [value]="opacityPercent()"
-            (input)="preview(group().controls.opacityPercent, $event)"
-            (change)="committed.emit()"
-          />
-        </mat-slider>
-      </div>
-      <div class="slider">
-        <span class="slider-label" i18n="@@editor.imageFill.blur">
-          Photo blur: {{ blur() }} {{ lengthUnit().unit }}
-        </span>
-        <mat-slider
-          [min]="limits.blurMm.min"
-          [max]="limits.blurMm.max"
-          [step]="limits.blurMm.step"
-          i18n-aria-label="@@editor.imageFill.blurAria"
-          aria-label="Photo blur"
-        >
-          <input
-            matSliderThumb
-            [value]="blurMm()"
-            (input)="preview(group().controls.blurMm, $event)"
-            (change)="committed.emit()"
-          />
-        </mat-slider>
-      </div>
+      <app-slider-field
+        i18n-label="@@editor.imageFill.zoom"
+        label="Zoom: {{ zoom() }} ×"
+        i18n-ariaLabel="@@editor.imageFill.zoomAria"
+        ariaLabel="Zoom"
+        [limits]="limits.zoom"
+        [value]="zoom()"
+        (moved)="preview(group().controls.zoom, $event)"
+        (committed)="committed.emit()"
+      />
+      <app-slider-field
+        i18n-label="@@editor.imageFill.positionX"
+        label="Horizontal position: {{ xPercent() }} %"
+        i18n-ariaLabel="@@editor.imageFill.positionXAria"
+        ariaLabel="Horizontal position"
+        [limits]="limits.positionPercent"
+        [value]="xPercent()"
+        [disabled]="!canMove().x"
+        (moved)="preview(group().controls.xPercent, $event)"
+        (committed)="committed.emit()"
+      />
+      <app-slider-field
+        i18n-label="@@editor.imageFill.positionY"
+        label="Vertical position: {{ yPercent() }} %"
+        i18n-ariaLabel="@@editor.imageFill.positionYAria"
+        ariaLabel="Vertical position"
+        [limits]="limits.positionPercent"
+        [value]="yPercent()"
+        [disabled]="!canMove().y"
+        (moved)="preview(group().controls.yPercent, $event)"
+        (committed)="committed.emit()"
+      />
+      <app-slider-field
+        i18n-label="@@editor.imageFill.opacity"
+        label="Opacity: {{ opacityPercent() }} %"
+        i18n-ariaLabel="@@editor.imageFill.opacityAria"
+        ariaLabel="Image opacity"
+        [limits]="limits.opacityPercent"
+        [value]="opacityPercent()"
+        (moved)="preview(group().controls.opacityPercent, $event)"
+        (committed)="committed.emit()"
+      />
+      <app-slider-field
+        i18n-label="@@editor.imageFill.blur"
+        label="Photo blur: {{ blur() }} {{ lengthUnit().unit }}"
+        i18n-ariaLabel="@@editor.imageFill.blurAria"
+        ariaLabel="Photo blur"
+        [limits]="limits.blurMm"
+        [value]="blurMm()"
+        (moved)="preview(group().controls.blurMm, $event)"
+        (committed)="committed.emit()"
+      />
     }
   `,
   styleUrl: './panel-section.scss',
@@ -201,20 +158,6 @@ export function imageFillFormGroup(
 
     .select-button {
       align-self: flex-start;
-    }
-
-    .slider {
-      display: flex;
-      flex-direction: column;
-    }
-
-    .slider-label {
-      font: var(--mat-sys-body-medium);
-    }
-
-    mat-slider {
-      width: 100%;
-      margin: 0;
     }
   `,
 })
@@ -250,8 +193,8 @@ export class ImageFillFields {
   /** The photo blur in the display unit for the label. */
   protected readonly blur = computed(() => toDisplayLength(this.blurMm(), this.lengthUnit()));
 
-  protected preview(control: FormControl<number>, event: Event): void {
-    control.setValue((event.target as HTMLInputElement).valueAsNumber);
+  protected preview(control: FormControl<number>, value: number): void {
+    control.setValue(value);
     this.previewed.emit();
   }
 }

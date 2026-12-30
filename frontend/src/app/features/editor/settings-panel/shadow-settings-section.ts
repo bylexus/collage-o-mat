@@ -64,7 +64,6 @@ export class ShadowSettingsSection {
   );
 
   constructor() {
-    // Reset with events: the shadow fields follow the `enabled` control.
     syncFromInput(this.shadow, (shadow) => this.form.reset(toShadowFormValue(shadow)));
   }
 

@@ -23,6 +23,10 @@ import { controlValue } from './form-signals';
 import { NumberField } from './number-field';
 import { OpacityField } from './opacity-field';
 import { GRADIENT_ANGLE_LIMITS } from '../limits';
+import { SliderField } from './slider-field';
+
+/** Limits of the position sliders (%). */
+const POSITION_LIMITS = { min: 0, max: 100, step: 1 };
 
 /** Form group of a gradient (see `gradientFormGroup`): the same shape as `GradientSettings`. */
 export type GradientFormGroup = FormGroup<{
@@ -77,40 +81,30 @@ export function positionedGradientFormGroup(
  */
 @Component({
   selector: 'app-gradient-position-fields',
-  imports: [MatButtonModule, MatIconModule, MatSliderModule],
+  imports: [MatButtonModule, MatIconModule, MatSliderModule, SliderField],
   template: `
     @let position = controls();
     @if (kind() === 'radial') {
-      <div class="slider">
-        <span class="slider-label" i18n="@@editor.settings.gradientPositionX">
-          Horizontal position: {{ xPercent() }} %
-        </span>
-        <mat-slider min="0" max="100" step="1">
-          <input
-            matSliderThumb
-            i18n-aria-label="@@editor.settings.gradientPositionXAria"
-            aria-label="Horizontal position"
-            [value]="xPercent()"
-            (input)="preview(position.xPercent, $event)"
-            (change)="committed.emit()"
-          />
-        </mat-slider>
-      </div>
-      <div class="slider">
-        <span class="slider-label" i18n="@@editor.settings.gradientPositionY">
-          Vertical position: {{ yPercent() }} %
-        </span>
-        <mat-slider min="0" max="100" step="1">
-          <input
-            matSliderThumb
-            i18n-aria-label="@@editor.settings.gradientPositionYAria"
-            aria-label="Vertical position"
-            [value]="yPercent()"
-            (input)="preview(position.yPercent, $event)"
-            (change)="committed.emit()"
-          />
-        </mat-slider>
-      </div>
+      <app-slider-field
+        i18n-label="@@editor.settings.gradientPositionX"
+        label="Horizontal position: {{ xPercent() }} %"
+        i18n-ariaLabel="@@editor.settings.gradientPositionXAria"
+        ariaLabel="Horizontal position"
+        [limits]="positionLimits"
+        [value]="xPercent()"
+        (moved)="preview(position.xPercent, $event)"
+        (committed)="committed.emit()"
+      />
+      <app-slider-field
+        i18n-label="@@editor.settings.gradientPositionY"
+        label="Vertical position: {{ yPercent() }} %"
+        i18n-ariaLabel="@@editor.settings.gradientPositionYAria"
+        ariaLabel="Vertical position"
+        [limits]="positionLimits"
+        [value]="yPercent()"
+        (moved)="preview(position.yPercent, $event)"
+        (committed)="committed.emit()"
+      />
     }
     <div class="slider">
       <span class="slider-label" i18n="@@editor.settings.gradientTransition">
@@ -123,7 +117,7 @@ export function positionedGradientFormGroup(
           i18n-aria-label="@@editor.settings.gradientStartAria"
           aria-label="Transition start"
           [value]="startPercent()"
-          (input)="preview(position.startPercent, $event)"
+          (input)="preview(position.startPercent, valueOf($event))"
           (change)="committed.emit()"
         />
         <input
@@ -131,7 +125,7 @@ export function positionedGradientFormGroup(
           i18n-aria-label="@@editor.settings.gradientEndAria"
           aria-label="Transition end"
           [value]="endPercent()"
-          (input)="preview(position.endPercent, $event)"
+          (input)="preview(position.endPercent, valueOf($event))"
           (change)="committed.emit()"
         />
       </mat-slider>
@@ -173,6 +167,8 @@ class GradientPositionFields {
   readonly previewed = output<void>();
   readonly committed = output<void>();
 
+  protected readonly positionLimits = POSITION_LIMITS;
+
   /** Values of the controls; follow every model change (see `controlValue`). */
   protected readonly startPercent = controlValue(computed(() => this.controls().startPercent));
   protected readonly endPercent = controlValue(computed(() => this.controls().endPercent));
@@ -205,9 +201,13 @@ class GradientPositionFields {
     });
   }
 
-  protected preview(control: FormControl<number>, event: Event): void {
-    control.setValue((event.target as HTMLInputElement).valueAsNumber);
+  protected preview(control: FormControl<number>, value: number): void {
+    control.setValue(value);
     this.previewed.emit();
+  }
+
+  protected valueOf(event: Event): number {
+    return (event.target as HTMLInputElement).valueAsNumber;
   }
 
   /** Sets the values of the gradient kind in use to their defaults and commits once. */

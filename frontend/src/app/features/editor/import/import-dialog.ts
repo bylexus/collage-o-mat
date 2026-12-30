@@ -1,6 +1,5 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
-import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
@@ -13,6 +12,8 @@ import { errorMessage } from '../../../shared/error-message';
 import { AlbumList } from './album-list';
 import { AssetGrid } from './asset-grid';
 import { readStoredSize, storeSize, supportsOriginalSize } from './import-size';
+import { ImportSelectionBar } from './import-selection-bar';
+import { DialogSave } from '../../../shared/dialog-save';
 
 /** Input of the import dialog. */
 export interface ImportDialogData {
@@ -37,12 +38,12 @@ export interface ImportDialogData {
   selector: 'app-import-dialog',
   imports: [
     MatButtonModule,
-    MatButtonToggleModule,
     MatDialogModule,
     MatIconModule,
     MatProgressSpinnerModule,
     AlbumList,
     AssetGrid,
+    ImportSelectionBar,
   ],
   templateUrl: './import-dialog.html',
   styleUrl: './import-dialog.scss',
@@ -64,8 +65,9 @@ export class ImportDialog {
 
   protected readonly loading = signal(false);
   protected readonly loadError = signal<string | null>(null);
-  protected readonly importing = signal(false);
-  protected readonly importError = signal<string | null>(null);
+  private readonly importState = new DialogSave(this.ref);
+  protected readonly importing = this.importState.saving;
+  protected readonly importError = this.importState.error;
 
   /** Back from the photos to the albums. */
   protected readonly canGoBack = computed(() => this.album() !== null);
@@ -161,7 +163,6 @@ export class ImportDialog {
   }
 
   protected async import(): Promise<void> {
-    const connector = this.connector;
     const selected = this.selectedIds();
     if (selected.size === 0 || this.importing()) {
       return;
@@ -170,16 +171,9 @@ export class ImportDialog {
     const assetIds = this.assets()
       .filter((a) => selected.has(a.id))
       .map((a) => a.id);
-    this.setImporting(true);
-    this.importError.set(null);
-    try {
-      this.ref.close(
-        await this.data.importPhotos({ connectorId: connector.id, assetIds, size: this.size() }),
-      );
-    } catch (err) {
-      this.importError.set(errorMessage(err));
-      this.setImporting(false);
-    }
+    await this.importState.run(() =>
+      this.data.importPhotos({ connectorId: this.connector.id, assetIds, size: this.size() }),
+    );
   }
 
   private loadAssetPage(page: number): void {
@@ -223,10 +217,5 @@ export class ImportDialog {
     this.retryLastLoad = null;
     this.loading.set(false);
     this.loadError.set(null);
-  }
-
-  private setImporting(importing: boolean): void {
-    this.importing.set(importing);
-    this.ref.disableClose = importing;
   }
 }

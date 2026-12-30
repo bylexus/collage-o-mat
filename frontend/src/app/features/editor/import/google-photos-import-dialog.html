@@ -62,51 +62,15 @@
       </div>
     }
     @case ('grid') {
-      <div class="selection-bar">
-        <span class="selection-count" i18n="@@import.assets.selectedCount">
-          {selectedCount(), plural,
-            =0 {No photos selected}
-            =1 {1 photo selected}
-            other {{{ selectedCount() }} photos selected}
-          }
-        </span>
-        <button
-          matButton
-          type="button"
-          [disabled]="importing() || assets().length === 0"
-          (click)="selectAll()"
-          i18n="@@import.assets.selectAll"
-        >
-          Select all
-        </button>
-        <button
-          matButton
-          type="button"
-          [disabled]="importing() || selectedCount() === 0"
-          (click)="selectNone()"
-          i18n="@@import.assets.selectNone"
-        >
-          Select none
-        </button>
-        <span class="size-choice">
-          <span class="size-label" i18n="@@import.size.label">Size</span>
-          <mat-button-toggle-group
-            hideSingleSelectionIndicator
-            [value]="size()"
-            [disabled]="importing()"
-            (change)="setSize($event.value)"
-            i18n-aria-label="@@import.size.ariaLabel"
-            aria-label="Image size"
-          >
-            <mat-button-toggle value="preview" i18n="@@import.size.preview">
-              Preview
-            </mat-button-toggle>
-            <mat-button-toggle value="original" i18n="@@import.size.original">
-              Original
-            </mat-button-toggle>
-          </mat-button-toggle-group>
-        </span>
-      </div>
+      <app-import-selection-bar
+        [selectedCount]="selectedCount()"
+        [empty]="assets().length === 0"
+        [size]="size()"
+        [disabled]="importing()"
+        (selectAll)="selectAll()"
+        (selectNone)="selectNone()"
+        (sizeChange)="setSize($event)"
+      />
       @if (skippedVideos() > 0) {
         <p class="import-message" i18n="@@editor.googlePhotosImport.skippedVideos">
           {skippedVideos(), plural,

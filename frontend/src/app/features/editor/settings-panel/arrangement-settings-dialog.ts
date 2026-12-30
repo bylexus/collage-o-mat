@@ -32,6 +32,7 @@ import { NumberField } from '../fields/number-field';
 import { LengthUnit } from '../geometry/length-unit';
 import { SETTINGS_LIMITS } from '../limits';
 import { firstValueFrom } from 'rxjs';
+import { SpacingFields } from './spacing-fields';
 
 /** Rows and columns (grid), rows per side (center) and the masonry line count: empty (`null`) = computed automatically. */
 const gridCountValidators = limitValidators(SETTINGS_LIMITS.gridCount, { optional: true });
@@ -89,6 +90,7 @@ export interface ArrangementSettingsDialogResult {
     MatSelectModule,
     LengthField,
     NumberField,
+    SpacingFields,
   ],
   templateUrl: './arrangement-settings-dialog.html',
   styles: `

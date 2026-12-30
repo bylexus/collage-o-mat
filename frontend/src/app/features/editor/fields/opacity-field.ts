@@ -1,8 +1,10 @@
 import { Component, computed, input, output } from '@angular/core';
 import { FormControl } from '@angular/forms';
-import { MatSliderModule } from '@angular/material/slider';
 import { colorOpacityPercent, colorRgb, joinColorAlpha } from '../fill';
 import { controlValue } from './form-signals';
+import { SliderField } from './slider-field';
+
+const OPACITY_LIMITS = { min: 0, max: 100, step: 1 };
 
 /**
  * Opacity slider (0–100 %) for the colour string in `control` (`#rrggbb` or `#rrggbbaa`). The slider
@@ -14,37 +16,22 @@ import { controlValue } from './form-signals';
  */
 @Component({
   selector: 'app-opacity-field',
-  imports: [MatSliderModule],
+  imports: [SliderField],
   template: `
-    <span class="slider-label" i18n="@@editor.color.opacity">Opacity: {{ opacity() }} %</span>
-    <mat-slider
-      [min]="0"
-      [max]="100"
-      [step]="1"
-      i18n-aria-label="@@editor.color.opacityAria"
-      aria-label="Opacity"
-    >
-      <input
-        matSliderThumb
-        [value]="opacity()"
-        (input)="preview($event)"
-        (change)="committed.emit()"
-      />
-    </mat-slider>
+    <app-slider-field
+      i18n-label="@@editor.color.opacity"
+      label="Opacity: {{ opacity() }} %"
+      i18n-ariaLabel="@@editor.color.opacityAria"
+      ariaLabel="Opacity"
+      [limits]="limits"
+      [value]="opacity()"
+      (moved)="preview($event)"
+      (committed)="committed.emit()"
+    />
   `,
   styles: `
     :host {
-      display: flex;
-      flex-direction: column;
-    }
-
-    .slider-label {
-      font: var(--mat-sys-body-medium);
-    }
-
-    mat-slider {
-      width: 100%;
-      margin: 0;
+      display: block;
     }
   `,
 })
@@ -54,14 +41,15 @@ export class OpacityField {
   readonly previewed = output<string>();
   readonly committed = output<void>();
 
+  protected readonly limits = OPACITY_LIMITS;
+
   /** Value of the control; follows every model change (see `controlValue`). */
   private readonly value = controlValue(this.control);
 
   /** Opacity (%) of the control value. */
   protected readonly opacity = computed(() => colorOpacityPercent(this.value()));
 
-  protected preview(event: Event): void {
-    const percent = Number((event.target as HTMLInputElement).value);
+  protected preview(percent: number): void {
     const value = joinColorAlpha(colorRgb(this.value()), percent);
     this.control().setValue(value);
     this.value.set(value);
