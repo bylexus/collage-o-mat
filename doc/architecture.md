@@ -338,7 +338,8 @@ One complete collage as a file, for the transfer to another instance. Code:
 `backend/internal/collage/package.go` (format, limits), `package_export.go`,
 `package_import.go`, `package_upload.go`.
 
-- **Format:** ZIP, file name `<collage name>.collageomat` (`PackageFileName`).
+- **Format:** ZIP, file name `<collage name>.collageomat` (`PackageFileName`, same rules as
+  `exportFileName()` in the frontend: lowercase, `_` for each run of whitespace or invalid characters).
 
   | Entry | Content |
   |---|---|

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"collageomat/internal/apperr"
@@ -142,24 +143,39 @@ func errPackageTooLarge() error {
 const maxFileNameBytes = 255
 
 // PackageFileName returns the file name of the package of a collage with the
-// given name: "<name>.collageomat". Characters that are not allowed in file
-// names on common systems are replaced by "_" (like exportFileName in the
-// frontend, features/editor/export/download.ts); a long name is shortened.
+// given name: "<name>.collageomat". The rules are the same as in exportFileName
+// in the frontend (shared/download.ts), change both together: the name is
+// lowercased, each run of whitespace or characters that are not allowed in file
+// names on common systems is replaced by one "_", and "_" at the start and end
+// are removed. An empty name gives "collage". Also, a long name is shortened.
 func PackageFileName(name string) string {
-	base := strings.TrimSpace(strings.Map(func(c rune) rune {
-		if c < 0x20 || c == 0x7f || strings.ContainsRune(`/\:*?"<>|`, c) {
-			return '_'
+	var b strings.Builder
+	inRun := false
+	for _, c := range strings.ToLower(name) {
+		invalid := invalidInFileName(c)
+		switch {
+		case !invalid:
+			b.WriteRune(c)
+		case !inRun:
+			b.WriteByte('_')
 		}
-		return c
-	}, name))
+		inRun = invalid
+	}
+	base := strings.Trim(b.String(), "_")
 	if limit := maxFileNameBytes - len(packageExt); len(base) > limit {
 		for !utf8.RuneStart(base[limit]) {
 			limit--
 		}
-		base = strings.TrimSpace(base[:limit])
+		base = strings.TrimRight(base[:limit], "_")
 	}
 	if base == "" {
 		base = "collage"
 	}
 	return base + packageExt
+}
+
+// invalidInFileName reports if c is whitespace (with U+FEFF, like \s in
+// JavaScript) or not allowed in file names on common systems.
+func invalidInFileName(c rune) bool {
+	return unicode.IsSpace(c) || c == '\ufeff' || c < 0x20 || c == 0x7f || strings.ContainsRune(`/\:*?"<>|`, c)
 }

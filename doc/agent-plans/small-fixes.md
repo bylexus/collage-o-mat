@@ -87,4 +87,11 @@ Tick an item when it is fixed.
 - [ ] **Blur should not be affected by transparency**: If a gradient fill is semi-transparent, and blurred,
       then the blur is also semi-transparent. This should not be the case: The blur should also work in transparent areas.
 - [ ] **New geometric shape: Heart**: a new polygon forming a Heart as geometric shape
-- [ ] **Export package name does not follow same rules as image export**: should follow the same rules.
+- [x] **Export package name does not follow same rules as image export**: should follow the same rules.
+  - Code: `PackageFileName()` in `backend/internal/collage/package.go`
+  - Cause: the package download has a `Content-Disposition` header with the name from `PackageFileName()`. The browser
+    uses this name and not the name from `exportFileName()`. The backend still had the old rules.
+  - Fix: `PackageFileName()` uses the same rules as `exportFileName()`. The limit of 255 bytes stays.
+  - Testing: `TestPackageFileName` (extended), then a manual package export.
+  - Landing page: no change (only the file name changes).
+  - Status: done (reviewed 2026-12-30).

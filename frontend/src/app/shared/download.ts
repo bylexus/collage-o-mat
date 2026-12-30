@@ -12,7 +12,8 @@ export const PACKAGE_EXTENSION = 'collageomat';
 /**
  * File name of an export: `<collage name>.<png|jpg|collageomat>`. The collage name is lowercased;
  * each run of whitespace or invalid characters is replaced by `_`, and underscores at the start and
- * end are removed. An empty name gives `collage`.
+ * end are removed. An empty name gives `collage`. The backend uses the same rules for packages
+ * (`PackageFileName` in `backend/internal/collage/package.go`): change both together.
  */
 export function exportFileName(
   collageName: string,

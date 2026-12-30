@@ -639,16 +639,23 @@ func TestImportStopsOnCancel(t *testing.T) {
 func TestPackageFileName(t *testing.T) {
 	t.Parallel()
 	tests := map[string]struct{ in, want string }{
-		"normal":           {"Ferien 2026 – Öland", "Ferien 2026 – Öland.collageomat"},
+		"normal":           {"Ferien 2026 – Öland", "ferien_2026_–_öland.collageomat"},
+		"run":              {"Demo: Fun", "demo_fun.collageomat"},
+		"outer":            {" _?Demo\u00a0\ufeffFun!: ", "demo_fun!.collageomat"},
+		"own underscores":  {"a__b _ c", "a__b___c.collageomat"},
+		"only invalid":     {"?_/", "collage.collageomat"},
 		"path":             {"../../etc/passwd", ".._.._etc_passwd.collageomat"},
 		"forbidden":        {`a/b\c:d*e?f"g<h>i|j`, "a_b_c_d_e_f_g_h_i_j.collageomat"},
-		"header injection": {"a\r\nSet-Cookie: x\x00\x7f", "a__Set-Cookie_ x__.collageomat"},
+		"header injection": {"a\r\nSet-Cookie: x\x00\x7f", "a_set-cookie_x.collageomat"},
 		"empty":            {"", "collage.collageomat"},
 		"only spaces":      {"  ", "collage.collageomat"},
 		"243 bytes":        {strings.Repeat("a", 243), strings.Repeat("a", 243) + ".collageomat"},
 		"244 bytes":        {strings.Repeat("a", 244), strings.Repeat("a", 243) + ".collageomat"},
 		"cut in a character": {
 			strings.Repeat("a", 242) + "üü", strings.Repeat("a", 242) + ".collageomat",
+		},
+		"cut at a separator": {
+			strings.Repeat("a", 242) + " b", strings.Repeat("a", 242) + ".collageomat",
 		},
 	}
 	for name, tt := range tests {
