@@ -727,11 +727,29 @@ fingers) does not draw in each step (`canvas/view-motion.ts`, `ViewMotion`, used
   movement. `ViewLayer` ignores the draws that Konva requests in the step.
 - 150 ms after the last step, the layer is drawn completely, with the hit canvas (click detection). Nothing is drawn
   during the movement, so new areas at the edge stay empty until then (a draw can take 1 to 2 s on a tablet).
-- This draw (and that of a press) uses the kept blurs if only the view has changed (`ViewLayer.drawsViewOnly`), see
-  [Backdrop blur](#data-model).
+- This draw (and that of a press) uses the kept blurs, see [Backdrop blur](#data-model).
 - A press during the movement draws first, so that the hit canvas fits the visible view.
 - Draws with another cause (element drag, loaded image, new scene), the zoom buttons, "zoom to fit" and a resize are
   not held back. Each draw removes the CSS transform.
+
+### Drag, rotate and resize of an element
+
+`canvas/element-motion.ts` (`ElementMotion`, a `StepPainter` of the layer) draws the steps of a gesture of one photo, text
+or shape (mouse, handles, 2 fingers):
+
+- One bitmap holds all below the element, one all above it. Each step draws only: bitmap, element, bitmap, overlays (helper
+  lines, handles), without the hit canvas. A changed view or other element makes new bitmaps. The end does one complete
+  draw and frees the memory.
+- **Blurred elements above the moved one:** with `ctx.filter` (Chrome, Firefox) each step looks as a complete draw; while
+  the element touches such a backdrop, all above it is drawn live. Without it (Safari), these blurs do not change until the
+  end of the gesture.
+- **Known changes (`canvas/view-layer.ts`, `ViewLayer`):** the layer knows which areas have changed since the last draw
+  (`markChanged`, `markAllChanged`; areas from `visualBounds()` of the views). A draw request without a report counts as
+  "everything has changed". **New code that changes nodes on the page** must thus either request a draw as usual (all blurs are
+  new), or report the areas and use `withoutContentChange`. During a gesture (`stepPainter` set), requests do not count, so
+  other changes must be reported.
+- `CollageRenderer.render` compares the new scene with the last one: a selection makes no new blurs, a changed element only those
+  that it touches.
 
 ### Touch devices
 
@@ -971,8 +989,10 @@ opaque (all colours in use of the border/card fill, or of the text fill and the 
   export and the thumbnail. **Page clamp:** only pixels inside the page (rounded inwards) are read; the
   rest of the area repeats the edge pixels, so the blur does not fade at the page edge and the workspace
   does not leak in. **Live:** computed on every draw that can have new content (a photo moved below updates the glass).
-  Only a draw after a pan or zoom uses the last blur again (`kept`, moved and scaled to the new view), if all of its
-  backdrop was visible when it was made and its resolution is sufficient. The export never does.
+  The editor uses the last blur again (`kept`) if no change below the glass touches its backdrop (`ViewLayer`, see
+  [Drag, rotate and resize of an element](#drag-rotate-and-resize-of-an-element)). After a pan or zoom, it is moved and
+  scaled to the new view, if all of its backdrop was visible when it was made and its resolution is sufficient. The export
+  and the thumbnail never use a kept blur.
 - **Glass shapes:** custom `Shape`s without size and with `listening: false`: `Container.getClientRect`
   skips them and they are not in the hit graph, so bounds, selection box, transformer, snapping, toolbar
   anchor and in-place edit are unchanged. No opacity/shadow, so Konva uses no buffer canvas; they draw

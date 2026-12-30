@@ -14,7 +14,13 @@ import type {
   PhotoProps,
 } from '../../../core/models/photo';
 import type { Shadow } from '../../../core/models/shadow';
-import { BorderLayout, borderLayout, CornersLayout, photoArea } from '../border-geometry';
+import {
+  BorderLayout,
+  borderLayout,
+  CORNER_GAP_RATIO,
+  CornersLayout,
+  photoArea,
+} from '../border-geometry';
 import { fullCrop } from '../geometry/crop';
 import { pageRect } from '../geometry/rect';
 import type { Rect } from '../geometry/rect';
@@ -32,6 +38,7 @@ import { drawnPart, imagePlacement } from './image-placement';
 import type { ImageLayout } from './image-placement';
 import { drawRectShadow } from './rect-shadow';
 import type { Point } from './viewport';
+import { BLUR_REACH, visualBounds } from './visual-bounds';
 
 /** Konva name of the photo groups. */
 const PHOTO_NAME = 'photo';
@@ -46,6 +53,8 @@ const FALLBACK_BORDER = defaultCollageSettings().defaultBorder;
  * not rotated with the frame, same as the photo drop shadow).
  */
 const CORNER_SHADOW = { color: '#000000', opacity: 0.35, blur: 0.08, offset: 0.03 } as const;
+/** How far the photo corners with their shadow stick out of the frame, relative to the leg length. */
+const CORNER_OVERHANG = CORNER_GAP_RATIO + CORNER_SHADOW.offset + CORNER_SHADOW.blur * BLUR_REACH;
 
 /** The photo group that contains the node (or is the node), or `null`. */
 export function photoGroupOf(node: Konva.Node): Konva.Node | null {
@@ -121,8 +130,8 @@ export interface FrameTransform {
  *   with the colour, see `glassFade`). The image covers the inner part, so it shows in
  *   the ring only, tinted by the transparent border fill on top. It covers the drop shadow in
  *   the ring (the photo's own shadow is then not seen through the ring).
- * Both run on every draw, so the glass follows anything that moves below; they are hidden (no
- * cost) when the border has no blur.
+ * Both run on every draw, so the glass follows anything that moves below (the last blur is used again
+ * if nothing has changed there); they are hidden (no cost) when the border has no blur.
  *
  * Frame-local coordinates are mm with the origin at the top-left frame corner (both groups).
  * The outer group is a `FrameGroup`: with photo corners or a rotated / mirrored image its bounds
@@ -156,6 +165,8 @@ export class PhotoView {
   /** Page of the last `update` (the glass uses only pixels inside it); `null` before. */
   private page: PageSize | null = null;
   private source: HTMLImageElement | null = null;
+  /** Props of the last `showProps`. */
+  private props: PhotoProps | null = null;
   /** Frame size in mm of the last `showProps`. */
   private frameWidthMm = 0;
   private frameHeightMm = 0;
@@ -228,6 +239,11 @@ export class PhotoView {
     }
   }
 
+  /** The props that are drawn now (the crop mode can show another crop). */
+  get shownProps(): PhotoProps | null {
+    return this.props;
+  }
+
   /** Frame width and height in mm (as drawn, without a pending transformer scale). */
   get widthMm(): number {
     return this.frameWidthMm;
@@ -258,6 +274,7 @@ export class PhotoView {
   /** Draws frame, crop, adjustment, border and shadow of the props (scale reset to 1). */
   showProps(props: PhotoProps): void {
     const { cxMm, cyMm, widthMm, heightMm, rotationDeg } = props;
+    this.props = props;
     this.group.setAttrs({
       x: cxMm,
       y: cyMm,
@@ -347,6 +364,12 @@ export class PhotoView {
     };
   }
 
+  /** Bounding box (world mm) of all that the photo paints now: frame, shadow, photo corners. */
+  visualBounds(): Rect {
+    const cornerLegMm = this.layout?.corners?.legMm ?? 0;
+    return visualBounds(this.frameBox(), cornerLegMm * CORNER_OVERHANG, this.shadow);
+  }
+
   /** Position, offset and rotation of the group (for overlays that must line up with the frame). */
   frameTransform(): FrameTransform {
     return {
@@ -412,6 +435,9 @@ export class PhotoView {
     const frosted = layout.backdropBlurMm > 0;
     this.backdropCapture.visible(frosted);
     this.backdropGlass.visible(frosted);
+    if (!frosted) {
+      this.backdrop.forget();
+    }
     const fade = frosted && fill !== null ? glassFade(fill.settings) : null;
     this.glassFades = fade !== null;
     if (fill !== null && fade !== null) {

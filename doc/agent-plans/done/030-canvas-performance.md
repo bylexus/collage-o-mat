@@ -2,7 +2,7 @@
 
 **Ticket/Source:** none (request of the developer, 2026-12-30)
 **Branch:** `feature/canvas-performance` (from `main`)
-**Status:** in progress
+**Status:** done
 
 ## Goal
 
@@ -112,7 +112,7 @@ No change: no new feature, only speed.
 ## Steps
 
 ### Step 1 — B: backdrop blur with the browser filter
-- **Status:** implemented, waits for the test of the developer
+- **Status:** done (reviewed 2026-12-30)
 - **What:** as in the concept, only in `canvas/backdrop-blur.ts`.
 - **Acceptance criteria:** blurred borders, shapes and texts look as before, also at the page edge, rotated, zoomed in, and in
   the export. The drag of an element is clearly faster.
@@ -121,7 +121,7 @@ No change: no new feature, only speed.
   (mixed scene 21 ms against 10 ms). Mean difference between the old and new image: below 0.3 %.
 
 ### Step 2 — A: move the bitmap during pan and zoom
-- **Status:** implemented, waits for the test of the developer
+- **Status:** done (reviewed 2026-12-30)
 - **What:** as in the concept: `canvas/view-motion.ts`, used by `StageNavigator` and `CollageRenderer`.
 - **Acceptance criteria:** pan and zoom are smooth and become sharp after the pause. Click, selection, handles, helper lines,
   toolbar, crop mode and resize of the window work as before, also directly after a pan or zoom.
@@ -129,7 +129,7 @@ No change: no new feature, only speed.
   function `viewChange` in `canvas/viewport.ts`. The first version also drew during the movement; step 4 removed that.
 
 ### Step 3 — Benchmark, architecture documentation
-- **Status:** implemented, waits for the test of the developer
+- **Status:** done (reviewed 2026-12-30)
 - **What:** measure again, write the results here, update `doc/architecture.md`.
 - **Notes:** `doc/architecture.md`: new section "Pan and zoom", "Backdrop blur" updated. Real renderer, same scenes as above:
 
@@ -146,7 +146,7 @@ No change: no new feature, only speed.
   crop mode, zoom button, destroy during a movement. Not tested: real collages, export, touch devices, weaker computers.
 
 ### Step 4 — Start of the 2-finger pan on the iPad
-- **Status:** implemented, waits for the test of the developer
+- **Status:** done (reviewed 2026-12-30)
 - **Why:** test of the developer on an iPad: in a heavy collage, a 2-finger pan started only after 1 to 2 s. Cause: the
   second finger always requested a full draw (`CollageRenderer.cancelPress`), and WebKit has no fast blur.
 - **What:** (1) no draw at the second finger if there is nothing to restore; (2) no draws during a movement; (3) a draw after
@@ -157,14 +157,46 @@ No change: no new feature, only speed.
   and a new blur: below 0.1 %. A blurred element that is cut by the canvas edge gets a new blur in each draw, so the gain is
   smaller when zoomed in. Tested by script in WebKit (macOS), Chrome and Firefox, not on an iPad.
 
+### Step 5 — Drag, rotate and resize of one element
+- **Status:** done (reviewed 2026-12-30)
+- **Why:** test of the developer on an iPad: the move of a single photo is very slow, also without own effects. Cause: each step
+  draws the full page with all blurs. Measured per step (mixed scene; now / blurs kept / only bitmap, photo, bitmap):
+  WebKit 171 / 3.8 / 0.6 ms, Chrome 9 / 1.7 / 0.4 ms, Firefox 34 / 23 / 1.2 ms.
+- **What:**
+  1. **Bitmaps:** at the first step of a drag, rotation (handle or 2 fingers) or resize of a photo, text or shape, make one
+     bitmap of all below the element and one of all above it. Each step draws only: bitmap, element, bitmap, overlays (helper
+     lines, handles). No hit canvas in the steps. New bitmaps if the view or other content changes during the gesture. The
+     memory is released at the end.
+  2. **Blur above the moved element** (decision of the developer): *exact* with `ctx.filter` (Chrome, Firefox): if the element
+     touches a blurred element above it, at the start or now, the elements above are drawn live, and only the touched blurs
+     are calculated. *Simple* without it (Safari, iPad): the blurs above do not change until the end of the gesture.
+  3. **Known changes:** a draw knows which parts of the page changed. A blur is kept if no change below it touches its
+     backdrop, and a new blur counts as a change for those above it. All causes that are not known give new blurs everywhere.
+     So the draw at the end calculates only the touched blurs, and a selection calculates none.
+- **Out of scope:** pan of the image in crop mode, drag of helper lines, sliders in the panels.
+- **Acceptance criteria:** drag, rotate and resize start at once, are smooth and end without a block. Stacking order, handles,
+  snapping, helper lines, undo, cancel with a second finger and the blur after the release are correct.
+- **Risk:** an old blur stays on screen if a change is missed. In doubt, the code must calculate a new blur.
+- **Notes:** New files `canvas/view-layer.ts` (`ViewLayer`, moved from `view-motion.ts`), `canvas/element-motion.ts`,
+  `canvas/visual-bounds.ts`. Konva requests draws without a cause, so an unreported request means "everything changed".
+
+  | Mixed scene, ms (before → after) | Chrome | Firefox | WebKit |
+  |---|---|---|---|
+  | Step | 10–11 → 6–8 | 27–29 → 8–23 | 171 → 4–11 |
+  | First step | 11 → 7–10 | 29–31 → 28–33 | 172–175 → 12–18 |
+  | Release | 19–21 → 7–13 | 60–64 → 26–57 | 348 → 21–73 |
+  | Selection | 10 → 3–5 | 30–33 → 23–25 | 175 → 7–9 |
+
+  Tested by script: steps against a complete draw (drag, rotate, resize, 2 fingers); random operations (drag, order, rotation,
+  undo, selection, pan, zoom) against a draw with new blurs: 125 in Chrome, 80 in Firefox, 28 in WebKit, worst 16 px tile
+  2.9 of 255. With the change detection switched off, the same test fails (89 of 255). Not tested: iPad, real collages,
+  export, snapping during a gesture.
+
 ## Further ideas (on hold)
 
-- **C: keep the blur result** also when an element changes, until something below the blurred element changes (step 4 does it
-  for pan and zoom only). Helps the drag of elements in WebKit. Risk: old blur on
-  screen if a change is missed. Large effort.
+- **C: keep the blur result** until something below the element changes. *Done with steps 4 and 5.*
 - **D: shadows as small bitmaps.** Firefox: 22 to 19 ms, with 10 mm blur 38 to 25 ms; little effect in Chrome and WebKit.
-- **F: bitmap of the elements below** a dragged element, so that a drag draws only this bitmap, the element and what is above
-  it. Not measured. Best next step if the drag in Firefox is still too slow.
+- **F: bitmap of the elements below** a dragged element. *Done with step 5.*
 
 ## Open questions
 
@@ -172,6 +204,4 @@ None.
 
 ## Current state / Next action
 
-All steps are implemented on `feature/canvas-performance`, not committed. Next: the developer tests in Chrome, Firefox
-and on the iPad.
-After the approval: status `done`, move this file to `doc/agent-plans/done/`.
+Done. The developer tested and accepted the solution on 2026-12-30. Nothing is open; option D stays an idea.

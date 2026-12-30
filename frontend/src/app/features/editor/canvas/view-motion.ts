@@ -1,5 +1,6 @@
 // Fast pan and zoom of the editor stage. Plain class without Angular; owned by `CollageRenderer`.
-import Konva from 'konva/lib/Core';
+import type Konva from 'konva/lib/Core';
+import type { ViewLayer } from './view-layer';
 import { viewChange, ViewTransform } from './viewport';
 
 /** Konva event namespace of the listeners on the layer. */
@@ -8,51 +9,6 @@ const EVENT_NAMESPACE = '.viewMotion';
 const SETTLE_DELAY_MS = 150;
 /** DOM events of a press; Konva looks for the element below the pointer in each of them. */
 const PRESS_EVENTS = ['pointerdown', 'mousedown', 'touchstart'] as const;
-
-/**
- * Layer that can ignore draw requests, and that knows if only the view has changed since the last
- * draw. Konva requests a draw for each attribute change: a view change alone cannot avoid the draws,
- * but each change of the content is noticed.
- */
-export class ViewLayer extends Konva.Layer {
-  /** True: `batchDraw` does nothing. A draw that was requested before still comes. */
-  holdsDraws = false;
-  /** A draw was requested (and not held back) since the last draw. */
-  private contentChanged = true;
-  private viewOnly = false;
-
-  /**
-   * True during a draw that shows the content of the last draw with another view. What was
-   * calculated from the pixels of the last draw can then be used again (see `BackdropBlur`).
-   */
-  get drawsViewOnly(): boolean {
-    return this.viewOnly;
-  }
-
-  override batchDraw(): this {
-    if (this.holdsDraws) {
-      return this;
-    }
-    this.contentChanged = true;
-    return super.batchDraw();
-  }
-
-  override draw(): this {
-    // Before the draw: a request that comes during the draw is for the next one.
-    this.contentChanged = false;
-    return super.draw();
-  }
-
-  /** Draws at once after a view change whose draw requests were held back. */
-  drawView(): void {
-    this.viewOnly = !this.contentChanged;
-    try {
-      this.draw();
-    } finally {
-      this.viewOnly = false;
-    }
-  }
-}
 
 /**
  * Moves the bitmap of the layer during a pan or zoom, because a full draw in each step is too slow

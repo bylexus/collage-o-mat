@@ -11,11 +11,12 @@ import { ContourPath, shapeRadiusMm, traceContour } from '../geometry/shape-cont
 import type { FrameBox } from '../geometry/transform';
 import { BackdropBlur } from './backdrop-blur';
 import { DRAG_THRESHOLD_PX } from './canvas-theme';
-import { ContourShadow } from './contour-shadow';
+import { ContourShadow, MITER_LIMIT } from './contour-shadow';
 import { fillAttrs, fillPaint } from './fill-attrs';
 import { FrameGroup } from './frame-group';
 import { isLoaded } from './image-cache';
 import { BlurredFill, imageFillAttrs } from './image-pattern';
+import { visualBounds } from './visual-bounds';
 
 /** Konva name of the shape groups. */
 const SHAPE_NAME = 'shape';
@@ -145,6 +146,11 @@ export class ShapeView {
     }
   }
 
+  /** The props that are drawn now. */
+  get shownProps(): ShapeProps | null {
+    return this.props;
+  }
+
   /**
    * Shows the props of the scene; ignored while a gesture changes this shape. `page` limits what a
    * frosted shape shows (only the page, see `BackdropBlur`).
@@ -197,6 +203,12 @@ export class ShapeView {
       heightMm: (this.props?.heightMm ?? 0) * Math.abs(this.group.scaleY()),
       rotationDeg: this.group.rotation(),
     };
+  }
+
+  /** Bounding box (world mm) of all that the shape paints now: contour and shadow. */
+  visualBounds(): Rect {
+    const spreadReach = this.lineJoin() === 'miter' ? MITER_LIMIT : 1;
+    return visualBounds(this.frameBox(), 0, this.props?.shadow ?? null, spreadReach);
   }
 
   /** True if the node is the group or one of its children. */
@@ -258,6 +270,9 @@ export class ShapeView {
     const frosted = this.glassBlurMm > 0;
     this.capture.visible(frosted);
     this.glass.visible(frosted);
+    if (!frosted) {
+      this.backdrop.forget();
+    }
     // A drawn image has one opacity: its glass has the same strength everywhere.
     this.fillFade = frosted && !image ? glassFade(fillWithoutImage(props)) : null;
     this.borderFade = frosted && bordered ? glassFade(border) : null;

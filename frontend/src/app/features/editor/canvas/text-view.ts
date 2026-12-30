@@ -17,6 +17,7 @@ import { isLoaded } from './image-cache';
 import { BlurredFill, imageFillAttrs } from './image-pattern';
 import type { TextBox } from './scene';
 import { imageFillArea, textLayoutAttrs, visibleTextRect } from './text-measure';
+import { visualBounds } from './visual-bounds';
 
 /** Konva name of the text groups. */
 const TEXT_NAME = 'text';
@@ -27,6 +28,8 @@ const FONT_FACE_SIZE_PX = 16;
  * of the Konva box (line height 1, italic and script fonts). Glyph parts outside get no glass.
  */
 const GLYPH_OVERHANG_EM = 0.5;
+/** Like `GLYPH_OVERHANG_EM` for all that a text can paint: large enough for each font. */
+const MAX_GLYPH_OVERHANG_EM = 1;
 /** The text group that contains the node (or is the node), or `null`. */
 export function textGroupOf(node: Konva.Node): Konva.Node | null {
   return node.findAncestor(`.${TEXT_NAME}`, true) ?? null;
@@ -185,6 +188,11 @@ export class TextView {
     }
   }
 
+  /** The props that are drawn now. */
+  get shownProps(): TextProps | null {
+    return this.props;
+  }
+
   /** CSS font face of the drawn text (see `textFontFace`). */
   get fontFace(): string {
     return this.face;
@@ -272,6 +280,8 @@ export class TextView {
     this.glass.visible(this.glassBlurMm > 0);
     if (this.glassBlurMm > 0) {
       this.maskText.setAttrs({ ...layout, strokeWidth, strokeEnabled: outlined });
+    } else {
+      this.backdrop.forget();
     }
     // A drawn image has one opacity: the glass has the same strength everywhere.
     this.fade = this.glassBlurMm > 0 && !image ? glassFade(fillWithoutImage(props)) : null;
@@ -315,6 +325,14 @@ export class TextView {
       ...this.textBox(),
       heightMm: this.text.height() * Math.abs(this.group.scaleY()),
     };
+  }
+
+  /** Bounding box (world mm) of all that the text paints now: letters, outline, shadow. */
+  visualBounds(): Rect {
+    const outline = this.props?.outline;
+    const overhangMm =
+      this.text.fontSize() * MAX_GLYPH_OVERHANG_EM + (outline?.enabled ? outline.widthMm : 0);
+    return visualBounds(this.frameBox(), overhangMm, this.props?.shadow ?? null);
   }
 
   /** True if the node is the group or one of its children. */

@@ -5,7 +5,8 @@ import { Blur } from 'konva/lib/filters/Blur';
 import type { FilterFunction, Node as KonvaNode } from 'konva/lib/Node';
 import { Transform } from 'konva/lib/Util';
 import type { Rect } from '../geometry/rect';
-import { ViewLayer } from './view-motion';
+import { ViewLayer } from './view-layer';
+import { BLUR_REACH } from './visual-bounds';
 
 /**
  * Blur radius in working px that the working resolution of the JavaScript blur aims for (same
@@ -30,7 +31,10 @@ const MAX_BLUR_RADIUS_PX = 180;
 const MIN_KEPT_RADIUS_RATIO = 0.5;
 
 /** Whether the 2D context has `filter` (WebKit, e.g. Safari, has none). */
-const HAS_CANVAS_FILTER = 'filter' in CanvasRenderingContext2D.prototype;
+export const HAS_CANVAS_FILTER = 'filter' in CanvasRenderingContext2D.prototype;
+
+/** Added to the backdrop region of a glass (device px): rounding and anti-aliased edges. */
+const REGION_MARGIN_PX = 3;
 
 /** Working canvas of the filter blur per `target`, so its size stays the same between draws. */
 const filterCanvases = new WeakMap<HTMLCanvasElement, HTMLCanvasElement>();
@@ -50,8 +54,14 @@ interface VisiblePart {
   to: PixelRect;
 }
 
-/** A blurred backdrop that a later draw can use again if only the view has changed. */
+/** A blurred backdrop that a later draw can use again if nothing below the glass has changed. */
 interface KeptBlur {
+  /** The glass it was made for: place, size, page and blur (all in world mm). */
+  glass: readonly number[];
+  /** View and canvas size at that time. */
+  view: readonly number[];
+  /** All of the needed backdrop was visible. If not, the blur is only valid for the same view. */
+  complete: boolean;
   /** Where it was captured (device px at that time). */
   area: PixelRect;
   /** Working px per device px at that time. */
@@ -171,8 +181,7 @@ function filterBlur(
     working = document.createElement('canvas');
     filterCanvases.set(target, working);
   }
-  // 1.5 × radius = 3 sigma: the reach of the Gaussian blur.
-  const margin = Math.ceil(1.5 * radius);
+  const margin = Math.ceil(BLUR_REACH * radius);
   const width = target.width + 2 * margin;
   const height = target.height + 2 * margin;
   if (working.width !== width || working.height !== height) {
@@ -283,9 +292,10 @@ function stackBlur(
  * absolute transform and the canvas pixel ratio), like Konva does for its own buffers
  * (`SceneCanvas._prepareIsolationCanvas`). The working canvas is kept and reused.
  *
- * The blur is the slow part of a draw without the browser filter. So a draw of the editor layer in
- * which only the view has changed (`ViewLayer.drawsViewOnly`) shows the last blur at its new place.
- * Each other draw blurs again, because anything below the glass can have changed.
+ * The blur is the slow part of a draw without the browser filter. So the editor layer uses the last
+ * blur again (after a pan or zoom at its new place) while the glass is the same and no change below it
+ * touches its backdrop (`ViewLayer.hasChangeBelow`). A new blur is itself a change for the glasses
+ * above it. Other layers (export, thumbnail) blur in each draw.
  */
 export class BackdropBlur {
   /** Working canvas with the blurred backdrop; created on the first capture. */
@@ -295,7 +305,7 @@ export class BackdropBlur {
    * blur) and the scale.
    */
   private captured: { source: unknown; area: Rect; scale: number } | null = null;
-  /** What `canvas` holds, if all of the needed backdrop was visible at its capture. */
+  /** What `canvas` holds; `null` if it must not be used again. */
   private kept: KeptBlur | null = null;
   /** Mask canvas of `drawMasked` (visible part of the capture area); created on its first use. */
   private mask: SceneCanvas | null = null;
@@ -306,16 +316,14 @@ export class BackdropBlur {
    * layer coordinates): only pixels inside it are used (see `blurBackdrop`). Reads the axis-aligned
    * device bounding box of `local` (a rotated rect too) plus the blur radius, cut to the canvas plus
    * the radius. Draws nothing. A capture that is not possible (no layer, empty area) is dropped.
-   * Takes the kept blur in place of a new one if only the view has changed.
+   * Takes the kept blur in place of a new one if it is still correct.
    */
   capture(context: Context, node: KonvaNode, local: Rect, page: Rect, blurMm: number): void {
     this.captured = null;
     const layer = node.getLayer();
-    if (!(layer instanceof ViewLayer && layer.drawsViewOnly)) {
-      this.kept = null;
-    }
     const native = context._context;
     if (!layer || !(blurMm > 0)) {
+      this.kept = null;
       return;
     }
     const { a, b, c, d, e, f } = native.getTransform();
@@ -327,11 +335,32 @@ export class BackdropBlur {
       .multiply(node.getAbsoluteTransform().copy().invert())
       .multiply(layer.getAbsoluteTransform());
     const [wa, wb, wc, wd] = worldToDevice.getMatrix();
-    const radiusPx = blurMm * Math.sqrt(Math.abs(wa * wd - wb * wc));
+    const pxPerMm = Math.sqrt(Math.abs(wa * wd - wb * wc));
+    const radiusPx = blurMm * pxPerMm;
     if (!(radiusPx > 0) || !Number.isFinite(radiusPx)) {
+      this.kept = null;
       return;
     }
+    const nodeToWorld = node.getAbsoluteTransform(layer);
+    const glass = [...nodeToWorld.getMatrix(), ...rectValues(local), ...rectValues(page), blurMm];
+    const glassBox = worldBox(nodeToWorld, local);
+    const tracked = layer instanceof ViewLayer ? layer : null;
+    if (tracked) {
+      const reach = BLUR_REACH * blurMm + REGION_MARGIN_PX / pxPerMm;
+      const region = expand(glassBox, reach);
+      tracked.glassRegions.push(region);
+      // Also if the glass is not visible now: the blur must not be used again later.
+      if (tracked.hasChangeBelow(node, region)) {
+        this.kept = null;
+      }
+    } else {
+      this.kept = null;
+    }
+    if (this.kept && !sameValues(this.kept.glass, glass)) {
+      this.kept = null;
+    }
     const { width, height } = native.canvas;
+    const view = [...worldToDevice.getMatrix(), width, height];
     const bitmap: PixelRect = { x: 0, y: 0, width, height };
     const pad = Math.ceil(radiusPx);
     const box = outerBox(nodeToDevice, local);
@@ -342,12 +371,25 @@ export class BackdropBlur {
       // Not visible now; the kept blur stays for the time when the view shows the node again.
       return;
     }
-    if (
-      this.kept &&
-      this.kept.radius >= MIN_KEPT_RADIUS_RATIO * radiusPx * workingScale(radiusPx)
-    ) {
-      this.captured = { source: native.canvas, ...movedBlur(this.kept, worldToDevice) };
+    const { kept } = this;
+    if (kept && sameValues(kept.view, view)) {
+      this.captured = { source: native.canvas, area: kept.area, scale: kept.scale };
       return;
+    }
+    if (
+      kept?.complete &&
+      kept.radius >= MIN_KEPT_RADIUS_RATIO * radiusPx * workingScale(radiusPx)
+    ) {
+      this.captured = { source: native.canvas, ...movedBlur(kept, worldToDevice) };
+      return;
+    }
+    if (tracked && !tracked.allowsNewBlurs) {
+      tracked.blurMissing = true;
+      return;
+    }
+    // After a view change only, the glass looks the same: no change for the glasses above.
+    if (tracked && !kept) {
+      tracked.addDrawnChange(node, glassBox);
     }
     this.kept = null;
     this.canvas ??= document.createElement('canvas');
@@ -356,10 +398,14 @@ export class BackdropBlur {
       this.captured = { source: native.canvas, area, scale };
       // The second condition: beside the page the glass needs no backdrop, but `area` must cover it.
       const needed = intersect(expand(box, pad), pageBox);
-      if (needed && contains(bitmap, needed) && contains(area, box)) {
-        this.kept = { area, scale, radius: radiusPx * scale, worldToDevice };
-      }
+      const complete = needed !== null && contains(bitmap, needed) && contains(area, box);
+      this.kept = { glass, view, complete, area, scale, radius: radiusPx * scale, worldToDevice };
     }
+  }
+
+  /** Call it when the glass is switched off: changes below it are then not noticed any more. */
+  forget(): void {
+    this.kept = null;
   }
 
   /**
@@ -455,6 +501,20 @@ function movedBlur(kept: KeptBlur, worldToDevice: Transform): { area: Rect; scal
     area: { x, y, width: kept.area.width * zoom, height: kept.area.height * zoom },
     scale: kept.scale / zoom,
   };
+}
+
+function sameValues(a: readonly number[], b: readonly number[]): boolean {
+  return a.length === b.length && a.every((value, index) => value === b[index]);
+}
+
+function rectValues({ x, y, width, height }: Rect): number[] {
+  return [x, y, width, height];
+}
+
+/** Axis-aligned bounding box (world mm) of `rect` mapped by `matrix`. */
+function worldBox(matrix: Transform, rect: Rect): Rect {
+  const { minX, minY, maxX, maxY } = mappedBox(matrix, rect);
+  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
 }
 
 /** Axis-aligned bounding box in whole device px (rounded outwards) of `rect` mapped by `matrix`. */

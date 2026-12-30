@@ -214,6 +214,47 @@ export function sameCrop(a: NormalizedRect, b: NormalizedRect): boolean {
   return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 }
 
+/** True if both values hold the same data (plain objects, arrays and simple values). */
+export function sameData(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) {
+    return true;
+  }
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) {
+    return false;
+  }
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  return [...keys].every((key) =>
+    sameData((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]),
+  );
+}
+
+/**
+ * True if the scenes differ at most in the props of single elements, in the selection, the helper
+ * lines and the snap settings: same page, background, defaults, image files, and the same elements in
+ * the same stacking order.
+ */
+export function sameSceneStructure(a: Scene, b: Scene): boolean {
+  return (
+    sameData(a.page, b.page) &&
+    sameData(a.background, b.background) &&
+    sameData(a.defaultBorder, b.defaultBorder) &&
+    sameData(a.defaultShadow, b.defaultShadow) &&
+    sameData(elementsByZ(a).map(elementSource), elementsByZ(b).map(elementSource))
+  );
+}
+
+/** Kind, id and image file of an element: all except its props. */
+function elementSource(element: SceneElement): unknown[] {
+  switch (element.kind) {
+    case 'photo':
+      return [element.kind, element.photo.id, element.photo.url, element.photo.image];
+    case 'text':
+      return [element.kind, element.text.id, element.text.imageFile];
+    case 'shape':
+      return [element.kind, element.shape.id, element.shape.imageFile];
+  }
+}
+
 /** Smallest text box width (mm) the canvas allows. */
 export const MIN_TEXT_WIDTH_MM = 5;
 

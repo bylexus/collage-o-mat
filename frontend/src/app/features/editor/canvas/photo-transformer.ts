@@ -1,10 +1,10 @@
 // Selection handles (rotate, resize) of the selected photo. Plain class without Angular.
-import type Konva from 'konva/lib/Core';
 import type { FrameArea } from '../geometry/resize-box';
 import type { FrameBox } from '../geometry/transform';
 import { FrameTransformer } from './frame-transformer';
 import type { PhotoView } from './photo-view';
 import type { PressGestureTracker } from './press-gesture';
+import type { ViewLayer } from './view-layer';
 
 /** Smallest frame side (mm) the resize handles allow. */
 const MIN_FRAME_SIZE_MM = 5;
@@ -17,6 +17,8 @@ const ASPECT_TOLERANCE = 1e-6;
  * the transform (rotation, resize with Shift).
  */
 export interface PhotoTransformerCallbacks {
+  /** A press on a handle, before the first change. */
+  onTransformStart: (view: PhotoView) => void;
   /** After each pointer move of a transform, with the frame as Konva has scaled/rotated it. */
   onTransform: (view: PhotoView, box: FrameBox, keepAspect: boolean) => void;
   /** Once when the transform ends (also after a press on a handle without movement). */
@@ -32,7 +34,7 @@ export class PhotoTransformer extends FrameTransformer<PhotoView> {
   private snapToPhoto = false;
 
   constructor(
-    layer: Konva.Layer,
+    layer: ViewLayer,
     gestures: PressGestureTracker,
     private readonly callbacks: PhotoTransformerCallbacks,
   ) {
@@ -42,6 +44,11 @@ export class PhotoTransformer extends FrameTransformer<PhotoView> {
   /** True: the photo inside the border snaps to the helper lines; false: the frame. */
   setSnapToPhoto(on: boolean): void {
     this.snapToPhoto = on;
+  }
+
+  protected override transformStarted(view: PhotoView): void {
+    super.transformStarted(view);
+    this.callbacks.onTransformStart(view);
   }
 
   protected override transformed(view: PhotoView): void {

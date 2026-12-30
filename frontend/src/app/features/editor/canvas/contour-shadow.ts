@@ -10,7 +10,7 @@ import { CASTER_FILL, setOffCanvasShadow, shadowGeometry, ShadowGeometry } from 
  * Longest miter as a multiple of half the outline width (the canvas default); sharper tips are cut
  * off.
  */
-const MITER_LIMIT = 10;
+export const MITER_LIMIT = 10;
 
 /** The contour that casts the shadow. */
 export interface ShadowContour {
