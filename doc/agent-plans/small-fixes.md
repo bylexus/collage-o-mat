@@ -73,5 +73,13 @@ Tick an item when it is fixed.
   - Notes: popovers keep a usable size and open below, right or left of the element; the toolbar goes over the side
     panel. `npx ng build` and `git diff --check` passed; the developer approved the result.
 
-- [ ] **Collage deletion: Missing loading spinner**: When deleting a collage in the overview grid, it may take some seconds. During this time, the browser shows no indication.
+- [x] **Collage deletion: Missing loading spinner**: When deleting a collage in the overview grid, it may take some seconds. During this time, the browser shows no indication.
         A loading spinner should be displayed during this time.
+  - Code: `delete()` in `frontend/src/app/features/collages/collages.page.ts`, with `collages.page.{html,scss}`
+  - Decision (2026-12-30): while the delete request runs, an overlay with a spinner and the text "Deleting…" covers the
+    card of this collage and blocks its link and menu. The other cards stay usable. After an error the card is normal again.
+  - Testing: no automated tests (existing frontend strategy). Verify with `npx ng build` in `frontend/` and a manual
+    delete.
+  - Status: done (reviewed 2026-12-30).
+  - Notes: the card shows the overlay while its id is in `deletingIds`. `npx ng build` and `git diff --check` passed; the
+    developer approved the result.

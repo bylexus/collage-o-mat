@@ -90,6 +90,8 @@ export class CollagesPage {
   /** Ids of the collages with a running duplicate request (their Duplicate button is disabled). */
   protected readonly duplicatingIds = signal<ReadonlySet<number>>(new Set());
 
+  /** Ids of the collages with a running delete request (their card shows a spinner and is blocked). */
+  protected readonly deletingIds = signal<ReadonlySet<number>>(new Set());
   /** Ids of the collages with a running package export (their Export button is disabled). */
   protected readonly exportingIds = signal<ReadonlySet<number>>(new Set());
   /**
@@ -228,12 +230,15 @@ export class CollagesPage {
     if (!confirmed) {
       return;
     }
+    this.deletingIds.update((ids) => withId(ids, collage.id, true));
     try {
       await firstValueFrom(this.api.delete(collage.id));
       this.collages.update((list) => list.filter((c) => c.id !== collage.id));
       this.notification.success($localize`:@@collages.deleted:Collage deleted`);
     } catch (err) {
       this.notification.error(errorMessage(err));
+    } finally {
+      this.deletingIds.update((ids) => withId(ids, collage.id, false));
     }
   }
 

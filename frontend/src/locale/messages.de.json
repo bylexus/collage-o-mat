@@ -117,6 +117,7 @@
     "collages.action.duplicate": "Duplizieren",
     "collages.action.exportPackage": "Paket exportieren",
     "collages.action.delete": "Löschen",
+    "collages.deleting": "Wird gelöscht…",
     "collages.sort.nameAsc": "Titel (A–Z)",
     "collages.sort.nameDesc": "Titel (Z–A)",
     "collages.sort.updatedAtDesc": "Letzte Änderung (neueste zuerst)",

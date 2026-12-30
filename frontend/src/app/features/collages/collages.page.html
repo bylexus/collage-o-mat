@@ -102,7 +102,7 @@
             </div>
           }
         </div>
-        <div class="card-body">
+        <div class="card-body" [inert]="deletingIds().has(collage.id)">
           <div class="card-text">
             <a class="collage-link" [routerLink]="['/collages', collage.id]">{{ collage.name }}</a>
             <div class="card-meta">
@@ -166,6 +166,12 @@
             </button>
           </mat-menu>
         </div>
+        @if (deletingIds().has(collage.id)) {
+          <div class="card-busy" role="status">
+            <mat-spinner diameter="40" />
+            <span i18n="@@collages.deleting">Deleting…</span>
+          </div>
+        }
       </article>
     }
   </div>
