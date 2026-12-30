@@ -26,6 +26,7 @@ import {
   SelectionToolbarAnchor,
   selectionToolbarAnchorOf,
 } from './element-anchor';
+import { ElementMotion } from './element-motion';
 import { FontLoader } from './font-loader';
 import { HelperLinesView } from './helper-lines-view';
 import { ImageCache } from './image-cache';
@@ -37,7 +38,9 @@ import {
   applyShapeBox,
   applyTextBox,
   elementsByZ,
+  sameData,
   sameGeometry,
+  sameSceneStructure,
   sameShapeBox,
   sameTextBox,
   Scene,
@@ -53,6 +56,8 @@ import { StageNavigator } from './stage-navigator';
 import { TextTransformer } from './text-transformer';
 import { textGroupOf, TextView } from './text-view';
 import { ElementGesture, TouchGestures } from './touch-gestures';
+import { ViewLayer } from './view-layer';
+import { ViewMotion } from './view-motion';
 import { areaBounds, boxContains, frameBounds, Point, Rect, unionRects } from './viewport';
 
 export type { Scene, ScenePhoto, SceneShape, SceneText } from './scene';
@@ -115,6 +120,10 @@ export interface RendererCallbacks {
  * This class is the only entry point for the owning component; the interactions are delegated:
  *
  * - `StageNavigator`: pan and zoom of the view.
+ * - `ViewMotion`: moves the drawn bitmap during a pan or zoom; the full draw comes after a pause.
+ * - `ViewLayer`: knows what has changed since the last draw, so blurs that are still correct stay. All
+ *   changes made here are reported to it (`changeElement`, `markAllChanged`).
+ * - `ElementMotion`: draws the steps of a drag, rotation or resize of an element without the others.
  * - `TouchGestures`: two fingers move and zoom the view; the second finger cancels what the first
  *   one does (the element goes back, no commit). A turn of two fingers on the selected photo, text
  *   or shape rotates it around its centre (snaps as the rotation handle; not in crop, swap and pick
@@ -152,7 +161,7 @@ export interface RendererCallbacks {
  */
 export class CollageRenderer {
   private readonly stage: Konva.Stage;
-  private readonly layer = new Konva.Layer();
+  private readonly layer = new ViewLayer();
   private readonly background = new PageBackgroundView();
   private readonly helperLines = new HelperLinesView({
     dragPosition: (line, positionMm, event) => this.dragHelperLine(line, positionMm, event),
@@ -172,6 +181,8 @@ export class CollageRenderer {
   );
   private readonly fonts = new FontLoader((face) => this.onFontLoaded(face));
   private readonly gestures: PressGestureTracker;
+  private readonly motion: ViewMotion;
+  private readonly elementMotion: ElementMotion;
   private readonly touchGestures: TouchGestures;
   private readonly navigator: StageNavigator;
   private readonly transformer: PhotoTransformer;
@@ -210,6 +221,8 @@ export class CollageRenderer {
     this.stage.add(this.layer);
     // First stage listener: clears the gesture flag before the others can set it.
     this.gestures = new PressGestureTracker(this.stage);
+    // First listener on the container: a press must find an up-to-date hit canvas.
+    this.motion = new ViewMotion(this.stage, this.layer);
     // Before the navigator: it must not get the presses that belong to a touch gesture.
     this.touchGestures = new TouchGestures(this.stage, {
       gestures: this.gestures,
@@ -220,6 +233,7 @@ export class CollageRenderer {
     });
     this.navigator = new StageNavigator(this.stage, {
       gestures: this.gestures,
+      motion: this.motion,
       contentBounds: () => this.contentBounds(),
       onZoomChange: (zoom) => {
         callbacks.onZoomChange(zoom);
@@ -233,6 +247,7 @@ export class CollageRenderer {
       ignoresPanKey: (point) => this.isResizeHandleAt(point),
     });
     this.transformer = new PhotoTransformer(this.layer, this.gestures, {
+      onTransformStart: (view) => this.elementMotion.begin(view),
       onTransform: (view, box, keepAspect) => {
         this.startElementGesture();
         this.previewFrame(view, box, keepAspect);
@@ -243,6 +258,7 @@ export class CollageRenderer {
       },
     });
     this.textTransformer = new TextTransformer(this.layer, this.gestures, {
+      onTransformStart: (view) => this.elementMotion.begin(view),
       onTransform: (view, box) => {
         this.startElementGesture();
         this.previewTextBox(view, box);
@@ -257,6 +273,7 @@ export class CollageRenderer {
         const form = this.sceneShape(view.id)?.props.form;
         return form ? regularRatio(form) : 1;
       },
+      onTransformStart: (view) => this.elementMotion.begin(view),
       onTransform: (view, box) => {
         this.startElementGesture();
         this.previewShapeBox(view, box);
@@ -270,14 +287,36 @@ export class CollageRenderer {
       onCommit: callbacks.onPhotoChange,
       onStateChange: (state) => this.onCropModeChange(state),
     });
+    this.elementMotion = new ElementMotion(
+      this.layer,
+      new Set([
+        this.helperLines.group,
+        this.transformer.node,
+        this.textTransformer.node,
+        this.shapeTransformer.node,
+      ]),
+    );
     this.stage.on('click tap', (event) => this.onClick(event.target));
     this.stage.on('dblclick dbltap', (event) => this.onDoubleClick(event.target));
   }
 
   /** Draws the scene. The first scene is also zoomed to fit. */
   render(scene: Scene): void {
-    const previousPhotoId = selectedPhotoIdOf(this.scene?.selection ?? null);
+    const previous = this.scene;
     this.scene = scene;
+    // The crop mode shows another crop than the scene, and draws on the page.
+    const comparable = previous !== null && this.cropMode.photoId === null;
+    if (!comparable || !sameSceneStructure(previous, scene)) {
+      this.layer.markAllChanged();
+    }
+    this.layer.withoutContentChange(() =>
+      this.syncScene(scene, selectedPhotoIdOf(previous?.selection ?? null)),
+    );
+    this.endLostGesture();
+  }
+
+  /** Updates all that shows the scene. The changes of the page are reported to the layer. */
+  private syncScene(scene: Scene, previousPhotoId: number | null): void {
     this.syncBackground(scene);
     this.transformer.setSnapTargets(scene.snapTargets);
     this.transformer.setSnapToPhoto(scene.snapToPhoto);
@@ -435,6 +474,7 @@ export class CollageRenderer {
 
   /** Destroys the stage and stops pending image/font loads, timers and listeners. */
   destroy(): void {
+    this.elementMotion.destroy();
     this.cropMode.destroy();
     this.transformer.destroy();
     this.textTransformer.destroy();
@@ -446,6 +486,7 @@ export class CollageRenderer {
     this.shapeViews.clear();
     this.touchGestures.destroy();
     this.navigator.destroy();
+    this.motion.destroy();
     this.stage.destroy();
   }
 
@@ -564,7 +605,9 @@ export class CollageRenderer {
     }
     for (const photo of scene.photos) {
       const view = this.views.get(photo.id) ?? this.createPhoto(photo);
-      view.update(photo.props, scene.defaultBorder, scene.defaultShadow, scene.page);
+      this.changeElement(view, photo.props, () =>
+        view.update(photo.props, scene.defaultBorder, scene.defaultShadow, scene.page),
+      );
     }
   }
 
@@ -584,7 +627,7 @@ export class CollageRenderer {
       const view = this.textViews.get(text.id) ?? this.createText(text);
       const file = text.imageFile;
       view.setImage(file ? this.images.get(file.photoId, file.url) : null);
-      view.update(text.props, scene.page);
+      this.changeElement(view, text.props, () => view.update(text.props, scene.page));
       this.fonts.request(view.fontFace);
     }
   }
@@ -605,7 +648,26 @@ export class CollageRenderer {
       const view = this.shapeViews.get(shape.id) ?? this.createShape(shape);
       const file = shape.imageFile;
       view.setImage(file ? this.images.get(file.photoId, file.url) : null);
-      view.update(shape.props, scene.page);
+      this.changeElement(view, shape.props, () => view.update(shape.props, scene.page));
+    }
+  }
+
+  /**
+   * Runs `change`, which shows `props` on an element, and reports the areas where the element was and
+   * is. Nothing to report if it shows these props already, or in a gesture (see `ElementMotion`).
+   */
+  private changeElement(
+    view: ElementView,
+    props: PhotoProps | TextProps | ShapeProps,
+    change: () => void,
+  ): void {
+    const report = !this.elementMotion.moves(view) && !sameData(view.shownProps, props);
+    if (report) {
+      this.layer.markChanged(view.group, view.visualBounds());
+    }
+    this.layer.withoutContentChange(change);
+    if (report) {
+      this.layer.markChanged(view.group, view.visualBounds());
     }
   }
 
@@ -679,9 +741,17 @@ export class CollageRenderer {
    * frame; in pick mode no element can be moved, the selected element shows only its frame and
    * texts and shapes do not listen; otherwise the selected element has its handles. The helper lines
    * listen in none of these modes (the pointer goes through to what is below). Also restores the
-   * order of the overlays (crop mode, above it the helper lines, on top the handles).
+   * order of the overlays (crop mode, above it the helper lines, on top the handles). Changes the page
+   * only in crop mode.
    */
   private applyInteractionState(): void {
+    if (this.cropMode.photoId !== null) {
+      this.layer.markAllChanged();
+    }
+    this.layer.withoutContentChange(() => this.syncInteractionState());
+  }
+
+  private syncInteractionState(): void {
     const cropping = this.cropMode.photoId !== null;
     const overlays = [...this.textViews.values(), ...this.shapeViews.values()];
     for (const view of [...this.views.values(), ...overlays]) {
@@ -778,6 +848,7 @@ export class CollageRenderer {
       }
     }
     if (view || isBackground || inText || inShape) {
+      this.layer.markAllChanged();
       this.layer.batchDraw();
     }
   }
@@ -792,6 +863,7 @@ export class CollageRenderer {
       }
     }
     if (changed) {
+      this.layer.markAllChanged();
       this.textTransformer.refresh();
       this.layer.batchDraw();
       // A new font can change the text box height.
@@ -886,20 +958,36 @@ export class CollageRenderer {
     }
   }
 
-  /** The drag, rotate or resize has ended (new geometry drawn): shows the toolbar again. */
+  /**
+   * The drag, rotate or resize has ended (the element shows its new geometry): draws all and shows
+   * the toolbar again.
+   */
   private endElementGesture(): void {
+    this.elementMotion.end();
     this.elementGesture = false;
     this.updateToolbarAnchor();
   }
 
   /**
-   * A second finger cancels the press of the first one. Konva has ended its drag or transform (the
-   * commit functions restored the element), so the handles are laid out again here.
+   * Ends the gesture of an element that was removed or is not selected any more: its handles are gone,
+   * so the end is not always reported.
+   */
+  private endLostGesture(): void {
+    const { view } = this.elementMotion;
+    const selection = this.scene?.selection;
+    if (view && (!selection || this.elementView(selection) !== view)) {
+      this.endElementGesture();
+    }
+  }
+
+  /**
+   * A second finger cancels the press of the first one. Konva has already ended its drag or
+   * transform, and the commit functions have restored and drawn the element with its handles. No draw
+   * here: mostly there is nothing to restore, and a full draw would delay the start of the gesture.
    */
   private cancelPress(pointerIds: readonly number[]): void {
     this.navigator.cancelPress(pointerIds);
     this.cropMode.cancelPan(pointerIds);
-    this.applyInteractionState();
   }
 
   /**
@@ -930,6 +1018,7 @@ export class CollageRenderer {
         const view = this.elementView(selection);
         if (view) {
           view.beginGesture();
+          this.elementMotion.begin(view);
           this.startElementGesture();
           this.rotateElement(view, snapRotationDeg(freeDeg), false);
         }
@@ -1115,6 +1204,7 @@ export class CollageRenderer {
   /** A photo move starts: an unselected photo is selected first; scene updates keep the drag position. */
   private onPhotoDragStart(view: PhotoView): void {
     view.beginGesture();
+    this.elementMotion.begin(view);
     this.startElementGesture();
     this.select({ kind: 'photo', id: view.id });
   }
@@ -1155,6 +1245,7 @@ export class CollageRenderer {
   /** A text move starts: an unselected text is selected first; scene updates keep the drag position. */
   private onTextDragStart(view: TextView): void {
     view.beginGesture();
+    this.elementMotion.begin(view);
     this.startElementGesture();
     this.select({ kind: 'text', id: view.id });
   }
@@ -1168,6 +1259,7 @@ export class CollageRenderer {
   /** A shape move starts: an unselected shape is selected first; scene updates keep the position. */
   private onShapeDragStart(view: ShapeView): void {
     view.beginGesture();
+    this.elementMotion.begin(view);
     this.startElementGesture();
     this.select({ kind: 'shape', id: view.id });
   }
@@ -1193,12 +1285,23 @@ export class CollageRenderer {
       return;
     }
     const props = this.touchGestures.cancelling ? shape.props : applyShapeBox(shape.props, box);
-    view.showProps(props);
-    this.shapeTransformer.refresh();
-    this.layer.batchDraw();
+    this.showGestureResult(view, () => {
+      view.showProps(props);
+      this.shapeTransformer.refresh();
+    });
     if (!sameShapeBox(props, shape.props)) {
       this.callbacks.onShapeChange(view.id, props);
     }
+  }
+
+  /** Shows the result of a gesture and lays the handles out again (`show`), then draws. */
+  private showGestureResult(view: ElementView, show: () => void): void {
+    if (!this.elementMotion.moves(view)) {
+      // The motion was ended before (see `endLostGesture`), so the steps are not known.
+      this.layer.markAllChanged();
+    }
+    this.layer.withoutContentChange(show);
+    this.layer.requestDraw();
   }
 
   /** True if a resize handle of the selected photo or shape is at the point (container px). */
@@ -1232,8 +1335,10 @@ export class CollageRenderer {
     const props = this.touchGestures.cancelling
       ? photo.props
       : applyFrameBox(photo.props, box, photo.image, keepAspect);
-    view.showProps(props);
-    this.layer.batchDraw();
+    this.showGestureResult(view, () => {
+      view.showProps(props);
+      this.transformer.refresh();
+    });
     if (!sameGeometry(props, photo.props)) {
       this.callbacks.onPhotoChange(view.id, props);
     }
@@ -1261,9 +1366,10 @@ export class CollageRenderer {
       return;
     }
     const props = this.touchGestures.cancelling ? text.props : applyTextBox(text.props, box);
-    view.showProps(props);
-    this.textTransformer.refresh();
-    this.layer.batchDraw();
+    this.showGestureResult(view, () => {
+      view.showProps(props);
+      this.textTransformer.refresh();
+    });
     if (!sameTextBox(props, text.props)) {
       this.callbacks.onTextChange(view.id, props);
     }

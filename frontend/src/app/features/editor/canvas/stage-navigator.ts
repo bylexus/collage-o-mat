@@ -4,6 +4,8 @@ import type { KonvaEventObject } from 'konva/lib/Node';
 import { primaryModifierKey } from '../platform';
 import { pointInElement } from './pointer';
 import type { PressGestureTracker } from './press-gesture';
+import { viewOf } from './view-motion';
+import type { ViewMotion } from './view-motion';
 import {
   centreOf,
   fitRect,
@@ -38,6 +40,8 @@ const CURSOR_GRABBING = 'grabbing';
 export interface StageNavigatorOptions {
   /** Marks a press that became a pan, so that the following click is ignored. */
   gestures: PressGestureTracker;
+  /** Shows the steps of a continuous pan or zoom without a full draw. */
+  motion: ViewMotion;
   /** Bounds (world mm) that "zoom to fit" shows; `null` while there is nothing to show. */
   contentBounds: () => Rect | null;
   /** Called with the zoom (1 = real size) after each view change. */
@@ -92,6 +96,8 @@ interface PressGesture {
  *   nothing.
  * - Two fingers move and zoom the view (`moveAndZoom`, detected by `TouchGestures`).
  * - Zoom buttons zoom around the view centre.
+ * - Wheel, trackpad, drag and two fingers are continuous movements (`ViewMotion`: drawn sharp after a
+ *   pause); zoom buttons, "zoom to fit" and a resize draw the view at once.
  * - Resize: until the user moves the view (and again after each "zoom to fit") the content is
  *   fitted again; after a manual pan or zoom, the zoom stays and the view centre stays in place.
  */
@@ -175,7 +181,7 @@ export class StageNavigator {
    * `anchor` (container px, the finger centre after the movement).
    */
   moveAndZoom(move: Point, factor: number, anchor: Point): void {
-    this.navigate(zoomBy(panBy(this.view(), move.x, move.y), factor, anchor));
+    this.moveView(zoomBy(panBy(this.view(), move.x, move.y), factor, anchor));
   }
 
   /** Ends the press or pan of one of these pointers; the view stays as it is. */
@@ -199,7 +205,7 @@ export class StageNavigator {
   }
 
   private view(): ViewTransform {
-    return { scale: this.stage.scaleX(), x: this.stage.x(), y: this.stage.y() };
+    return viewOf(this.stage);
   }
 
   private apply(view: ViewTransform): void {
@@ -215,6 +221,11 @@ export class StageNavigator {
     this.apply(view);
   }
 
+  /** One step of a continuous view change made by the user (wheel, drag, 2 fingers). */
+  private moveView(view: ViewTransform): void {
+    this.options.motion.step(() => this.navigate(view));
+  }
+
   private zoomAroundCentre(factor: number): void {
     this.navigate(zoomBy(this.view(), factor, centreOf(this.stage.size())));
   }
@@ -227,14 +238,14 @@ export class StageNavigator {
     const pointer = pointInElement(this.container, event);
     if (event.ctrlKey || event.metaKey) {
       // Trackpad pinch arrives as a wheel event with `ctrlKey`.
-      this.navigate(zoomBy(this.view(), wheelZoomFactor(dy), pointer));
+      this.moveView(zoomBy(this.view(), wheelZoomFactor(dy), pointer));
     } else if (!event.shiftKey && this.options.interceptWheel?.(pointer, dy)) {
       return;
     } else if (event.shiftKey && dx === 0) {
       // Mouse wheel with Shift: browsers that do not swap the axes themselves.
-      this.navigate(panBy(this.view(), -dy, 0));
+      this.moveView(panBy(this.view(), -dy, 0));
     } else {
-      this.navigate(panBy(this.view(), -dx, -dy));
+      this.moveView(panBy(this.view(), -dx, -dy));
     }
   };
 
@@ -306,7 +317,7 @@ export class StageNavigator {
     if (press.touch) {
       return;
     }
-    this.navigate(panBy(this.view(), point.x - press.last.x, point.y - press.last.y));
+    this.moveView(panBy(this.view(), point.x - press.last.x, point.y - press.last.y));
     press.last = point;
   };
 

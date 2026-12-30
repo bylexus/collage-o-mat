@@ -396,14 +396,20 @@ export class CropMode {
     this.notify();
   }
 
-  /** Cancels a running pan of one of these pointers: the crop from before the pan, no commit. */
+  /**
+   * Cancels a running pan of one of these pointers: the crop from before the pan, no commit. A press
+   * that has not moved the crop yet changes nothing (no draw).
+   */
   cancelPan(pointerIds: readonly number[]): void {
     const { session, pan } = this;
     if (!session || !pan || !pointerIds.includes(pan.pointerId)) {
       return;
     }
     this.stopPan();
-    this.restore(session, pan);
+    // Each step of the pan sets a new base (`showCrop`).
+    if (session.base !== pan.startBase) {
+      this.restore(session, pan);
+    }
   }
 
   /** Stops listeners and timers without callbacks (the Konva nodes go with the stage). */

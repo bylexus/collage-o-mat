@@ -7,6 +7,7 @@ import { normalizeRotationDeg } from '../geometry/transform';
 import { primaryModifierKey } from '../platform';
 import { HANDLE_FILL, SELECTION_COLOR, SELECTION_STROKE_PX } from './canvas-theme';
 import type { PressGestureTracker } from './press-gesture';
+import type { ViewLayer } from './view-layer';
 
 /** Angles (degrees) the rotation handle and the rotation with 2 fingers snap to. */
 const ROTATION_SNAPS_DEG = [0, 90, 180, 270];
@@ -36,6 +37,33 @@ export interface SelectionTransformerOptions {
 }
 
 /**
+ * Konva transformer whose own draw requests do not count as a change of the page (see `ViewLayer`):
+ * the handles are above all elements. Konva requests these draws outside the calls of the owner: in
+ * the frame after a change of the element, and after `transformend`.
+ */
+class HandlesTransformer extends Transformer {
+  constructor(
+    private readonly viewLayer: ViewLayer,
+    config: TransformerConfig,
+  ) {
+    super(config);
+  }
+
+  override _update(): void {
+    // Konva calls it in its constructor, too, before the field is set.
+    if (this.viewLayer) {
+      this.viewLayer.withoutContentChange(() => super._update());
+    } else {
+      super._update();
+    }
+  }
+
+  override _removeEvents(event?: unknown): void {
+    this.viewLayer.withoutContentChange(() => super._removeEvents(event));
+  }
+}
+
+/**
  * A `Konva.Transformer` on the selected element with the look and behaviour all element kinds
  * share: rotation handle (snaps at 0/90/180/270°; Alt/Option held: free rotation), no flipping, a minimum box size, handles and
  * border in screen px (same size at any zoom). A transform marks the press as a gesture (no click
@@ -55,7 +83,7 @@ export abstract class SelectionTransformer<V extends TransformableView> {
   protected primaryPressed = false;
 
   constructor(
-    layer: Konva.Layer,
+    layer: ViewLayer,
     private readonly gestures: PressGestureTracker,
     private readonly options: SelectionTransformerOptions,
   ) {
@@ -77,7 +105,7 @@ export abstract class SelectionTransformer<V extends TransformableView> {
     if (options.enabledAnchors) {
       config.enabledAnchors = options.enabledAnchors;
     }
-    this.transformer = new Transformer(config);
+    this.transformer = new HandlesTransformer(layer, config);
     // Konva's `boundBoxFunc` gets no event. The anchor bound function gets the native event of the
     // same pointer move and runs before the rotation snap and `boundBoxFunc`; it only reads the
     // Alt key (rotation snaps off while held), Shift and Cmd/Ctrl, the anchor is not bound.
@@ -92,6 +120,11 @@ export abstract class SelectionTransformer<V extends TransformableView> {
     this.transformer.on('transform', () => this.onTransform());
     this.transformer.on('transformend', () => this.onTransformEnd());
     layer.add(this.transformer);
+  }
+
+  /** The Konva node of the handles. */
+  get node(): Konva.Node {
+    return this.transformer;
   }
 
   /** Shows the handles on a view, or hides them (`null`). */

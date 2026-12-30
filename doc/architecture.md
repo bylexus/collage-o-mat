@@ -718,6 +718,39 @@ the page.
 - **Centre photo** (`center` mode, set as centre, swap): only placed photos count. The setting stays when the
   photo is removed; until it is placed again, the first placed photo (smallest id) is the centre.
 
+### Pan and zoom
+
+A full draw is slow with many shadows and blurred elements. So a continuous movement (wheel, trackpad, drag, 2
+fingers) does not draw in each step (`canvas/view-motion.ts`, `ViewMotion`, used by `StageNavigator`):
+
+- Each step moves the drawn bitmap with a CSS transform of the layer canvas. A zoom is thus not sharp during the
+  movement. `ViewLayer` ignores the draws that Konva requests in the step.
+- 150 ms after the last step, the layer is drawn completely, with the hit canvas (click detection). Nothing is drawn
+  during the movement, so new areas at the edge stay empty until then (a draw can take 1 to 2 s on a tablet).
+- This draw (and that of a press) uses the kept blurs, see [Backdrop blur](#data-model).
+- A press during the movement draws first, so that the hit canvas fits the visible view.
+- Draws with another cause (element drag, loaded image, new scene), the zoom buttons, "zoom to fit" and a resize are
+  not held back. Each draw removes the CSS transform.
+
+### Drag, rotate and resize of an element
+
+`canvas/element-motion.ts` (`ElementMotion`, a `StepPainter` of the layer) draws the steps of a gesture of one photo, text
+or shape (mouse, handles, 2 fingers):
+
+- One bitmap holds all below the element, one all above it. Each step draws only: bitmap, element, bitmap, overlays (helper
+  lines, handles), without the hit canvas. A changed view or other element makes new bitmaps. The end does one complete
+  draw and frees the memory.
+- **Blurred elements above the moved one:** with `ctx.filter` (Chrome, Firefox) each step looks as a complete draw; while
+  the element touches such a backdrop, all above it is drawn live. Without it (Safari), these blurs do not change until the
+  end of the gesture.
+- **Known changes (`canvas/view-layer.ts`, `ViewLayer`):** the layer knows which areas have changed since the last draw
+  (`markChanged`, `markAllChanged`; areas from `visualBounds()` of the views). A draw request without a report counts as
+  "everything has changed". **New code that changes nodes on the page** must thus either request a draw as usual (all blurs are
+  new), or report the areas and use `withoutContentChange`. During a gesture (`stepPainter` set), requests do not count, so
+  other changes must be reported.
+- `CollageRenderer.render` compares the new scene with the last one: a selection makes no new blurs, a changed element only those
+  that it touches.
+
 ### Touch devices
 
 Target: tablets. There is no global "is mobile" switch (an iPad identifies itself as a Mac by default); each part has its
@@ -729,7 +762,8 @@ own check, so the desktop does not change:
 - **Selection toolbar:** with `pointer: coarse`, a short text below each icon (`@@editor.toolbar.short.*`), at most 7 buttons
   in a row. The `aria-label` keeps the full text.
 - **Gestures with 2 fingers** (`canvas/touch-gestures.ts`, `TouchGestures`; only touch pointers):
-  - The second finger cancels what the first one does (drag, handle, helper line, pan) without a commit. It sends a
+  - The second finger cancels what the first one does (drag, handle, helper line, pan) without a commit. If there is nothing
+    to restore, it draws nothing: a full draw would delay the start of the gesture. It sends a
     synthetic `touchcancel` to Konva, because Konva starts one drag for each finger; while `cancelling` is true, the commit
     functions of `CollageRenderer` restore the element.
   - After `DECISION_THRESHOLD_PX`, the largest movement decides (`decide`: move, pinch or twist) until the fingers are
@@ -946,13 +980,19 @@ opaque (all colours in use of the border/card fill, or of the text fill and the 
   it draws. A glass node reads these pixels (`BackdropBlur.capture`, from a custom `Shape` `sceneFunc`),
   blurs them and draws them back (`draw`, or `drawMasked` with a mask), then the transparent colour is
   drawn on top as before. Steps of `blurBackdrop`: copy the area (device px) into a small working canvas,
-  scaled down so the radius is about 16 px (`TARGET_RADIUS_PX`), Konva stack blur (`konva/lib/filters/Blur`,
-  radius 1..180, same as `blurred-image.ts`), draw back scaled up. Device px come from the transform of the
+  scaled down so the radius is about 8 px (`FILTER_TARGET_RADIUS_PX`), blur it with the browser filter
+  (`ctx.filter = 'blur()'`, sigma = radius / 2), draw back scaled up. No pixels are read back, so the blur stays
+  on the GPU if the browser uses it. **Fallback** without `ctx.filter` (Safari, all WebKit): about 16 px
+  (`TARGET_RADIUS_PX`) and the Konva stack blur in JavaScript (`konva/lib/filters/Blur`, radius 1..180, same as
+  `blurred-image.ts`); slow with many blurred elements. Both look nearly the same. Device px come from the transform of the
   native context (zoom, pan, pixel ratio, export scale), so the same code works in the editor, the PNG/JPG
   export and the thumbnail. **Page clamp:** only pixels inside the page (rounded inwards) are read; the
   rest of the area repeats the edge pixels, so the blur does not fade at the page edge and the workspace
-  does not leak in. **Live:** computed on every draw (a photo moved below updates the glass); no cache.
-  `ctx.filter = 'blur()'` is not used (Safari: only behind a flag).
+  does not leak in. **Live:** computed on every draw that can have new content (a photo moved below updates the glass).
+  The editor uses the last blur again (`kept`) if no change below the glass touches its backdrop (`ViewLayer`, see
+  [Drag, rotate and resize of an element](#drag-rotate-and-resize-of-an-element)). After a pan or zoom, it is moved and
+  scaled to the new view, if all of its backdrop was visible when it was made and its resolution is sufficient. The export
+  and the thumbnail never use a kept blur.
 - **Glass shapes:** custom `Shape`s without size and with `listening: false`: `Container.getClientRect`
   skips them and they are not in the hit graph, so bounds, selection box, transformer, snapping, toolbar
   anchor and in-place edit are unchanged. No opacity/shadow, so Konva uses no buffer canvas; they draw
