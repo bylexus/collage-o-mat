@@ -17,22 +17,26 @@ A Photo collage web app inspired by CollageIt! Pro, in Go / Angular.
 * Settings dialog per arrangement mode, quick re-roll with the same settings
 * Random photo order for grid and center mode
 * Swap two photos, set the centre photo
-* Background (color, linear or radial gradient, image)
+* Background (color, linear or radial gradient with adjustable position, image)
 * **Photo borders** for all photos or per photo: colour border, Polaroid card (600 / i-Type, Go, Spectra formats, scaled to the frame), photo corners (album-style triangles)
 * **Gradient fills** (linear, radial) for colour borders, Polaroid cards and texts, with an opacity per colour
 * Border margins, paddings
-* Free placement and rotation
+* Free placement, rotation and resize; the resize can keep the aspect ratio (Shift) or make a square / circle (Cmd / Ctrl)
+* **Duplicate** photos, texts and shapes with one click or Ctrl / Cmd + D
 * **Crop photos inside their frame**: pan, zoom, free rotation with a helper grid (e.g. to level a tilted horizon), 90° turns, horizontal and vertical mirror
 * Photo adjustments (non-destructive): brightness, contrast, colour tint (e.g. sepia, greyscale)
 * Display lengths in mm or px
-* **Magnetic snap grid** to align photos and texts
+* **Magnetic snap grid** to align photos, texts and shapes
 * **Helper lines** (vertical, horizontal) as snap targets: drag them or set an exact position; they also snap to photos, texts and the page; photos snap with their border or, as an option, with the visible photo inside it
 * **Text elements** with 16 bundled fonts
 * **Photo-filled text**: the letters show a photo of the collage (text as a mask), with zoom, position, opacity and photo blur
+* **Geometric shapes**: ovals, polygons and stars, filled with a colour, a gradient or a photo, with border, shadow and background blur
+* **Touch gestures and tablet layout**: move and zoom the view and rotate elements with two fingers, side panel that you can hide
 * Undo/redo and auto-save
 * **Collage list with thumbnails**: card grid with a preview image per collage, updated automatically while you edit; sort by title or last change
 * Duplicate a collage (full, independent copy with all photos and texts)
 * Export final image to png, jpg
+* **Collage packages**: export a complete collage with all photos as one `.collageomat` file and import it on another instance (or in the desktop app)
 * **Storage quota per user**: server-wide default (2 GB) set by the admin, own limit per user; usage shown in the admin user list, on the profile page and per collage
 * **Passkey login** (WebAuthn): sign in with a passkey instead of the password, with or without the username; manage passkeys in the profile; optional "passkey only" mode per user (password login disabled, recovery with `user passwd` or by an admin)
 * **single-binary server**: just deploy one single binary to your server / container!
