@@ -8,6 +8,7 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSliderModule } from '@angular/material/slider';
 import { map } from 'rxjs';
 import { PageSettings } from '../../../core/models/collage';
+import { nextPaint } from '../../../shared/next-paint';
 import { limitValidators } from '../../../shared/number-limits';
 import { NumberField } from '../fields/number-field';
 import { SETTINGS_LIMITS } from '../settings-panel/settings-limits';
@@ -127,6 +128,8 @@ export class ExportDialog {
       if (format === 'package') {
         await this.data.runPackageExport();
       } else {
+        // The rendering blocks the main thread: without the wait the spinner shows too late or never.
+        await nextPaint();
         await this.data.runExport({ format, jpgQuality, dpi });
       }
       this.ref.close(true);

@@ -266,6 +266,7 @@
     "editor.export.pixelSize": " Bildgrösse: {$INTERPOLATION} × {$INTERPOLATION_1} px ",
     "editor.export.dpiHint": " Die DPI gelten nur für diesen Export. Die Einstellung der Collage ändert sich nicht. ",
     "editor.export.cancel": "Abbrechen",
+    "editor.export.exporting": "Wird exportiert…",
     "editor.export.submit": "Exportieren",
     "editor.export.sideLimitError": "Das Bild wäre auf einer Seite grösser als {$maxSide} px. Verringere die DPI.",
     "editor.export.failed": "Der Export ist fehlgeschlagen.",

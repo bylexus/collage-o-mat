@@ -69,8 +69,10 @@
     <button matButton="filled" type="submit" [disabled]="!canExport()">
       @if (exporting()) {
         <mat-spinner class="export-spinner" diameter="18" />
+        <ng-container i18n="@@editor.export.exporting">Exporting…</ng-container>
+      } @else {
+        <ng-container i18n="@@editor.export.submit">Export</ng-container>
       }
-      <ng-container i18n="@@editor.export.submit">Export</ng-container>
     </button>
   </mat-dialog-actions>
 </form>
