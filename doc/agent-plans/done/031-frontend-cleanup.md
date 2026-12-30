@@ -2,7 +2,7 @@
 
 **Ticket/Source:** none (request of the developer, 2026-12-30)
 **Branch:** not decided (the developer decides)
-**Status:** in progress
+**Status:** done
 
 ## Goal
 
