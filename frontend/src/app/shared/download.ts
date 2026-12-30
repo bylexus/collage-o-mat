@@ -1,5 +1,4 @@
 // Browser download of a file. No Angular.
-import type { ExportFormat } from './page-export';
 
 /** File name used when the collage name gives no usable name. */
 const FALLBACK_FILE_NAME = 'collage';
@@ -17,7 +16,7 @@ export const PACKAGE_EXTENSION = 'collageomat';
  */
 export function exportFileName(
   collageName: string,
-  extension: ExportFormat | typeof PACKAGE_EXTENSION,
+  extension: 'png' | 'jpg' | typeof PACKAGE_EXTENSION,
 ): string {
   const base = collageName
     .toLowerCase()

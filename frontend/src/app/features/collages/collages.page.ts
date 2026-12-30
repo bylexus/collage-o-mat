@@ -20,7 +20,7 @@ import { errorMessage } from '../../shared/error-message';
 import { NotificationService } from '../../shared/notification.service';
 import { formatStorageSize } from '../../shared/storage-size';
 import { CollageDialogs } from './collage-dialogs.service';
-import { CollagePackageExport } from './collage-package-export.service';
+import { CollagePackageExport } from '../../shared/collage-package-export.service';
 import { importCollagePackage } from './collage-package-import';
 import { CollageSort, readStoredSort, sortCollages, storeSort } from './collage-sort';
 

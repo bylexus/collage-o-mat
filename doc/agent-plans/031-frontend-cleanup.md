@@ -103,7 +103,7 @@ borders; drag, resize, rotate with mouse and touch; drag speed with many photos 
 
 ### 5. Structure
 
-- [ ] 5.1 `collage-package-export.service` and `download` → `shared/`
+- [x] 5.1 `collage-package-export.service` and `download` → `shared/`
 
 **Manual test:** package export from the collage list and from the editor; PNG and JPG export.
 

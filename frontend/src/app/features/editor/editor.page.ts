@@ -42,7 +42,7 @@ import {
 } from '../../core/models/connector';
 import { ImportResult, isPlaced, photoFileUrl } from '../../core/models/photo';
 import { ToolbarContent } from '../../layout/toolbar-slots';
-import { CollagePackageExport } from '../collages/collage-package-export.service';
+import { CollagePackageExport } from '../../shared/collage-package-export.service';
 import { errorMessage } from '../../shared/error-message';
 import { NotificationService } from '../../shared/notification.service';
 import { resolveCentrePhotoId } from './arrange/arrange';
@@ -51,7 +51,7 @@ import type { HelperLineAnchor, SelectionToolbarAnchor } from './canvas/element-
 import { renderPageImage } from './canvas/page-image-renderer';
 import { EditorStore } from './editor.store';
 import { LengthUnit } from './geometry/length-unit';
-import { downloadBlob, exportFileName } from './export/download';
+import { downloadBlob, exportFileName } from '../../shared/download';
 import { ExportDialog, ExportDialogData } from './export/export-dialog';
 import { ExportError } from './export/page-export';
 import { ImportDialog, ImportDialogData } from './import/import-dialog';

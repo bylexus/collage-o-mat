@@ -1,9 +1,9 @@
 import { inject, Injectable } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
-import { CollageApi } from '../../core/api/collage.api';
-import { DesktopApi } from '../../core/api/desktop.api';
-import { AuthService } from '../../core/auth.service';
-import { downloadUrl, exportFileName, PACKAGE_EXTENSION } from '../editor/export/download';
+import { CollageApi } from '../core/api/collage.api';
+import { DesktopApi } from '../core/api/desktop.api';
+import { AuthService } from '../core/auth.service';
+import { downloadUrl, exportFileName, PACKAGE_EXTENSION } from './download';
 
 /** Largest file name (UTF-8 bytes) that the desktop save route accepts. */
 const DESKTOP_FILE_NAME_MAX_BYTES = 255;
