@@ -109,9 +109,9 @@ borders; drag, resize, rotate with mouse and touch; drag speed with many photos 
 
 ### 6. Efficiency
 
-- [ ] 6.1 One shared cache for adjusted photos (editor, thumbnail, export)
-- [ ] 6.2 The export uses the images that are already loaded
-- [ ] 6.3 Backend `internal/web`: `immutable` for build files with a hash in the name, `no-cache` for `index.html` and
+- [x] 6.1 One shared cache for adjusted photos (editor, thumbnail, export)
+- [x] 6.2 The export uses the images that are already loaded
+- [x] 6.3 Backend `internal/web`: `immutable` for build files with a hash in the name, `no-cache` for `index.html` and
       for files without a hash
 
 **Manual test:** export before and after looks the same; adjusted photos in the thumbnail; cache headers in the browser

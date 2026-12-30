@@ -124,7 +124,7 @@ omitted when empty). The backend stays language-free; the frontend shows a trans
 | `filestore` | `Store`: files in one directory (photos, thumbnails); atomic write (temp file, sync, rename), all access through `os.Root`. `TempStore`: temporary files for large uploads in `<DATA_DIR>/tmp`; `NewTemp` removes the files of an earlier run, so only one instance may use the directory |
 | `config` | `COLLAGEOMAT_*` environment variables (see [development.md](development.md#environment-variables)) |
 | `secretbox` | AES-256-GCM, key = SHA-256(`COLLAGEOMAT_SECRET`) |
-| `web` | Embedded SPA from `internal/web/dist` (filled by `make build` or the Dockerfile) |
+| `web` | Embedded SPA from `internal/web/dist` (filled by `make build` or the Dockerfile). `Cache-Control`: build files with a hash in the name (JS, CSS, `media/`) = `public, max-age=31536000, immutable`; `index.html` and all other files = `no-cache` |
 
 ### Security
 
@@ -936,7 +936,7 @@ Image fill (text letters or a shape as a mask; described here for texts, for sha
 - **Photo selection:** "Select photo" in the text edit popover starts a pick mode (structure as the swap
   mode): a click on a photo sets it and opens the popover again; texts do not block the click. Esc or the
   active toolbar button cancels. A new photo resets zoom and position (opacity and photo blur stay).
-- **Export:** loads the fill images; a fill image that cannot load stops the export (`imageLoad` error).
+- **Export:** uses the images that the canvas has loaded and loads the missing ones; a fill image that cannot load stops the export (`imageLoad` error).
 - **Delete photo:** `imageFill.photoId` of the texts that use it becomes `null` (no undo step), as for the
   page background.
 
@@ -1077,7 +1077,8 @@ of the outer radius). Border and shadow are own values of each shape; there are 
 Photo adjustments: each photo's props can have `adjust` (`brightness`, `contrast` -100..100,
 `tintColor`, `tintStrength` 0..100 %); missing or `null` = none, there is no collage default. They are
 non-destructive: `PhotoView` draws an adjusted copy of the source (`canvas/adjusted-image.ts`, own pixel
-pass, same size as the source, so crop and export work unchanged). `ctx.filter` and Konva filters are not
+pass, same size as the source, so crop and export work unchanged). There is one copy per loaded image
+(`adjustedSource`), shared by editor, thumbnail and export. `ctx.filter` and Konva filters are not
 used (Safari has `ctx.filter` only behind a flag; Konva filters need `cache()` per zoom and DPI). The page
 background image always shows the original photo.
 

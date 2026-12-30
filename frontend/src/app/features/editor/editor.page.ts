@@ -48,7 +48,7 @@ import { NotificationService } from '../../shared/notification.service';
 import { resolveCentrePhotoId } from './arrange/arrange';
 import { EditorCanvas } from './canvas/editor-canvas';
 import type { HelperLineAnchor, SelectionToolbarAnchor } from './canvas/element-anchor';
-import { renderPageImage } from './canvas/page-image-renderer';
+import { PreloadedImages, renderPageImage } from './canvas/page-image-renderer';
 import { EditorStore } from './editor.store';
 import { LengthUnit } from './geometry/length-unit';
 import { downloadBlob, exportFileName } from '../../shared/download';
@@ -391,7 +391,7 @@ export class EditorPage {
       }
     });
     // The thumbnail job draws the images that the canvas has loaded already.
-    this.store.setThumbnailImages(() => this.canvas()?.loadedImages() ?? new Map());
+    this.store.setThumbnailImages(() => this.loadedImages());
     // Editor open: thumbnail check as soon as the canvas has rendered the scene (its image loads
     // have started); if images still load, `imagesSettled` runs it later.
     effect(() => {
@@ -550,6 +550,11 @@ export class EditorPage {
     }
   }
 
+  /** The photo images that the canvas has loaded already (empty without a canvas). */
+  private loadedImages(): PreloadedImages {
+    return this.canvas()?.loadedImages() ?? new Map();
+  }
+
   /**
    * Opens the export dialog; it downloads an image of the committed layout or the collage package.
    */
@@ -562,7 +567,7 @@ export class EditorPage {
     const data: ExportDialogData = {
       page: content.settings.page,
       runExport: async (options) => {
-        const blob = await renderPageImage(content, options);
+        const blob = await renderPageImage(content, options, this.loadedImages());
         const fileName = exportFileName(collage.name, options.format);
         if (this.auth.isDesktop()) {
           // No `<a download>` in the desktop webview: the backend shows the native save dialog and

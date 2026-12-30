@@ -40,9 +40,9 @@ export type PreloadedImages = ReadonlyMap<number, HTMLImageElement>;
 function loadedOrLoad(
   photoId: number,
   url: string,
-  preloaded: PreloadedImages | undefined,
+  preloaded: PreloadedImages,
 ): Promise<HTMLImageElement> {
-  const image = preloaded?.get(photoId);
+  const image = preloaded.get(photoId);
   return image && isLoaded(image) ? Promise.resolve(image) : loadImage(url);
 }
 
@@ -57,7 +57,7 @@ interface SceneImages {
 
 /**
  * Renders the page (only the page area, no selection, no workspace) at `options.dpi` and encodes it
- * as PNG or JPG. Rejects with `ExportError` (`tooLarge`, `browserLimit`, `imageLoad`).
+ * as PNG or JPG. `images` as for `renderThumbnail`. Rejects with `ExportError` (`tooLarge`, `browserLimit`, `imageLoad`).
  *
  * Steps: size check → load the photo images (also of image fills), the bg photo image and the text
  * fonts → draw the scene with the editor's
@@ -68,13 +68,14 @@ interface SceneImages {
 export async function renderPageImage(
   content: ExportContent,
   options: ExportOptions,
+  images: PreloadedImages,
 ): Promise<Blob> {
   const size = exportPixelSize(content.settings.page, options.dpi);
   if (!fitsSideLimit(size)) {
     throw new ExportError('tooLarge', `${size.widthPx} × ${size.heightPx} px is too large`);
   }
   const quality = options.format === 'jpg' ? options.jpgQuality : undefined;
-  return renderScene(content, size, exportMimeType(options.format), quality);
+  return renderScene(content, size, exportMimeType(options.format), quality, images);
 }
 
 /** Longest edge of a thumbnail in px. */
@@ -88,7 +89,7 @@ const THUMBNAIL_JPEG_QUALITY = 0.8;
  * also for the bg photo, e.g. `EditorCanvas.loadedImages()`); they are only drawn. Images that are
  * missing or not loaded are loaded as in the export. Rejects with `ExportError`.
  */
-export function renderThumbnail(content: ExportContent, images?: PreloadedImages): Promise<Blob> {
+export function renderThumbnail(content: ExportContent, images: PreloadedImages): Promise<Blob> {
   const { widthMm, heightMm } = content.settings.page;
   const scale = THUMBNAIL_MAX_EDGE_PX / Math.max(widthMm, heightMm);
   const size: PixelSize = {
@@ -109,7 +110,7 @@ async function renderScene(
   size: PixelSize,
   mimeType: string,
   quality: number | undefined,
-  preloaded?: PreloadedImages,
+  preloaded: PreloadedImages,
 ): Promise<Blob> {
   const scene = exportScene(content);
   // Load first, then allocate the (large) canvas: it is not held while the loads run.
@@ -169,7 +170,7 @@ function photoFiles(scene: Scene): PhotoFile[] {
 /** Loads the source images of the photos; rejects with `ExportError('imageLoad')` on the first failure. */
 async function loadPhotoImages(
   photos: readonly PhotoFile[],
-  preloaded?: PreloadedImages,
+  preloaded: PreloadedImages,
 ): Promise<LoadedImages> {
   const entries = await Promise.all(
     photos.map((photo) =>
@@ -191,7 +192,7 @@ async function loadPhotoImages(
  */
 async function loadBackgroundImage(
   background: SceneBackground,
-  preloaded?: PreloadedImages,
+  preloaded: PreloadedImages,
 ): Promise<HTMLImageElement | null> {
   const file = background.imageFile;
   if (!file) {

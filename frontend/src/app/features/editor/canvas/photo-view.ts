@@ -28,8 +28,7 @@ import type { ImageSize } from '../geometry/transform';
 import { glassFade } from '../fill';
 import { effectiveBorder } from '../photo-border';
 import { effectiveShadow } from '../shadow';
-import { sameData } from '../../../shared/helpers';
-import { adjustedImage, isNeutralAdjust } from './adjusted-image';
+import { adjustedSource } from './adjusted-image';
 import { BackdropBlur } from './backdrop-blur';
 import { ElementView } from './element-view';
 import type { ElementViewEvents } from './element-view';
@@ -98,8 +97,7 @@ export interface FrameTransform {
  * the group. The offset is not rotated with the frame (same light direction for all photos).
  *
  * With an adjustment (`props.adjust`, not neutral) the image is an adjusted copy of the source
- * (`adjustedImage`, same size as the source, so the crop in source px applies unchanged). The copy
- * is kept and only rebuilt when the source or the adjustment values change.
+ * (`adjustedSource`, same size as the source, so the crop in source px applies unchanged).
  *
  * Frosted border (a transparent colour border or Polaroid card with `backdropBlurMm` > 0, see
  * `BorderLayout.backdropBlurMm`): two more custom shapes (`BackdropBlur`, not listening, no
@@ -151,8 +149,6 @@ export class PhotoView extends ElementView<PhotoProps> {
   /** Rotation and mirror of the image inside the frame. */
   private orientation: ImageOrientation = { rotationDeg: 0, mirrored: false };
   private adjust: PhotoAdjust | null = null;
-  /** Last adjusted copy with the source and adjustment it was made from; `null` without one. */
-  private adjusted: AdjustedCopy | null = null;
   private defaultBorder: BorderSettings | null = null;
   private defaultShadow: Shadow | null = null;
   /** Effective shadow of the last `showProps`; `null` if none is drawn. */
@@ -233,9 +229,6 @@ export class PhotoView extends ElementView<PhotoProps> {
 
   /** Sets the source image; it is shown once it has loaded (placeholder colour until then). */
   setImage(image: HTMLImageElement): void {
-    if (image !== this.source) {
-      this.adjusted = null;
-    }
     this.source = image;
     this.applySource();
   }
@@ -429,7 +422,7 @@ export class PhotoView extends ElementView<PhotoProps> {
     // Remove the placeholder colour instead of `fillEnabled(false)`: a disabled fill also removes the
     // shape from Konva's hit graph, and the photo could no longer be clicked.
     this.image.fill(image ? '' : PLACEHOLDER_FILL);
-    const source = image ? this.adjustedSource(image) : undefined;
+    const source = image ? adjustedSource(image, this.adjust) : undefined;
     const { rotationDeg, mirrored } = this.orientation;
     const oriented = image !== null && (rotationDeg !== 0 || mirrored);
     if (oriented) {
@@ -455,22 +448,6 @@ export class PhotoView extends ElementView<PhotoProps> {
       oriented || hasCorners(this.layout?.corners ?? null)
         ? { x: 0, y: 0, width: this.widthMm, height: this.heightMm }
         : null;
-  }
-
-  /**
-   * The loaded source, or its adjusted copy if the adjustment is not neutral. The copy is rebuilt
-   * only when the source or the adjustment changes; it is dropped when the adjustment is neutral.
-   */
-  private adjustedSource(image: HTMLImageElement): HTMLImageElement | HTMLCanvasElement {
-    const adjust = this.adjust;
-    if (!adjust || isNeutralAdjust(adjust)) {
-      this.adjusted = null;
-      return image;
-    }
-    if (this.adjusted?.image !== image || !sameData(this.adjusted.adjust, adjust)) {
-      this.adjusted = { image, adjust, canvas: adjustedImage(image, adjust) };
-    }
-    return this.adjusted.canvas;
   }
 }
 
@@ -498,11 +475,4 @@ function naturalSize(image: HTMLImageElement): ImageSize {
 /** True if the layout has photo corners to draw. */
 function hasCorners(corners: CornersLayout | null): corners is CornersLayout {
   return corners !== null && corners.legMm > 0;
-}
-
-/** An adjusted copy and what it was made from. */
-interface AdjustedCopy {
-  image: HTMLImageElement;
-  adjust: PhotoAdjust;
-  canvas: HTMLCanvasElement;
 }

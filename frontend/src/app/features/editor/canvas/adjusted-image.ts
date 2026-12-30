@@ -1,5 +1,6 @@
 // Adjusted copy of a photo (brightness, contrast, tint). Plain module without Angular.
 import type { PhotoAdjust } from '../../../core/models/photo';
+import { sameData } from '../../../shared/helpers';
 
 /** Luminance weights of R, G and B (Rec. 709), applied to 0..255 channel values. */
 const LUMA_R = 0.2126 / 255;
@@ -9,6 +10,30 @@ const LUMA_B = 0.0722 / 255;
 /** True if the adjustment shows the original image (missing, `null`, or all neutral values). */
 export function isNeutralAdjust(adjust: PhotoAdjust | null | undefined): boolean {
   return !adjust || (adjust.brightness === 0 && adjust.contrast === 0 && adjust.tintStrength === 0);
+}
+
+/** Last adjusted copy of each source image, shared by the editor, the thumbnail and the export. */
+const copies = new WeakMap<HTMLImageElement, { adjust: PhotoAdjust; canvas: HTMLCanvasElement }>();
+
+/**
+ * The loaded image, or its adjusted copy if the adjustment is not neutral. The copy is kept as long
+ * as the image and only rebuilt when the adjustment changes; a neutral adjustment drops it. Only draw
+ * the result, do not change it.
+ */
+export function adjustedSource(
+  image: HTMLImageElement,
+  adjust: PhotoAdjust | null,
+): HTMLImageElement | HTMLCanvasElement {
+  if (!adjust || isNeutralAdjust(adjust)) {
+    copies.delete(image);
+    return image;
+  }
+  let copy = copies.get(image);
+  if (!copy || !sameData(copy.adjust, adjust)) {
+    copy = { adjust, canvas: adjustedImage(image, adjust) };
+    copies.set(image, copy);
+  }
+  return copy.canvas;
 }
 
 /**
@@ -23,7 +48,7 @@ export function isNeutralAdjust(adjust: PhotoAdjust | null | undefined): boolean
  * Alpha is kept. The copy has the source size, so a crop in source pixels applies to it unchanged.
  * A tint colour that is not `#rrggbb` gives no tint.
  */
-export function adjustedImage(image: HTMLImageElement, adjust: PhotoAdjust): HTMLCanvasElement {
+function adjustedImage(image: HTMLImageElement, adjust: PhotoAdjust): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, image.naturalWidth);
   canvas.height = Math.max(1, image.naturalHeight);

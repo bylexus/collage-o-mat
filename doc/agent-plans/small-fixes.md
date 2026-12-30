@@ -87,3 +87,4 @@ Tick an item when it is fixed.
 - [ ] **Blur should not be affected by transparency**: If a gradient fill is semi-transparent, and blurred,
       then the blur is also semi-transparent. This should not be the case: The blur should also work in transparent areas.
 - [ ] **New geometric shape: Heart**: a new polygon forming a Heart as geometric shape
+- [ ] **Export package name does not follow same rules as image export**: should follow the same rules.

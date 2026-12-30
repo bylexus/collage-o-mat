@@ -341,7 +341,7 @@ export class EditorCanvas {
 
   /**
    * The source images that are loaded now (photo id → element, incl. the bg photo); empty before
-   * the renderer exists. Read-only snapshot for `renderThumbnail`.
+   * the renderer exists. Read-only snapshot for `renderPageImage` and `renderThumbnail`.
    */
   loadedImages(): ReadonlyMap<number, HTMLImageElement> {
     return this.renderer()?.loadedImages() ?? new Map();
