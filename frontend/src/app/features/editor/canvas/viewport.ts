@@ -158,6 +158,12 @@ export function keepCentre(view: ViewTransform, oldSize: Size, newSize: Size): V
   return panBy(view, (newSize.width - oldSize.width) / 2, (newSize.height - oldSize.height) / 2);
 }
 
+/** Transform that moves a picture (screen px) drawn with the view `from` to where `to` shows it. */
+export function viewChange(from: ViewTransform, to: ViewTransform): ViewTransform {
+  const scale = to.scale / from.scale;
+  return { scale, x: to.x - from.x * scale, y: to.y - from.y * scale };
+}
+
 /** Centre of a view in screen px. */
 export function centreOf(size: Size): Point {
   return { x: size.width / 2, y: size.height / 2 };

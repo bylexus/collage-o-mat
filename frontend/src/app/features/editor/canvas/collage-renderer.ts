@@ -53,6 +53,7 @@ import { StageNavigator } from './stage-navigator';
 import { TextTransformer } from './text-transformer';
 import { textGroupOf, TextView } from './text-view';
 import { ElementGesture, TouchGestures } from './touch-gestures';
+import { ViewLayer, ViewMotion } from './view-motion';
 import { areaBounds, boxContains, frameBounds, Point, Rect, unionRects } from './viewport';
 
 export type { Scene, ScenePhoto, SceneShape, SceneText } from './scene';
@@ -115,6 +116,7 @@ export interface RendererCallbacks {
  * This class is the only entry point for the owning component; the interactions are delegated:
  *
  * - `StageNavigator`: pan and zoom of the view.
+ * - `ViewMotion`: moves the drawn bitmap during a pan or zoom; the full draw comes after a pause.
  * - `TouchGestures`: two fingers move and zoom the view; the second finger cancels what the first
  *   one does (the element goes back, no commit). A turn of two fingers on the selected photo, text
  *   or shape rotates it around its centre (snaps as the rotation handle; not in crop, swap and pick
@@ -152,7 +154,7 @@ export interface RendererCallbacks {
  */
 export class CollageRenderer {
   private readonly stage: Konva.Stage;
-  private readonly layer = new Konva.Layer();
+  private readonly layer = new ViewLayer();
   private readonly background = new PageBackgroundView();
   private readonly helperLines = new HelperLinesView({
     dragPosition: (line, positionMm, event) => this.dragHelperLine(line, positionMm, event),
@@ -172,6 +174,7 @@ export class CollageRenderer {
   );
   private readonly fonts = new FontLoader((face) => this.onFontLoaded(face));
   private readonly gestures: PressGestureTracker;
+  private readonly motion: ViewMotion;
   private readonly touchGestures: TouchGestures;
   private readonly navigator: StageNavigator;
   private readonly transformer: PhotoTransformer;
@@ -210,6 +213,8 @@ export class CollageRenderer {
     this.stage.add(this.layer);
     // First stage listener: clears the gesture flag before the others can set it.
     this.gestures = new PressGestureTracker(this.stage);
+    // First listener on the container: a press must find an up-to-date hit canvas.
+    this.motion = new ViewMotion(this.stage, this.layer);
     // Before the navigator: it must not get the presses that belong to a touch gesture.
     this.touchGestures = new TouchGestures(this.stage, {
       gestures: this.gestures,
@@ -220,6 +225,7 @@ export class CollageRenderer {
     });
     this.navigator = new StageNavigator(this.stage, {
       gestures: this.gestures,
+      motion: this.motion,
       contentBounds: () => this.contentBounds(),
       onZoomChange: (zoom) => {
         callbacks.onZoomChange(zoom);
@@ -446,6 +452,7 @@ export class CollageRenderer {
     this.shapeViews.clear();
     this.touchGestures.destroy();
     this.navigator.destroy();
+    this.motion.destroy();
     this.stage.destroy();
   }
 
@@ -893,13 +900,13 @@ export class CollageRenderer {
   }
 
   /**
-   * A second finger cancels the press of the first one. Konva has ended its drag or transform (the
-   * commit functions restored the element), so the handles are laid out again here.
+   * A second finger cancels the press of the first one. Konva has already ended its drag or
+   * transform, and the commit functions have restored and drawn the element with its handles. No draw
+   * here: mostly there is nothing to restore, and a full draw would delay the start of the gesture.
    */
   private cancelPress(pointerIds: readonly number[]): void {
     this.navigator.cancelPress(pointerIds);
     this.cropMode.cancelPan(pointerIds);
-    this.applyInteractionState();
   }
 
   /**
@@ -1233,6 +1240,7 @@ export class CollageRenderer {
       ? photo.props
       : applyFrameBox(photo.props, box, photo.image, keepAspect);
     view.showProps(props);
+    this.transformer.refresh();
     this.layer.batchDraw();
     if (!sameGeometry(props, photo.props)) {
       this.callbacks.onPhotoChange(view.id, props);
