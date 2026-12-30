@@ -95,7 +95,7 @@ import dialogs; user, connector and passkey dialogs with save and with an error;
       reference
 - [x] 4.5 Simplify `border-fields.ts`
 - [x] 4.6 One definition each: `naturalLength`, `Point`, `Rect`, URL pattern, adjustment comparison
-- [ ] 4.7 Renderer and views: shared base class and one handler set per element kind. Last, as its own change with its
+- [x] 4.7 Renderer and views: shared base class and one handler set per element kind. Last, as its own change with its
       own manual test, because it touches drag and gestures
 
 **Manual test:** duplicate, delete, copy/paste, restack, swap, undo/redo for all element kinds; old collages with own

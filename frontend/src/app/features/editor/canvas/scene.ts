@@ -159,29 +159,26 @@ function fillImage(
   return { imageFile: { photoId, url: photoFileUrl(collageId, photoId) } };
 }
 
-/** A photo, text or shape of the scene (all share one z scale). */
-type SceneElement =
-  | { kind: 'photo'; photo: ScenePhoto }
-  | { kind: 'text'; text: SceneText }
-  | { kind: 'shape'; shape: SceneShape };
+/** A photo, text or shape of the scene. */
+export type SceneElement = ScenePhoto | SceneText | SceneShape;
+
+/** An element with its kind (all kinds share one z scale). */
+type ElementOfKind =
+  | { kind: 'photo'; element: ScenePhoto }
+  | { kind: 'text'; element: SceneText }
+  | { kind: 'shape'; element: SceneShape };
 
 /**
  * All photos, texts and shapes in drawing order: ascending `props.z` (back to front). Equal z keeps
  * the input order: photos, then shapes, then texts.
  */
-export function elementsByZ(scene: Pick<Scene, 'photos' | 'texts' | 'shapes'>): SceneElement[] {
-  const elements: { z: number; element: SceneElement }[] = [
-    ...scene.photos.map((photo) => ({
-      z: photo.props.z,
-      element: { kind: 'photo', photo } as const,
-    })),
-    ...scene.shapes.map((shape) => ({
-      z: shape.props.z,
-      element: { kind: 'shape', shape } as const,
-    })),
-    ...scene.texts.map((text) => ({ z: text.props.z, element: { kind: 'text', text } as const })),
+export function elementsByZ(scene: Pick<Scene, 'photos' | 'texts' | 'shapes'>): ElementOfKind[] {
+  const elements: ElementOfKind[] = [
+    ...scene.photos.map((element) => ({ kind: 'photo', element }) as const),
+    ...scene.shapes.map((element) => ({ kind: 'shape', element }) as const),
+    ...scene.texts.map((element) => ({ kind: 'text', element }) as const),
   ];
-  return elements.sort((a, b) => a.z - b.z).map(({ element }) => element);
+  return elements.sort((a, b) => a.element.props.z - b.element.props.z);
 }
 
 /**
@@ -190,7 +187,11 @@ export function elementsByZ(scene: Pick<Scene, 'photos' | 'texts' | 'shapes'>): 
  */
 export function sameGeometry(a: PhotoProps, b: PhotoProps): boolean {
   return (
-    sameFrame(a, b) &&
+    a.cxMm === b.cxMm &&
+    a.cyMm === b.cyMm &&
+    a.widthMm === b.widthMm &&
+    a.heightMm === b.heightMm &&
+    a.rotationDeg === b.rotationDeg &&
     sameData(a.crop, b.crop) &&
     sameData(imageOrientation(a), imageOrientation(b))
   );
@@ -212,34 +213,21 @@ export function sameSceneStructure(a: Scene, b: Scene): boolean {
 }
 
 /** Kind, id and image file of an element: all except its props. */
-function elementSource(element: SceneElement): unknown[] {
-  switch (element.kind) {
-    case 'photo':
-      return [element.kind, element.photo.id, element.photo.url, element.photo.image];
-    case 'text':
-      return [element.kind, element.text.id, element.text.imageFile];
-    case 'shape':
-      return [element.kind, element.shape.id, element.shape.imageFile];
-  }
+function elementSource({ kind, element }: ElementOfKind): unknown[] {
+  return kind === 'photo'
+    ? [kind, element.id, element.url, element.image]
+    : [kind, element.id, element.imageFile];
 }
 
 /** Smallest text box width (mm) the canvas allows. */
 export const MIN_TEXT_WIDTH_MM = 5;
-
-/** Centre, width and rotation of a text box as the canvas changes them; the height follows from the text. */
-export interface TextBox {
-  cxMm: number;
-  cyMm: number;
-  widthMm: number;
-  rotationDeg: number;
-}
 
 /**
  * Props of a text after a move, rotation or width change on the canvas: the box values replace
  * the ones of `props` (non-finite values keep the old ones), the width is at least
  * `MIN_TEXT_WIDTH_MM` and the rotation is normalized.
  */
-export function applyTextBox(props: TextProps, box: TextBox): TextProps {
+export function applyTextBox(props: TextProps, box: Omit<FrameBox, 'heightMm'>): TextProps {
   return {
     ...props,
     cxMm: finiteOr(box.cxMm, props.cxMm),
@@ -247,16 +235,6 @@ export function applyTextBox(props: TextProps, box: TextBox): TextProps {
     widthMm: Math.max(MIN_TEXT_WIDTH_MM, finiteOr(box.widthMm, props.widthMm)),
     rotationDeg: normalizeRotationDeg(finiteOr(box.rotationDeg, props.rotationDeg)),
   };
-}
-
-/** True if both props have the same box (centre, width, rotation); all other props are ignored. */
-export function sameTextBox(a: TextProps, b: TextProps): boolean {
-  return (
-    a.cxMm === b.cxMm &&
-    a.cyMm === b.cyMm &&
-    a.widthMm === b.widthMm &&
-    a.rotationDeg === b.rotationDeg
-  );
 }
 
 /** Smallest box side (mm) of a shape on the canvas. */
@@ -276,15 +254,4 @@ export function applyShapeBox(props: ShapeProps, box: FrameBox): ShapeProps {
     heightMm: Math.max(MIN_SHAPE_SIZE_MM, finiteOr(box.heightMm, props.heightMm)),
     rotationDeg: normalizeRotationDeg(finiteOr(box.rotationDeg, props.rotationDeg)),
   };
-}
-
-/** True if both have the same frame (centre, size, rotation); all other props are ignored. */
-export function sameFrame(a: FrameBox, b: FrameBox): boolean {
-  return (
-    a.cxMm === b.cxMm &&
-    a.cyMm === b.cyMm &&
-    a.widthMm === b.widthMm &&
-    a.heightMm === b.heightMm &&
-    a.rotationDeg === b.rotationDeg
-  );
 }

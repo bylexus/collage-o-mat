@@ -3,29 +3,19 @@ import type { Context } from 'konva/lib/Context';
 import Konva from 'konva/lib/Core';
 import { Shape } from 'konva/lib/Shape';
 import { Text as KonvaText } from 'konva/lib/shapes/Text';
-import type { FillSettings, PageSize } from '../../../core/models/collage';
+import type { FillSettings } from '../../../core/models/collage';
 import { TextProps } from '../../../core/models/text';
-import {
-  colorOpacityPercent,
-  fillWithoutImage,
-  glassFade,
-  hasImageFill,
-  isFillTransparent,
-} from '../fill';
+import { colorOpacityPercent, fillWithoutImage, glassFade, isFillTransparent } from '../fill';
 import { clamp } from '../geometry/numbers';
 import { pageRect, Rect } from '../geometry/rect';
-import type { FrameBox } from '../geometry/transform';
 import { BackdropBlur } from './backdrop-blur';
-import { DRAG_THRESHOLD_PX } from './canvas-theme';
+import { FilledElementView } from './element-view';
+import type { ElementViewEvents } from './element-view';
 import { fillAttrs } from './fill-attrs';
-import { isLoaded } from './image-cache';
 import { BlurredFill, imageFillAttrs } from './image-pattern';
-import type { TextBox } from './scene';
 import { imageFillArea, textLayoutAttrs, visibleTextRect } from './text-measure';
 import { visualBounds } from './visual-bounds';
 
-/** Konva name of the text groups. */
-const TEXT_NAME = 'text';
 /** CSS font size of the font face strings (`textFontFace`); any size loads the same face. */
 const FONT_FACE_SIZE_PX = 16;
 /**
@@ -35,11 +25,6 @@ const FONT_FACE_SIZE_PX = 16;
 const GLYPH_OVERHANG_EM = 0.5;
 /** Like `GLYPH_OVERHANG_EM` for all that a text can paint: large enough for each font. */
 const MAX_GLYPH_OVERHANG_EM = 1;
-/** The text group that contains the node (or is the node), or `null`. */
-export function textGroupOf(node: Konva.Node): Konva.Node | null {
-  return node.findAncestor(`.${TEXT_NAME}`, true) ?? null;
-}
-
 /**
  * CSS font shorthand of the font face a text uses (style, weight, family), for
  * `document.fonts.load`. Two texts with the same face give the same string.
@@ -48,17 +33,6 @@ export function textFontFace(props: Pick<TextProps, 'bold' | 'italic' | 'fontFam
   const style = props.italic ? 'italic' : 'normal';
   const weight = props.bold ? 700 : 400;
   return `${style} ${weight} ${FONT_FACE_SIZE_PX}px "${props.fontFamily}"`;
-}
-
-/** Drag events of a text view to its owner. */
-interface TextViewEvents {
-  onDragStart: (view: TextView) => void;
-  /**
-   * After each drag step (Konva has moved the group, before the layer is drawn): the owner may
-   * adjust the position. `event` is the native pointer event of the step.
-   */
-  onDragMove: (view: TextView, event: Event | undefined) => void;
-  onDragEnd: (view: TextView) => void;
 }
 
 /**
@@ -88,8 +62,7 @@ interface TextViewEvents {
  * the text (`BackdropBlur`) and draws it masked to the letters and the full outline stroke (`maskText`,
  * the same layout drawn opaque). `text` and `ring` then draw on top as without blur.
  */
-export class TextView {
-  readonly group: Konva.Group;
+export class TextView extends FilledElementView<TextProps> {
   /** Draws the text; also the layout (wrap, box size) and click area all other code uses. */
   private readonly text: KonvaText;
   /**
@@ -126,29 +99,17 @@ export class TextView {
   /** Strength of a fading glass; `null` = full strength everywhere (or no glass). */
   private fade: FillSettings | null = null;
   private readonly backdrop = new BackdropBlur();
-  /** Blur of the glass in mm (0 = no glass) and the page of the last `update`. */
+  /** Blur of the glass in mm (0 = no glass). */
   private glassBlurMm = 0;
-  private page: PageSize | null = null;
-  /** Props of the last `showProps` (`setImage` and `relayout` apply them again). */
-  private props: TextProps | null = null;
-  /** Loaded image of the image fill (see `setImage`). */
-  private image: HTMLImageElement | null = null;
   /** Last blurred copy of the fill image; `null` while the drawn fill has no blur. */
   private blurred: BlurredFill | null = null;
   private face = '';
-  /** True while a drag or transform changes the group; `update` then keeps the gesture's geometry. */
-  private inGesture = false;
 
-  /** @param events drag events; without them the view is static (not draggable, e.g. the export). */
   constructor(
     readonly id: string,
-    events?: TextViewEvents,
+    events?: ElementViewEvents,
   ) {
-    this.group = new Konva.Group({
-      name: TEXT_NAME,
-      draggable: events !== undefined,
-      dragDistance: DRAG_THRESHOLD_PX,
-    });
+    super({ kind: 'text', id }, events);
     // The outline is drawn first, the fill on top: the outline does not cover the letters.
     this.text = new KonvaText({ wrap: 'word', fillAfterStrokeEnabled: true, lineJoin: 'round' });
     // The ring outline is a stroke only. Its hit area (box + stroke) together with the box of
@@ -186,16 +147,14 @@ export class TextView {
     // The glass first (below the letters); the fill is drawn next and the ring on top: the ring
     // then also covers the text shadow.
     this.group.add(this.glass, this.text, this.ring);
-    if (events) {
-      this.group.on('dragstart', () => events.onDragStart(this));
-      this.group.on('dragmove', (event) => events.onDragMove(this, event.evt));
-      this.group.on('dragend', () => events.onDragEnd(this));
-    }
   }
 
-  /** The props that are drawn now. */
-  get shownProps(): TextProps | null {
-    return this.props;
+  get widthMm(): number {
+    return this.text.width();
+  }
+
+  get heightMm(): number {
+    return this.text.height();
   }
 
   /** CSS font face of the drawn text (see `textFontFace`). */
@@ -203,48 +162,15 @@ export class TextView {
     return this.face;
   }
 
-  /**
-   * Shows the props of the scene; ignored while a gesture changes this text. `page` limits what a
-   * frosted text shows (only the page, see `BackdropBlur`).
-   */
-  update(props: TextProps, page: PageSize): void {
-    this.page = page;
-    if (!this.inGesture) {
-      this.showProps(props);
-    }
-  }
-
-  /**
-   * Sets the source image of the image fill (`null`: none). It is drawn once it has loaded and the
-   * type is `image` with a photo; call again after the load to show it.
-   */
-  setImage(image: HTMLImageElement | null): void {
-    const loaded = image && isLoaded(image) ? image : null;
-    if (loaded === this.image) {
-      return;
-    }
-    this.image = loaded;
-    if (this.props) {
-      this.applyLook(this.props);
-    }
-  }
-
   /** Draws the text with the props (scale reset to 1). */
   showProps(props: TextProps): void {
     this.props = props;
     this.applyLook(props);
-    this.group.setAttrs({
-      x: props.cxMm,
-      y: props.cyMm,
-      scaleX: 1,
-      scaleY: 1,
-      rotation: props.rotationDeg,
-    });
-    this.centreOrigin();
+    this.placeGroup(props);
   }
 
   /** Sets layout, outline, shadow, fill and glass of the nodes; the group is not changed. */
-  private applyLook(props: TextProps): void {
+  protected override applyLook(props: TextProps): void {
     this.face = textFontFace(props);
     const { shadow, outline } = props;
     const layout = textLayoutAttrs(props);
@@ -314,24 +240,6 @@ export class TextView {
     this.centreOrigin();
   }
 
-  /** The box as currently drawn, including a move or transformer scale not yet committed. */
-  textBox(): TextBox {
-    return {
-      cxMm: this.group.x(),
-      cyMm: this.group.y(),
-      widthMm: this.text.width() * Math.abs(this.group.scaleX()),
-      rotationDeg: this.group.rotation(),
-    };
-  }
-
-  /** The box as drawn with its height from the wrapped text (for bounds). */
-  frameBox(): FrameBox {
-    return {
-      ...this.textBox(),
-      heightMm: this.text.height() * Math.abs(this.group.scaleY()),
-    };
-  }
-
   /** Bounding box (world mm) of all that the text paints now: letters, outline, shadow. */
   visualBounds(): Rect {
     const outline = this.props?.outline;
@@ -340,23 +248,8 @@ export class TextView {
     return visualBounds(this.frameBox(), overhangMm, this.props?.shadow ?? null);
   }
 
-  setDraggable(draggable: boolean): void {
-    if (this.group.draggable() !== draggable) {
-      this.group.draggable(draggable);
-    }
-  }
-
-  /** A drag or transform starts: scene updates must not reset the geometry until `endGesture`. */
-  beginGesture(): void {
-    this.inGesture = true;
-  }
-
-  endGesture(): void {
-    this.inGesture = false;
-  }
-
-  destroy(): void {
-    this.group.destroy();
+  override destroy(): void {
+    super.destroy();
     this.maskText.destroy();
     this.fadeText.destroy();
     this.fadeEraser.destroy();
@@ -395,11 +288,6 @@ export class TextView {
     });
   }
 
-  /** The image the letters are filled with, or `null` (other type, no photo, not loaded). */
-  private drawnImage(props: TextProps): HTMLImageElement | null {
-    return hasImageFill(props) ? this.image : null;
-  }
-
   /**
    * Sets the fill of `text` and the strength of a fading glass; call after the layout attributes (a
    * gradient and an image depend on the wrap).
@@ -431,10 +319,5 @@ export class TextView {
     const { attrs, blurred } = imageFillAttrs(props, image, area, this.blurred);
     this.blurred = blurred;
     this.text.setAttrs(attrs);
-  }
-
-  /** Puts the group origin at the box centre (rotation around the centre). */
-  private centreOrigin(): void {
-    this.group.offset({ x: this.text.width() / 2, y: this.text.height() / 2 });
   }
 }

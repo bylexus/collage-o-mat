@@ -732,6 +732,17 @@ fingers) does not draw in each step (`canvas/view-motion.ts`, `ViewMotion`, used
 - Draws with another cause (element drag, loaded image, new scene), the zoom buttons, "zoom to fit" and a resize are
   not held back. Each draw removes the CSS transform.
 
+### Elements on the canvas
+
+Photos, texts and shapes use the same code for all that does not depend on the kind:
+
+- `canvas/element-view.ts`: `ElementView` is the base of `PhotoView`, `TextView` and `ShapeView` (group, drag events, box,
+  gesture flag). `FilledElementView` adds the image of the photo fill (texts, shapes).
+- `canvas/element-set.ts`: `CollageRenderer` has one `ElementSet` per kind: scene elements, views, handles and the rules of a
+  gesture (`applyBox`: new props from a box, `onChange`: report to the owner). Select, move, rotate, resize, commit and
+  stacking are written once for all kinds.
+- `canvas/selection-transformer.ts`: base of the handles, with one set of callbacks (`TransformCallbacks`) for all kinds.
+
 ### Drag, rotate and resize of an element
 
 `canvas/element-motion.ts` (`ElementMotion`, a `StepPainter` of the layer) draws the steps of a gesture of one photo, text

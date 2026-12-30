@@ -259,16 +259,16 @@ function drawScene(layer: Konva.Layer, scene: Scene, images: SceneImages, size: 
   background.setImage(images.background);
   background.update(scene.page, scene.background);
   layer.add(background.group);
-  for (const element of elementsByZ(scene)) {
-    switch (element.kind) {
+  for (const { kind, element } of elementsByZ(scene)) {
+    switch (kind) {
       case 'photo':
-        layer.add(photoGroup(element.photo, scene, images.photos));
+        layer.add(photoGroup(element, scene, images.photos));
         break;
       case 'text':
-        layer.add(textGroup(element.text, scene, images.photos));
+        layer.add(textGroup(element, scene, images.photos));
         break;
       case 'shape':
-        layer.add(shapeGroup(element.shape, scene, images.photos));
+        layer.add(shapeGroup(element, scene, images.photos));
         break;
     }
   }
@@ -286,7 +286,8 @@ function pxPerMm(page: PageSize, size: PixelSize): { x: number; y: number } {
  */
 function photoGroup(photo: ScenePhoto, scene: Scene, images: LoadedImages): Konva.Group {
   const view = new PhotoView(photo.id);
-  view.update(photo.props, scene.defaultBorder, scene.defaultShadow, scene.page);
+  view.setDefaults(scene.defaultBorder, scene.defaultShadow);
+  view.update(photo.props, scene.page);
   const image = images.get(photo.id);
   if (image) {
     view.setImage(image);

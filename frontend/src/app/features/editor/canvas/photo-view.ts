@@ -5,7 +5,7 @@ import { Line as KonvaLine } from 'konva/lib/shapes/Line';
 import { Rect as KonvaRect } from 'konva/lib/shapes/Rect';
 import type { Context } from 'konva/lib/Context';
 import { Shape } from 'konva/lib/Shape';
-import { BorderSettings, defaultCollageSettings, PageSize } from '../../../core/models/collage';
+import { BorderSettings, defaultCollageSettings } from '../../../core/models/collage';
 import { imageOrientation } from '../../../core/models/photo';
 import type {
   ImageOrientation,
@@ -24,24 +24,22 @@ import {
 import { fullCrop } from '../geometry/crop';
 import { pageRect } from '../geometry/rect';
 import type { Point, Rect } from '../geometry/rect';
-import type { FrameBox, ImageSize } from '../geometry/transform';
+import type { ImageSize } from '../geometry/transform';
 import { glassFade } from '../fill';
 import { effectiveBorder } from '../photo-border';
 import { effectiveShadow } from '../shadow';
 import { sameData } from '../../../shared/helpers';
 import { adjustedImage, isNeutralAdjust } from './adjusted-image';
 import { BackdropBlur } from './backdrop-blur';
-import { DRAG_THRESHOLD_PX } from './canvas-theme';
+import { ElementView } from './element-view';
+import type { ElementViewEvents } from './element-view';
 import { fillAttrs } from './fill-attrs';
-import { FrameGroup } from './frame-group';
 import { isLoaded } from './image-cache';
 import { drawnPart, imagePlacement } from './image-placement';
 import type { ImageLayout } from './image-placement';
 import { drawRectShadow } from './rect-shadow';
 import { BLUR_REACH, visualBounds } from './visual-bounds';
 
-/** Konva name of the photo groups. */
-const PHOTO_NAME = 'photo';
 const PLACEHOLDER_FILL = '#c8c8c8';
 /** Konva draws the whole image with a crop of zero size. */
 const NO_CROP = { x: 0, y: 0, width: 0, height: 0 } as const;
@@ -55,22 +53,6 @@ const FALLBACK_BORDER = defaultCollageSettings().defaultBorder;
 const CORNER_SHADOW = { color: '#000000', opacity: 0.35, blur: 0.08, offset: 0.03 } as const;
 /** How far the photo corners with their shadow stick out of the frame, relative to the leg length. */
 const CORNER_OVERHANG = CORNER_GAP_RATIO + CORNER_SHADOW.offset + CORNER_SHADOW.blur * BLUR_REACH;
-
-/** The photo group that contains the node (or is the node), or `null`. */
-export function photoGroupOf(node: Konva.Node): Konva.Node | null {
-  return node.findAncestor(`.${PHOTO_NAME}`, true) ?? null;
-}
-
-/** Drag events of a photo view to its owner. */
-interface PhotoViewEvents {
-  onDragStart: (view: PhotoView) => void;
-  /**
-   * After each drag step (Konva has moved the group, before the layer is drawn): the owner may
-   * adjust the position. `event` is the native pointer event of the step.
-   */
-  onDragMove: (view: PhotoView, event: Event | undefined) => void;
-  onDragEnd: (view: PhotoView) => void;
-}
 
 /** Position, centre offset and rotation of a frame: the attributes overlays copy to line up with it. */
 export interface FrameTransform {
@@ -134,12 +116,10 @@ export interface FrameTransform {
  * if nothing has changed there); they are hidden (no cost) when the border has no blur.
  *
  * Frame-local coordinates are mm with the origin at the top-left frame corner (both groups).
- * The outer group is a `FrameGroup`: with photo corners or a rotated / mirrored image its bounds
- * (selection handles, `bottomCentreOf`) are the frame, without the parts outside it.
+ * With photo corners or a rotated / mirrored image the bounds of the outer group (`FrameGroup`;
+ * selection handles, `bottomCentreOf`) are the frame, without the parts outside it.
  */
-export class PhotoView {
-  /** Outer group: position, rotation, drag (the node all other code uses). */
-  readonly group: FrameGroup;
+export class PhotoView extends ElementView<PhotoProps> {
   /** Inner group clipped to the frame (with its corner radius). */
   private readonly content: Konva.Group;
   /** Group of the image, clipped to the area inside the border (with its corner radius). */
@@ -162,14 +142,7 @@ export class PhotoView {
   private readonly glassMask = new KonvaRect({ perfectDrawEnabled: false, listening: false });
   /** True if the glass of the last `showProps` fades (drawn with `glassMask`). */
   private glassFades = false;
-  /** Page of the last `update` (the glass uses only pixels inside it); `null` before. */
-  private page: PageSize | null = null;
   private source: HTMLImageElement | null = null;
-  /** Props of the last `showProps`. */
-  private props: PhotoProps | null = null;
-  /** Frame size in mm of the last `showProps`. */
-  private frameWidthMm = 0;
-  private frameHeightMm = 0;
   /** Border layout of the last `showProps`; decides where and how the crop is drawn. */
   private layout: BorderLayout | null = null;
   /** Effective border of the last `showProps`; `null` before. */
@@ -184,19 +157,12 @@ export class PhotoView {
   private defaultShadow: Shadow | null = null;
   /** Effective shadow of the last `showProps`; `null` if none is drawn. */
   private shadow: Shadow | null = null;
-  /** True while a drag or transform changes the group; `update` then keeps the gesture's geometry. */
-  private inGesture = false;
 
-  /** @param events drag events; without them the view is static (not draggable, e.g. the export). */
   constructor(
     readonly id: number,
-    events?: PhotoViewEvents,
+    events?: ElementViewEvents,
   ) {
-    this.group = new FrameGroup({
-      name: PHOTO_NAME,
-      draggable: events !== undefined,
-      dragDistance: DRAG_THRESHOLD_PX,
-    });
+    super({ kind: 'photo', id }, events);
     this.image = new KonvaImage({
       image: undefined,
       fill: PLACEHOLDER_FILL,
@@ -232,60 +198,26 @@ export class PhotoView {
     this.content.add(this.backdropGlass, this.border, this.picture);
     // The corners stick out of the frame: in the outer group above the clipped content.
     this.group.add(this.backdropCapture, this.shadowCaster, this.content, ...this.corners);
-    if (events) {
-      this.group.on('dragstart', () => events.onDragStart(this));
-      this.group.on('dragmove', (event) => events.onDragMove(this, event.evt));
-      this.group.on('dragend', () => events.onDragEnd(this));
-    }
   }
 
-  /** The props that are drawn now (the crop mode can show another crop). */
-  get shownProps(): PhotoProps | null {
-    return this.props;
-  }
-
-  /** Frame width and height in mm (as drawn, without a pending transformer scale). */
   get widthMm(): number {
-    return this.frameWidthMm;
+    return this.props?.widthMm ?? 0;
   }
 
   get heightMm(): number {
-    return this.frameHeightMm;
+    return this.props?.heightMm ?? 0;
   }
 
-  /**
-   * Shows the props of the scene; ignored while a gesture changes this photo. `page` limits what a
-   * frosted border shows (only the page, see `BackdropBlur`).
-   */
-  update(
-    props: PhotoProps,
-    defaultBorder: BorderSettings,
-    defaultShadow: Shadow,
-    page: PageSize,
-  ): void {
-    this.defaultBorder = defaultBorder;
-    this.defaultShadow = defaultShadow;
-    this.page = page;
-    if (!this.inGesture) {
-      this.showProps(props);
-    }
+  /** Sets the collage border and shadow of photos without own ones; the next `update` draws them. */
+  setDefaults(border: BorderSettings, shadow: Shadow): void {
+    this.defaultBorder = border;
+    this.defaultShadow = shadow;
   }
 
   /** Draws frame, crop, adjustment, border and shadow of the props (scale reset to 1). */
   showProps(props: PhotoProps): void {
-    const { cxMm, cyMm, widthMm, heightMm, rotationDeg } = props;
     this.props = props;
-    this.group.setAttrs({
-      x: cxMm,
-      y: cyMm,
-      scaleX: 1,
-      scaleY: 1,
-      offsetX: widthMm / 2,
-      offsetY: heightMm / 2,
-      rotation: rotationDeg,
-    });
-    this.frameWidthMm = widthMm;
-    this.frameHeightMm = heightMm;
+    this.placeGroup(props);
     this.adjust = props.adjust ?? null;
     this.drawBorder(props);
     this.showCrop(props.crop, imageOrientation(props));
@@ -315,7 +247,7 @@ export class PhotoView {
   imageLayout(): ImageLayout {
     return (
       this.layout ?? {
-        image: { x: 0, y: 0, width: this.frameWidthMm, height: this.frameHeightMm },
+        image: { x: 0, y: 0, width: this.widthMm, height: this.heightMm },
         cover: false,
       }
     );
@@ -350,20 +282,6 @@ export class PhotoView {
     return this.source && isLoaded(this.source) ? this.source : null;
   }
 
-  /**
-   * The frame as currently drawn, including a move or transformer scale not yet committed. The
-   * rotation is Konva's (not normalized; `applyFrameBox` normalizes it).
-   */
-  frameBox(): FrameBox {
-    return {
-      cxMm: this.group.x(),
-      cyMm: this.group.y(),
-      widthMm: this.widthMm * Math.abs(this.group.scaleX()),
-      heightMm: this.heightMm * Math.abs(this.group.scaleY()),
-      rotationDeg: this.group.rotation(),
-    };
-  }
-
   /** Bounding box (world mm) of all that the photo paints now: frame, shadow, photo corners. */
   visualBounds(): Rect {
     const cornerLegMm = this.layout?.corners?.legMm ?? 0;
@@ -391,23 +309,8 @@ export class PhotoView {
     return node === this.group || this.group.isAncestorOf(node);
   }
 
-  setDraggable(draggable: boolean): void {
-    if (this.group.draggable() !== draggable) {
-      this.group.draggable(draggable);
-    }
-  }
-
-  /** A drag or transform starts: scene updates must not reset the geometry until `endGesture`. */
-  beginGesture(): void {
-    this.inGesture = true;
-  }
-
-  endGesture(): void {
-    this.inGesture = false;
-  }
-
-  destroy(): void {
-    this.group.destroy();
+  override destroy(): void {
+    super.destroy();
     this.glassMask.destroy();
   }
 
@@ -486,7 +389,7 @@ export class PhotoView {
     if (!page || !(blurMm > 0)) {
       return;
     }
-    const frame = { x: 0, y: 0, width: this.frameWidthMm, height: this.frameHeightMm };
+    const frame = { x: 0, y: 0, width: this.widthMm, height: this.heightMm };
     this.backdrop.capture(context, shape, frame, pageRect(page), blurMm);
   }
 
@@ -511,7 +414,7 @@ export class PhotoView {
   /** Scene function of `shadowCaster`: the shadow of the frame (frame-local mm of the outer group). */
   private castShadow(context: Context, shape: Shape): void {
     if (this.shadow) {
-      const frame = { x: 0, y: 0, width: this.frameWidthMm, height: this.frameHeightMm };
+      const frame = { x: 0, y: 0, width: this.widthMm, height: this.heightMm };
       drawRectShadow(context, shape, frame, this.shadow, this.layout?.radiusMm ?? 0);
     }
   }
@@ -550,7 +453,7 @@ export class PhotoView {
     }
     this.group.frameBounds =
       oriented || hasCorners(this.layout?.corners ?? null)
-        ? { x: 0, y: 0, width: this.frameWidthMm, height: this.frameHeightMm }
+        ? { x: 0, y: 0, width: this.widthMm, height: this.heightMm }
         : null;
   }
 

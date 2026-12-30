@@ -1,27 +1,18 @@
 // Fast drag, rotation and resize of one element. Plain class without Angular; owned by
 // `CollageRenderer`.
 import { SceneCanvas } from 'konva/lib/Canvas';
-import type Konva from 'konva/lib/Core';
 import type { Node as KonvaNode } from 'konva/lib/Node';
 import type { Rect } from '../geometry/rect';
 import { HAS_CANVAS_FILTER } from './backdrop-blur';
+import type { ElementView } from './element-view';
 import type { StepPainter, ViewLayer } from './view-layer';
 import { viewOf } from './view-motion';
 import { rectsOverlap } from './viewport';
 import { sameData } from '../../../shared/helpers';
 
-/** The view of an element as the motion needs it. */
-interface MovableView {
-  readonly group: Konva.Group;
-  /** The props that are drawn now. */
-  readonly shownProps: unknown;
-  /** Bounding box (world mm) of all that the element paints now. */
-  visualBounds(): Rect;
-}
-
 /** The element that moves and what is known about the blurs above it. */
 interface MotionState {
-  view: MovableView;
+  view: ElementView;
   /** Its props before the gesture. */
   startProps: unknown;
   /** Where the element is or was when the blurs above it were made. */
@@ -62,17 +53,17 @@ export class ElementMotion implements StepPainter {
   ) {}
 
   /** True if a gesture of this view runs. */
-  moves(view: MovableView): boolean {
+  moves(view: ElementView): boolean {
     return this.state?.view === view;
   }
 
   /** The view whose gesture runs, or `null`. */
-  get view(): MovableView | null {
+  get view(): ElementView | null {
     return this.state?.view ?? null;
   }
 
   /** A gesture starts; call it before the first change. No effect if it runs already. */
-  begin(view: MovableView): void {
+  begin(view: ElementView): void {
     if (this.moves(view)) {
       return;
     }

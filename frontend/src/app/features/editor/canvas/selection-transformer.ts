@@ -4,8 +4,10 @@ import { Transformer } from 'konva/lib/shapes/Transformer';
 import type { Box, TransformerConfig } from 'konva/lib/shapes/Transformer';
 import type { Vector2d } from 'konva/lib/types';
 import { normalizeRotationDeg } from '../geometry/transform';
+import type { FrameBox } from '../geometry/transform';
 import { primaryModifierKey } from '../shortcuts';
 import { HANDLE_FILL, SELECTION_COLOR, SELECTION_STROKE_PX } from './canvas-theme';
+import type { ElementView } from './element-view';
 import type { PressGestureTracker } from './press-gesture';
 import type { ViewLayer } from './view-layer';
 
@@ -18,12 +20,17 @@ const ANCHOR_SIZE_PX = 10;
 /** Distance of the rotation handle above the box (screen px). */
 const ROTATE_ANCHOR_OFFSET_PX = 30;
 
-/** A view the handles can be attached to: a Konva group plus the gesture flag of the view. */
-export interface TransformableView {
-  readonly group: Konva.Group;
-  /** A transform starts: scene updates must not reset the geometry until `endGesture`. */
-  beginGesture(): void;
-  endGesture(): void;
+/** Transform events of the handles to their owner. */
+export interface TransformCallbacks {
+  /** A press on a handle, before the first change. */
+  onTransformStart(view: ElementView): void;
+  /**
+   * After each pointer move of a transform, with the box as Konva has scaled/rotated it. `keepAspect`
+   * is true while the box has the aspect from before the transform (only checked for photos).
+   */
+  onTransform(view: ElementView, box: FrameBox, keepAspect: boolean): void;
+  /** Once when the transform ends (also after a press on a handle without movement). */
+  onTransformEnd(view: ElementView, box: FrameBox, keepAspect: boolean): void;
 }
 
 /** What differs between the handles of the element kinds. */
@@ -69,10 +76,10 @@ class HandlesTransformer extends Transformer {
  * border in screen px (same size at any zoom). A transform marks the press as a gesture (no click
  * selection afterwards) and keeps the view in its gesture state from start to end.
  *
- * Konva shows a transform as a scale of the view's group; subclasses report it to the owner, which
- * converts it into props (and resets the scale by redrawing the view).
+ * Konva shows a transform as a scale of the view's group; the owner gets the box and converts
+ * it into props (and resets the scale by redrawing the view).
  */
-export abstract class SelectionTransformer<V extends TransformableView> {
+export abstract class SelectionTransformer<V extends ElementView> {
   protected readonly transformer: Transformer;
   protected view: V | null = null;
   /** Alt/Option state of the latest pointer move of a transform (snapping off while held). */
@@ -85,6 +92,7 @@ export abstract class SelectionTransformer<V extends TransformableView> {
   constructor(
     layer: ViewLayer,
     private readonly gestures: PressGestureTracker,
+    private readonly callbacks: TransformCallbacks,
     private readonly options: SelectionTransformerOptions,
   ) {
     const config: TransformerConfig = {
@@ -164,7 +172,7 @@ export abstract class SelectionTransformer<V extends TransformableView> {
     this.transformer.destroy();
   }
 
-  /** Hook: a transform of the view starts (before the first `transformed`). */
+  /** Hook: a transform of the view starts (before the first step). */
   protected transformStarted(_view: V): void {
     // Nothing by default.
   }
@@ -177,11 +185,10 @@ export abstract class SelectionTransformer<V extends TransformableView> {
     return newBox;
   }
 
-  /** After each pointer move of a transform, with the view as Konva has scaled/rotated it. */
-  protected abstract transformed(view: V): void;
-
-  /** Once when the transform ends (also after a press on a handle without movement). */
-  protected abstract transformEnded(view: V): void;
+  /** Hook: true while the box has the aspect from before the transform. */
+  protected keepsAspect(_view: V): boolean {
+    return true;
+  }
 
   /** Smallest box side in screen px (at the current zoom). */
   protected minSizePx(): number {
@@ -192,13 +199,14 @@ export abstract class SelectionTransformer<V extends TransformableView> {
     if (this.view) {
       this.view.beginGesture();
       this.transformStarted(this.view);
+      this.callbacks.onTransformStart(this.view);
     }
   }
 
   private onTransform(): void {
     this.gestures.markGesture();
     if (this.view) {
-      this.transformed(this.view);
+      this.callbacks.onTransform(this.view, this.view.frameBox(), this.keepsAspect(this.view));
     }
   }
 
@@ -206,7 +214,7 @@ export abstract class SelectionTransformer<V extends TransformableView> {
     const view = this.view;
     if (view) {
       view.endGesture();
-      this.transformEnded(view);
+      this.callbacks.onTransformEnd(view, view.frameBox(), this.keepsAspect(view));
     }
   }
 

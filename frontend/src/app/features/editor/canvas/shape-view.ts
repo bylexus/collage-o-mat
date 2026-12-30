@@ -2,42 +2,22 @@
 import type { Context } from 'konva/lib/Context';
 import Konva from 'konva/lib/Core';
 import { Shape } from 'konva/lib/Shape';
-import type { FillSettings, PageSize } from '../../../core/models/collage';
+import type { FillSettings } from '../../../core/models/collage';
 import type { ShapeProps } from '../../../core/models/shape';
-import { fillWithoutImage, glassFade, hasImageFill, isFillTransparent } from '../fill';
+import { fillWithoutImage, glassFade, isFillTransparent } from '../fill';
 import { clamp, nonNegative } from '../geometry/numbers';
 import { pageRect, Rect } from '../geometry/rect';
 import { ContourPath, shapeRadiusMm, traceContour } from '../geometry/shape-contour';
-import type { FrameBox } from '../geometry/transform';
 import { BackdropBlur } from './backdrop-blur';
-import { DRAG_THRESHOLD_PX } from './canvas-theme';
 import { ContourShadow, MITER_LIMIT } from './contour-shadow';
+import { FilledElementView } from './element-view';
+import type { ElementViewEvents } from './element-view';
 import { fillAttrs, fillPaint } from './fill-attrs';
-import { FrameGroup } from './frame-group';
-import { isLoaded } from './image-cache';
 import { BlurredFill, imageFillAttrs } from './image-pattern';
 import { visualBounds } from './visual-bounds';
 
-/** Konva name of the shape groups. */
-const SHAPE_NAME = 'shape';
 /** Any opaque colour: erasers, glass masks and the hit fill. */
 const OPAQUE = '#000000';
-
-/** The shape group that contains the node (or is the node), or `null`. */
-export function shapeGroupOf(node: Konva.Node): Konva.Node | null {
-  return node.findAncestor(`.${SHAPE_NAME}`, true) ?? null;
-}
-
-/** Drag events of a shape view to its owner. */
-interface ShapeViewEvents {
-  onDragStart: (view: ShapeView) => void;
-  /**
-   * After each drag step (Konva has moved the group, before the layer is drawn): the owner may
-   * adjust the position. `event` is the native pointer event of the step.
-   */
-  onDragMove: (view: ShapeView, event: Event | undefined) => void;
-  onDragEnd: (view: ShapeView) => void;
-}
 
 /**
  * The Konva nodes of one shape: a group at the box centre (rotated, draggable) with custom shapes
@@ -57,9 +37,7 @@ interface ShapeViewEvents {
  * Frame-local coordinates are mm with the origin at the top-left box corner. All lengths are world
  * mm. The bounds of the group are the box (`FrameGroup`), also where the contour does not reach it.
  */
-export class ShapeView {
-  /** Position, rotation, drag (the node all other code uses). */
-  readonly group: FrameGroup;
+export class ShapeView extends FilledElementView<ShapeProps> {
   private readonly capture: Shape;
   private readonly shadow: Shape;
   private readonly glass: Shape;
@@ -70,12 +48,6 @@ export class ShapeView {
   private readonly hit: Shape;
   private readonly backdrop = new BackdropBlur();
   private readonly contourShadow = new ContourShadow();
-  /** Props of the last `showProps`. */
-  private props: ShapeProps | null = null;
-  /** Page of the last `update` (the glass uses only pixels inside it); `null` before. */
-  private page: PageSize | null = null;
-  /** Loaded image of the image fill (see `setImage`). */
-  private image: HTMLImageElement | null = null;
   /** Last blurred copy of the fill image; `null` while the drawn fill has no blur. */
   private blurred: BlurredFill | null = null;
   /** Blur of the glass in mm (0 = no glass). */
@@ -83,19 +55,12 @@ export class ShapeView {
   /** Strength of a glass that fades with the gradient of the fill / border; `null` = full. */
   private fillFade: FillSettings | null = null;
   private borderFade: FillSettings | null = null;
-  /** True while a drag or transform changes the group; `update` then keeps the gesture's geometry. */
-  private inGesture = false;
 
-  /** @param events drag events; without them the view is static (not draggable, e.g. the export). */
   constructor(
     readonly id: string,
-    events?: ShapeViewEvents,
+    events?: ElementViewEvents,
   ) {
-    this.group = new FrameGroup({
-      name: SHAPE_NAME,
-      draggable: events !== undefined,
-      dragDistance: DRAG_THRESHOLD_PX,
-    });
+    super({ kind: 'shape', id }, events);
     // No size (capture, shadow, glass, hit): not in the bounds of the group.
     this.capture = new Shape({
       listening: false,
@@ -139,70 +104,22 @@ export class ShapeView {
     this.body = new Konva.Group();
     this.body.add(this.fill, this.eraser, this.ring);
     this.group.add(this.capture, this.shadow, this.glass, this.body, this.hit);
-    if (events) {
-      this.group.on('dragstart', () => events.onDragStart(this));
-      this.group.on('dragmove', (event) => events.onDragMove(this, event.evt));
-      this.group.on('dragend', () => events.onDragEnd(this));
-    }
   }
 
-  /** The props that are drawn now. */
-  get shownProps(): ShapeProps | null {
-    return this.props;
+  get widthMm(): number {
+    return this.props?.widthMm ?? 0;
   }
 
-  /**
-   * Shows the props of the scene; ignored while a gesture changes this shape. `page` limits what a
-   * frosted shape shows (only the page, see `BackdropBlur`).
-   */
-  update(props: ShapeProps, page: PageSize): void {
-    this.page = page;
-    if (!this.inGesture) {
-      this.showProps(props);
-    }
-  }
-
-  /**
-   * Sets the source image of the image fill (`null`: none). It is drawn once it has loaded and the
-   * type is `image` with a photo; call again after the load to show it.
-   */
-  setImage(image: HTMLImageElement | null): void {
-    const loaded = image && isLoaded(image) ? image : null;
-    if (loaded === this.image) {
-      return;
-    }
-    this.image = loaded;
-    if (this.props) {
-      this.applyLook(this.props);
-    }
+  get heightMm(): number {
+    return this.props?.heightMm ?? 0;
   }
 
   /** Draws the shape with the props (scale reset to 1). */
   showProps(props: ShapeProps): void {
-    const { cxMm, cyMm, widthMm, heightMm, rotationDeg } = props;
     this.props = props;
-    this.group.setAttrs({
-      x: cxMm,
-      y: cyMm,
-      scaleX: 1,
-      scaleY: 1,
-      offsetX: widthMm / 2,
-      offsetY: heightMm / 2,
-      rotation: rotationDeg,
-    });
-    this.group.frameBounds = { x: 0, y: 0, width: widthMm, height: heightMm };
+    this.placeGroup(props);
+    this.group.frameBounds = this.box();
     this.applyLook(props);
-  }
-
-  /** The box as currently drawn, including a move or transformer scale not yet committed. */
-  frameBox(): FrameBox {
-    return {
-      cxMm: this.group.x(),
-      cyMm: this.group.y(),
-      widthMm: (this.props?.widthMm ?? 0) * Math.abs(this.group.scaleX()),
-      heightMm: (this.props?.heightMm ?? 0) * Math.abs(this.group.scaleY()),
-      rotationDeg: this.group.rotation(),
-    };
   }
 
   /** Bounding box (world mm) of all that the shape paints now: contour and shadow. */
@@ -211,30 +128,11 @@ export class ShapeView {
     return visualBounds(this.frameBox(), 0, this.props?.shadow ?? null, spreadReach);
   }
 
-  setDraggable(draggable: boolean): void {
-    if (this.group.draggable() !== draggable) {
-      this.group.draggable(draggable);
-    }
-  }
-
-  /** A drag or transform starts: scene updates must not reset the geometry until `endGesture`. */
-  beginGesture(): void {
-    this.inGesture = true;
-  }
-
-  endGesture(): void {
-    this.inGesture = false;
-  }
-
-  destroy(): void {
-    this.group.destroy();
-  }
-
   /** Sets fill, border, shadow and glass of the nodes; the group is not changed. */
-  private applyLook(props: ShapeProps): void {
+  protected override applyLook(props: ShapeProps): void {
     const { widthMm, heightMm, border, shadow } = props;
     const size = { width: widthMm, height: heightMm };
-    const image = hasImageFill(props) ? this.image : null;
+    const image = this.drawnImage(props);
     const opacity = image ? clamp(props.imageFill.opacityPercent, 0, 100) / 100 : 1;
     this.fill.setAttrs({ ...size, opacity });
     if (image && widthMm > 0 && heightMm > 0) {
@@ -275,7 +173,7 @@ export class ShapeView {
 
   /** The box in frame-local mm. */
   private box(): Rect {
-    return { x: 0, y: 0, width: this.props?.widthMm ?? 0, height: this.props?.heightMm ?? 0 };
+    return { x: 0, y: 0, width: this.widthMm, height: this.heightMm };
   }
 
   /** Adds the contour of the shape to the path. */

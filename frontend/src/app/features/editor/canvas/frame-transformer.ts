@@ -14,13 +14,8 @@ import {
 import type { SnapTargets } from '../geometry/snap-grid';
 import type { FrameBox } from '../geometry/transform';
 import { SNAP_DISTANCE_PX } from './canvas-theme';
-import { SelectionTransformer, TransformableView } from './selection-transformer';
-
-/** A view with a frame that the handles resize. */
-interface FrameView extends TransformableView {
-  /** The frame as Konva has scaled/rotated it (mm). */
-  frameBox(): FrameBox;
-}
+import type { ElementView } from './element-view';
+import { SelectionTransformer } from './selection-transformer';
 
 /**
  * All eight resize handles (see `SelectionTransformer`): a corner handle follows the pointer and
@@ -40,7 +35,7 @@ interface FrameView extends TransformableView {
  * edge or corner stays. A subclass can give an area inside the frame that snaps to the helper lines
  * in place of the frame (`lineSnapArea`); the grid always takes the frame edge.
  */
-export abstract class FrameTransformer<V extends FrameView> extends SelectionTransformer<V> {
+export abstract class FrameTransformer<V extends ElementView> extends SelectionTransformer<V> {
   /** The frame before the running transform (mm). */
   protected startBox: FrameBox | null = null;
   /** True once a key has fixed the aspect in the running transform. */
