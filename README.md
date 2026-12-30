@@ -4,6 +4,12 @@ A Photo collage web app inspired by CollageIt! Pro, in Go / Angular.
 
 ![Main screen screenshot](doc/screens/main-screen.jpg)
 
+<p>
+  <a href="doc/screens/example-center-photo.jpg"><img src="doc/screens/example-center-photo.jpg" alt="Example collage: large photo in the centre, surrounded by smaller photos" width="32%"></a>
+  <a href="doc/screens/example-photo-heap.jpg"><img src="doc/screens/example-photo-heap.jpg" alt="Example collage: heap of rotated Polaroid photos" width="32%"></a>
+  <a href="doc/screens/example-shapes.jpg"><img src="doc/screens/example-shapes.jpg" alt="Example collage: photos with geometric shapes" width="32%"></a>
+</p>
+
 ## Features
 
 * **Import photos** (Immich, Synology and Google Photos in preview or original size) from:
