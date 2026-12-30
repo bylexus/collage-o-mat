@@ -21,8 +21,6 @@ import { CropMode, CropModeState, MirrorAxis } from './crop-mode';
 import { SNAP_DISTANCE_PX } from './canvas-theme';
 import {
   HelperLineAnchor,
-  sameAnchor,
-  sameHelperLineAnchor,
   SelectionToolbarAnchor,
   selectionToolbarAnchorOf,
 } from './element-anchor';
@@ -40,7 +38,7 @@ import {
   elementsByZ,
   sameGeometry,
   sameSceneStructure,
-  sameShapeBox,
+  sameFrame,
   sameTextBox,
   Scene,
   ScenePhoto,
@@ -57,7 +55,8 @@ import { textGroupOf, TextView } from './text-view';
 import { ElementGesture, TouchGestures } from './touch-gestures';
 import { ViewLayer } from './view-layer';
 import { ViewMotion } from './view-motion';
-import { areaBounds, boxContains, frameBounds, Point, Rect, unionRects } from './viewport';
+import type { Point, Rect } from '../geometry/rect';
+import { areaBounds, boxContains, frameBounds, unionRects } from './viewport';
 import { sameData } from '../../../shared/helpers';
 
 export type { Scene, ScenePhoto, SceneShape, SceneText } from './scene';
@@ -1095,7 +1094,7 @@ export class CollageRenderer {
   /** Reports the anchor of the selected helper line if it changed. */
   private updateHelperLineAnchor(): void {
     const anchor = this.computeHelperLineAnchor();
-    if (!sameHelperLineAnchor(anchor, this.helperLineAnchor)) {
+    if (!sameData(anchor, this.helperLineAnchor)) {
       this.helperLineAnchor = anchor;
       this.callbacks.onHelperLineAnchorChange(anchor);
     }
@@ -1172,7 +1171,7 @@ export class CollageRenderer {
    */
   private updateToolbarAnchor(): void {
     const anchor = this.computeToolbarAnchor();
-    if (!sameAnchor(anchor, this.toolbarAnchor)) {
+    if (!sameData(anchor, this.toolbarAnchor)) {
       this.toolbarAnchor = anchor;
       this.callbacks.onToolbarAnchorChange(anchor);
     }
@@ -1289,7 +1288,7 @@ export class CollageRenderer {
       view.showProps(props);
       this.shapeTransformer.refresh();
     });
-    if (!sameShapeBox(props, shape.props)) {
+    if (!sameFrame(props, shape.props)) {
       this.callbacks.onShapeChange(view.id, props);
     }
   }

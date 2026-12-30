@@ -41,7 +41,7 @@ export function justifiedLineFrames(
 }
 
 /** Relative size of the photo along the line (image height = 1). */
-function naturalLength(photo: ArrangePhoto, direction: LineDirection): number {
+export function naturalLength(photo: ArrangePhoto, direction: LineDirection): number {
   const aspect = photoAspect(photo);
   return direction === 'row' ? aspect : 1 / aspect;
 }

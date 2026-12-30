@@ -4,7 +4,7 @@ import type { PhotoProps } from '../../../core/models/photo';
 import { nonNegative } from '../geometry/numbers';
 import { fullFrame, MIN_FRAME_SIZE_MM, photoAspect } from './frame';
 import type { ArrangePhoto, FrameMap } from './types';
-import type { Point } from './frame';
+import type { Point } from '../geometry/rect';
 
 /** Horizontal distance between the right page edge and the photos beside the page. */
 const BESIDE_PAGE_OFFSET_MM = 10;

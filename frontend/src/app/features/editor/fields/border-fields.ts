@@ -1,5 +1,6 @@
 import { Component, computed, input, output, Signal } from '@angular/core';
 import {
+  AbstractControl,
   FormControl,
   FormGroup,
   NonNullableFormBuilder,
@@ -10,13 +11,9 @@ import { MatSelectModule } from '@angular/material/select';
 import type {
   BorderSettings,
   BorderType,
-  ColorBorderSettings,
   CornerSizeMode,
-  CornersBorderSettings,
   FillType,
-  PolaroidBorderSettings,
   PolaroidFormat,
-  RadiusSettings,
 } from '../../../core/models/collage';
 import { limitValidators } from '../../../shared/validators';
 import { isFillTransparent } from '../fill';
@@ -52,15 +49,19 @@ const POLAROID_FORMAT_OPTIONS: readonly { value: PolaroidFormat; label: string }
   { value: 'spectra', label: $localize`:@@editor.border.polaroidSpectra:Polaroid Spectra` },
 ];
 
-/** Values of the border form: the same shape as `BorderSettings`. */
-type BorderFormValue = BorderSettings;
-
 /** Controls which the colour border and the Polaroid card have in common. */
 interface FillControls {
   fillType: FormControl<FillType>;
   color: FormControl<string>;
   gradient: GradientFormGroup;
   backdropBlurMm: FormControl<number>;
+}
+
+/** Size mode and sizes of the corner radius and the photo corners. */
+interface SizeControls {
+  sizeMode: FormControl<CornerSizeMode>;
+  sizeMm: FormControl<number>;
+  sizePercent: FormControl<number>;
 }
 
 /**
@@ -72,12 +73,7 @@ type BorderFormGroup = FormGroup<{
   radius: RadiusFormGroup;
   color: FormGroup<{ widthMm: FormControl<number> } & FillControls>;
   polaroid: FormGroup<{ format: FormControl<PolaroidFormat> } & FillControls>;
-  corners: FormGroup<{
-    color: FormControl<string>;
-    sizeMode: FormControl<CornerSizeMode>;
-    sizeMm: FormControl<number>;
-    sizePercent: FormControl<number>;
-  }>;
+  corners: FormGroup<{ color: FormControl<string> } & SizeControls>;
 }>;
 
 /** A border form group with the limit validators, filled with `border`. */
@@ -85,166 +81,93 @@ export function borderFormGroup(
   fb: NonNullableFormBuilder,
   border: BorderSettings,
 ): BorderFormGroup {
-  const value = toBorderFormValue(border);
   return fb.group({
-    type: [value.type],
-    radius: radiusFormGroup(fb, value.radius),
+    type: [border.type],
+    radius: radiusFormGroup(fb, border.radius),
     color: fb.group({
-      widthMm: [value.color.widthMm, limitValidators(BORDER_WIDTH_LIMITS)],
-      fillType: [value.color.fillType],
-      color: [value.color.color],
-      gradient: gradientFormGroup(fb, value.color.gradient),
-      backdropBlurMm: [value.color.backdropBlurMm, limitValidators(BACKDROP_BLUR_LIMITS)],
+      widthMm: [border.color.widthMm, limitValidators(BORDER_WIDTH_LIMITS)],
+      fillType: [border.color.fillType],
+      color: [border.color.color],
+      gradient: gradientFormGroup(fb, border.color.gradient),
+      backdropBlurMm: [border.color.backdropBlurMm, limitValidators(BACKDROP_BLUR_LIMITS)],
     }),
     polaroid: fb.group({
-      format: [value.polaroid.format],
-      fillType: [value.polaroid.fillType],
-      color: [value.polaroid.color],
-      gradient: gradientFormGroup(fb, value.polaroid.gradient),
-      backdropBlurMm: [value.polaroid.backdropBlurMm, limitValidators(BACKDROP_BLUR_LIMITS)],
+      format: [border.polaroid.format],
+      fillType: [border.polaroid.fillType],
+      color: [border.polaroid.color],
+      gradient: gradientFormGroup(fb, border.polaroid.gradient),
+      backdropBlurMm: [border.polaroid.backdropBlurMm, limitValidators(BACKDROP_BLUR_LIMITS)],
     }),
     corners: fb.group({
-      color: [value.corners.color],
-      sizeMode: [value.corners.sizeMode],
-      sizeMm: [value.corners.sizeMm, limitValidators(CORNER_SIZE_LIMITS.sizeMm)],
-      sizePercent: [value.corners.sizePercent, limitValidators(CORNER_SIZE_LIMITS.sizePercent)],
+      color: [border.corners.color],
+      sizeMode: [border.corners.sizeMode],
+      sizeMm: [border.corners.sizeMm, limitValidators(CORNER_SIZE_LIMITS.sizeMm)],
+      sizePercent: [border.corners.sizePercent, limitValidators(CORNER_SIZE_LIMITS.sizePercent)],
     }),
   });
 }
 
-/** Form values of a border. */
-export function toBorderFormValue(border: BorderSettings): BorderFormValue {
-  return {
-    type: border.type,
-    radius: { ...border.radius },
-    color: { ...border.color },
-    polaroid: { ...border.polaroid },
-    corners: { ...border.corners },
-  };
-}
-
 /**
- * The border of the form, or `null` if the fields in use of the selected type are invalid. The
- * invalid values of an other type (e.g. edited and then the type changed) are taken from `fallback`,
- * value by value.
- * Radius (all types except photo corners): only the size field of the selected radius mode counts; an
- * invalid hidden radius value (other mode, or type photo corners) is taken from `fallback`.
- * Colour border and Polaroid card: the gradient angle counts only with a linear gradient fill; else
- * an invalid angle is hidden and is taken from `fallback`.
- * Photo corners: only the size field of the selected size mode counts; an invalid hidden size field
- * is taken from `fallback` (value by value).
+ * The border of the form, or `null` if a field in use of the selected type is invalid. The invalid
+ * values of hidden fields (other type or size mode, angle without a linear gradient) are taken from
+ * `fallback`.
  */
 export function borderFromForm(
   group: BorderFormGroup,
   fallback: BorderSettings,
 ): BorderSettings | null {
+  const invalid = fieldsInUse(group).some((control) => control.invalid);
+  return invalid ? null : validValue(group, fallback);
+}
+
+/** The fields of the selected type that can be invalid (the selects and colours cannot). */
+function fieldsInUse(group: BorderFormGroup): FormControl<number>[] {
   const { type, radius, color, polaroid, corners } = group.controls;
-  if (type.value !== 'corners') {
-    const size = radius.controls.sizeMode.value === 'fixed' ? 'sizeMm' : 'sizePercent';
-    if (radius.controls[size].invalid) {
-      return null;
-    }
+  switch (type.value) {
+    case 'none':
+      return [sizeInUse(radius.controls)];
+    case 'color':
+      return [
+        sizeInUse(radius.controls),
+        color.controls.widthMm,
+        ...fillFieldsInUse(color.controls),
+      ];
+    case 'polaroid':
+      return [sizeInUse(radius.controls), ...fillFieldsInUse(polaroid.controls)];
+    case 'corners':
+      return [sizeInUse(corners.controls)];
   }
-  if (type.value === 'corners') {
-    const size = corners.controls.sizeMode.value === 'fixed' ? 'sizeMm' : 'sizePercent';
-    if (corners.controls.color.invalid || corners.controls[size].invalid) {
-      return null;
-    }
-  } else if (type.value === 'color') {
-    if (color.controls.widthMm.invalid || isFillInvalid(color.controls)) {
-      return null;
-    }
-  } else if (type.value === 'polaroid') {
-    if (polaroid.controls.format.invalid || isFillInvalid(polaroid.controls)) {
-      return null;
-    }
-  }
-  return {
-    type: type.value,
-    radius: radiusFromForm(group, fallback.radius),
-    color: colorFromForm(group, fallback.color),
-    polaroid: polaroidFromForm(group, fallback.polaroid),
-    corners: cornersFromForm(group, fallback.corners),
-  };
 }
 
-/** True if a fill or blur field in use is invalid (see `borderFromForm`). */
-function isFillInvalid({ fillType, color, gradient, backdropBlurMm }: FillControls): boolean {
-  const { kind, from, to, angleDeg } = gradient.controls;
+/** The size field of the selected size mode. */
+function sizeInUse({ sizeMode, sizeMm, sizePercent }: SizeControls): FormControl<number> {
+  return sizeMode.value === 'fixed' ? sizeMm : sizePercent;
+}
+
+/** The blur, and the angle of a linear gradient fill. */
+function fillFieldsInUse({
+  fillType,
+  gradient,
+  backdropBlurMm,
+}: FillControls): FormControl<number>[] {
+  const { kind, angleDeg } = gradient.controls;
   const linear = fillType.value === 'gradient' && kind.value === 'linear';
-  return (
-    fillType.invalid ||
-    color.invalid ||
-    backdropBlurMm.invalid ||
-    kind.invalid ||
-    from.invalid ||
-    to.invalid ||
-    (linear && angleDeg.invalid)
-  );
+  return linear ? [backdropBlurMm, angleDeg] : [backdropBlurMm];
 }
 
-/** The radius values of the form; each invalid value is taken from `fallback`. */
-function radiusFromForm(group: BorderFormGroup, fallback: RadiusSettings): RadiusSettings {
-  const { sizeMode, sizeMm, sizePercent } = group.controls.radius.controls;
-  return {
-    sizeMode: sizeMode.valid ? sizeMode.value : fallback.sizeMode,
-    sizeMm: sizeMm.valid ? sizeMm.value : fallback.sizeMm,
-    sizePercent: sizePercent.valid ? sizePercent.value : fallback.sizePercent,
-  };
-}
-
-/** The colour border values of the form; each invalid value is taken from `fallback`. */
-function colorFromForm(group: BorderFormGroup, fallback: ColorBorderSettings): ColorBorderSettings {
-  const { widthMm, ...fill } = group.controls.color.controls;
-  return {
-    widthMm: widthMm.valid ? widthMm.value : fallback.widthMm,
-    ...fillFromForm(fill, fallback),
-  };
-}
-
-/** The Polaroid values of the form; each invalid value is taken from `fallback`. */
-function polaroidFromForm(
-  group: BorderFormGroup,
-  fallback: PolaroidBorderSettings,
-): PolaroidBorderSettings {
-  const { format, ...fill } = group.controls.polaroid.controls;
-  return {
-    format: format.valid ? format.value : fallback.format,
-    ...fillFromForm(fill, fallback),
-  };
-}
-
-/** The fill and blur values of the form; each invalid value is taken from `fallback`. */
-function fillFromForm(
-  { fillType, color, gradient, backdropBlurMm }: FillControls,
-  fallback: ColorBorderSettings | PolaroidBorderSettings,
-): Pick<ColorBorderSettings, keyof FillControls> {
-  const { kind, from, to, angleDeg } = gradient.controls;
-  return {
-    fillType: fillType.valid ? fillType.value : fallback.fillType,
-    color: color.valid ? color.value : fallback.color,
-    gradient: {
-      kind: kind.valid ? kind.value : fallback.gradient.kind,
-      from: from.valid ? from.value : fallback.gradient.from,
-      to: to.valid ? to.value : fallback.gradient.to,
-      angleDeg: angleDeg.valid ? angleDeg.value : fallback.gradient.angleDeg,
-    },
-    backdropBlurMm: backdropBlurMm.valid ? backdropBlurMm.value : fallback.backdropBlurMm,
-  };
-}
-
-/** The corner values of the form; each invalid value is taken from `fallback`. */
-function cornersFromForm(
-  group: BorderFormGroup,
-  fallback: CornersBorderSettings,
-): CornersBorderSettings {
-  const { color, sizeMode, sizeMm, sizePercent } = group.controls.corners.controls;
-  return {
-    color: color.valid ? color.value : fallback.color,
-    sizeMode: sizeMode.valid ? sizeMode.value : fallback.sizeMode,
-    sizeMm: sizeMm.valid ? sizeMm.value : fallback.sizeMm,
-    sizePercent: sizePercent.valid ? sizePercent.value : fallback.sizePercent,
-  };
+/**
+ * The value of a control or group; each invalid value in it is taken from the same place in
+ * `fallback`.
+ */
+function validValue<T>(control: AbstractControl, fallback: T): T {
+  if (!(control instanceof FormGroup)) {
+    return control.valid ? (control.value as T) : fallback;
+  }
+  const values = Object.entries(control.controls).map(([key, child]) => [
+    key,
+    validValue(child, (fallback as Record<string, unknown>)[key]),
+  ]);
+  return Object.fromEntries(values) as T;
 }
 
 /**
@@ -284,9 +207,6 @@ export function borderWithPreviewColor(
  * `borderFormGroup`); `committed` is emitted when the type or the fill changes or a field is
  * committed, `colorPreview` while a solid colour is changed in the picker or the opacity slider,
  * `previewed` while a gradient colour, its opacity or the blur slider changes.
- *
- * The fields follow the `valueChanges` of the `type` and the corners `sizeMode` control. An owner
- * that resets the group with `emitEvent: false` must then emit them for these controls.
  */
 @Component({
   selector: 'app-border-fields',

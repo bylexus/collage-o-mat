@@ -10,6 +10,7 @@ import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { SynologyPublicConfig } from '../../core/models/connector';
+import { httpUrlRules } from '../../shared/validators';
 
 /** Form group of the Synology config; its value is a `SynologyConfigInput`. */
 export type SynologyConfigGroup = FormGroup<{
@@ -18,9 +19,6 @@ export type SynologyConfigGroup = FormGroup<{
   password: FormControl<string>;
   skipTlsVerify: FormControl<boolean>;
 }>;
-
-/** Rough client-side check; the backend validates the URL fully. */
-const HTTP_URL_PATTERN = /^https?:\/\/[^\s/?#]+\S*$/i;
 
 /**
  * Creates the Synology config form group. With `current` (edit), URL, account and TLS option are
@@ -31,7 +29,7 @@ export function createSynologyConfigGroup(
   current?: SynologyPublicConfig,
 ): SynologyConfigGroup {
   return fb.group({
-    url: [current?.url ?? '', [Validators.required, Validators.pattern(HTTP_URL_PATTERN)]],
+    url: [current?.url ?? '', httpUrlRules],
     account: [current?.account ?? '', [Validators.required]],
     password: ['', current?.passwordSet ? [] : [Validators.required]],
     skipTlsVerify: [current?.skipTlsVerify ?? false],

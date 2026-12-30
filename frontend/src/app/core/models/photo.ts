@@ -69,20 +69,19 @@ export interface PhotoProps {
   mirrored?: boolean;
   /**
    * Own border of the photo (drawn inside the frame). Missing or `null` = the collage
-   * `defaultBorder`; an object = a full own border. Photo props are not normalized on load: a value
-   * that is no valid `BorderSettings` (e.g. the old format `{ widthMm, color }`) counts as no own
-   * border (see `effectiveBorder`).
+   * `defaultBorder`; an object = a full own border (completed on load, see
+   * `normalizePhotoBorder`).
    */
   border?: BorderSettings | null;
   /**
    * Own drop shadow of the photo. Missing or `null` = the collage `defaultShadow`; an object = a
-   * full own shadow (`enabled: false` switches the shadow off for this photo). Optional because
-   * photo props are not normalized on load (photos saved before shadows existed have none).
+   * full own shadow (`enabled: false` switches the shadow off for this photo). Optional:
+   * photos saved before shadows existed have none.
    */
   shadow?: Shadow | null;
   /**
-   * Brightness, contrast and tint of the photo. Missing or `null` = no adjustment. Optional because
-   * photo props are not normalized on load (photos saved before adjustments existed have none).
+   * Brightness, contrast and tint of the photo. Missing or `null` = no adjustment. Optional:
+   * photos saved before adjustments existed have none.
    */
   adjust?: PhotoAdjust | null;
 }

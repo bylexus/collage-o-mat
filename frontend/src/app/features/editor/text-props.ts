@@ -1,13 +1,12 @@
-// Overlay text props: defaults of a new text and comparisons. Pure functions: no Angular, no DOM.
+// Overlay text props: defaults of a new text and completion of loaded ones. Pure functions: no Angular, no DOM.
 import {
   defaultImageFill,
   defaultPositionedGradient,
   normalizeElementFill,
+  numberOr,
   PageSize,
 } from '../../core/models/collage';
-import type { CollageText, TextOutline, TextProps } from '../../core/models/text';
-import { sameElementFill } from './fill';
-import { sameShadow } from './shadow';
+import type { CollageText, TextProps } from '../../core/models/text';
 
 /** Width of the text box of a new text as part of the page width. */
 const NEW_TEXT_WIDTH_RATIO = 0.5;
@@ -50,52 +49,23 @@ export function newTextProps(text: string, page: PageSize, z: number): TextProps
 /**
  * The text as loaded, with the values that older saved texts do not have: a missing or invalid
  * `backdropBlurMm` is 0 (no blur), a missing or invalid fill value gives a solid black fill or the
- * default gradient or image fill value. Returns the same object if nothing is missing.
+ * default gradient or image fill value.
  */
 export function normalizeText(text: CollageText): CollageText {
   const { props } = text;
-  const blurMm: unknown = props.backdropBlurMm;
-  const hasBlur = typeof blurMm === 'number' && Number.isFinite(blurMm);
   const fill = normalizeElementFill(props, {
     fillType: 'color',
     color: '#000000',
     gradient: defaultPositionedGradient(),
     imageFill: defaultImageFill(),
   });
-  if (hasBlur && props.gradient && props.imageFill && sameElementFill(fill, props)) {
-    return text;
-  }
-  return { ...text, props: { ...props, ...fill, backdropBlurMm: hasBlur ? blurMm : 0 } };
+  return {
+    ...text,
+    props: { ...props, ...fill, backdropBlurMm: numberOr(props.backdropBlurMm, 0) },
+  };
 }
 
 /** True if the text has no visible characters (such a text is deleted on commit). */
 export function isBlankText(props: TextProps): boolean {
   return props.text.trim() === '';
-}
-
-/** True if both props have the same values. */
-export function sameTextProps(a: TextProps, b: TextProps): boolean {
-  return (
-    a === b ||
-    (a.text === b.text &&
-      a.fontFamily === b.fontFamily &&
-      a.fontSizePt === b.fontSizePt &&
-      sameElementFill(a, b) &&
-      a.bold === b.bold &&
-      a.italic === b.italic &&
-      a.align === b.align &&
-      a.cxMm === b.cxMm &&
-      a.cyMm === b.cyMm &&
-      a.widthMm === b.widthMm &&
-      a.rotationDeg === b.rotationDeg &&
-      a.z === b.z &&
-      sameShadow(a.shadow, b.shadow) &&
-      sameOutline(a.outline, b.outline) &&
-      a.backdropBlurMm === b.backdropBlurMm)
-  );
-}
-
-/** True if both outlines have the same values. */
-function sameOutline(a: TextOutline, b: TextOutline): boolean {
-  return a.enabled === b.enabled && a.color === b.color && a.widthMm === b.widthMm;
 }

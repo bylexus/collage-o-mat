@@ -32,7 +32,7 @@ import type { MirrorAxis } from './crop-mode';
 import { sceneBackground, scenePhotos, sceneShapes, sceneTexts } from './scene';
 import { snapTargetsOf } from '../geometry/snap-grid';
 import { CropModeControls } from './crop-mode-controls';
-import type { Point } from './viewport';
+import type { Point } from '../geometry/rect';
 
 /** A committed change of one photo made on the canvas. */
 interface PhotoChange {

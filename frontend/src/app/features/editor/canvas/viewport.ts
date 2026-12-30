@@ -1,19 +1,6 @@
 // View math of the editor canvas. Pure, no Angular, no Konva.
+import type { Point, Rect } from '../geometry/rect';
 import type { FrameBox } from '../geometry/transform';
-
-/** Axis-aligned rectangle. */
-export interface Rect {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
-/** Point in screen px. */
-export interface Point {
-  x: number;
-  y: number;
-}
 
 /** Size of the view in screen px. */
 export interface Size {

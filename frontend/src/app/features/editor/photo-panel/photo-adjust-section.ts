@@ -13,6 +13,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatSliderModule } from '@angular/material/slider';
 import { isPlaced, Photo, PhotoAdjust } from '../../../core/models/photo';
+import { sameData } from '../../../shared/helpers';
 import { isNeutralAdjust } from '../canvas/adjusted-image';
 import { ColorField } from '../fields/color-field';
 import { syncFromInput } from '../fields/form-signals';
@@ -87,7 +88,7 @@ export class PhotoAdjustSection {
 
   /** Changes only when the shown adjustment values change (not when the photo is moved). */
   private readonly formState = computed(() => adjustFormState(this.photo()), {
-    equal: sameAdjustFormState,
+    equal: sameData,
   });
 
   constructor() {
@@ -168,14 +169,4 @@ function adjustFormState(photo: Photo): AdjustFormState {
   const { props } = photo;
   const adjust = isPlaced(props) ? props.adjust : null;
   return { photoId: photo.id, adjust: adjust ?? DEFAULT_ADJUST };
-}
-
-function sameAdjustFormState(a: AdjustFormState, b: AdjustFormState): boolean {
-  return (
-    a.photoId === b.photoId &&
-    a.adjust.brightness === b.adjust.brightness &&
-    a.adjust.contrast === b.adjust.contrast &&
-    a.adjust.tintColor === b.adjust.tintColor &&
-    a.adjust.tintStrength === b.adjust.tintStrength
-  );
 }

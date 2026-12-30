@@ -1,8 +1,14 @@
-// Axis-aligned rectangles in mm (page origin top-left). Pure, no Angular.
+// Points and axis-aligned rectangles, mostly in mm (page origin top-left). Pure, no Angular.
 import type { PageSize } from '../../../core/models/collage';
 import { nonNegative } from './numbers';
 
-/** Axis-aligned rectangle in mm; `x`/`y` is the top-left corner. */
+/** A point, in mm on the page or in px on the screen (see its use). */
+export interface Point {
+  x: number;
+  y: number;
+}
+
+/** Axis-aligned rectangle, in mm unless noted; `x`/`y` is the top-left corner. */
 export interface Rect {
   x: number;
   y: number;

@@ -4,9 +4,9 @@ import type { HeapAspect, HeapSettings, PageSize } from '../../../core/models/co
 import { frameSide } from '../geometry/transform';
 import { clamp } from '../geometry/numbers';
 import { contentRect } from '../geometry/rect';
-import type { Rect } from '../geometry/rect';
+import type { Point, Rect } from '../geometry/rect';
 import { photoAspect, rotatedFrame } from './frame';
-import type { FrameCrop, Point } from './frame';
+import type { FrameCrop } from './frame';
 import type { ArrangePhoto, FrameMap } from './types';
 
 /** Allowed range of `coveragePercent` (total photo area in % of the content area). */

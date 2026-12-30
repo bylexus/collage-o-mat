@@ -1,6 +1,7 @@
 // Masonry layout of the center mode: justified lines per area with an automatic line count; the photos
 // are distributed over the lines of all areas with as little crop as possible. Pure, no Angular.
 import type { CenterSettings } from '../../../core/models/collage';
+import { naturalLength } from './justified-line';
 import type { LineDirection } from './justified-line';
 import {
   bestAutoSplit,
@@ -9,7 +10,6 @@ import {
   lineGeometry,
   lineThickness,
   MAX_SEARCH_PASSES,
-  naturalLength,
   orderedLines,
   parallelLineFrames,
 } from './masonry';

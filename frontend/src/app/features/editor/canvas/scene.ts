@@ -7,12 +7,7 @@ import type {
   PageSize,
 } from '../../../core/models/collage';
 import { imageOrientation, isPlaced, photoFileUrl } from '../../../core/models/photo';
-import type {
-  ImageOrientation,
-  NormalizedRect,
-  Photo,
-  PhotoProps,
-} from '../../../core/models/photo';
+import type { Photo, PhotoProps } from '../../../core/models/photo';
 import type { Shadow } from '../../../core/models/shadow';
 import type { CollageShape, ShapeProps } from '../../../core/models/shape';
 import type { CollageText, TextProps } from '../../../core/models/text';
@@ -195,24 +190,10 @@ export function elementsByZ(scene: Pick<Scene, 'photos' | 'texts' | 'shapes'>): 
  */
 export function sameGeometry(a: PhotoProps, b: PhotoProps): boolean {
   return (
-    a.cxMm === b.cxMm &&
-    a.cyMm === b.cyMm &&
-    a.widthMm === b.widthMm &&
-    a.heightMm === b.heightMm &&
-    a.rotationDeg === b.rotationDeg &&
-    sameCrop(a.crop, b.crop) &&
-    sameOrientation(imageOrientation(a), imageOrientation(b))
+    sameFrame(a, b) &&
+    sameData(a.crop, b.crop) &&
+    sameData(imageOrientation(a), imageOrientation(b))
   );
-}
-
-/** True if both orientations have the same rotation and mirror. */
-export function sameOrientation(a: ImageOrientation, b: ImageOrientation): boolean {
-  return a.rotationDeg === b.rotationDeg && a.mirrored === b.mirrored;
-}
-
-/** True if both crops are the same rectangle. */
-export function sameCrop(a: NormalizedRect, b: NormalizedRect): boolean {
-  return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 }
 
 /**
@@ -297,8 +278,8 @@ export function applyShapeBox(props: ShapeProps, box: FrameBox): ShapeProps {
   };
 }
 
-/** True if both props have the same box (centre, size, rotation); all other props are ignored. */
-export function sameShapeBox(a: ShapeProps, b: ShapeProps): boolean {
+/** True if both have the same frame (centre, size, rotation); all other props are ignored. */
+export function sameFrame(a: FrameBox, b: FrameBox): boolean {
   return (
     a.cxMm === b.cxMm &&
     a.cyMm === b.cyMm &&

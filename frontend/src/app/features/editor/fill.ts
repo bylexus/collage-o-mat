@@ -1,12 +1,5 @@
-// Comparisons and colours of a fill (solid colour, gradient or image) and colour strings with alpha. Pure functions: no Angular, no Konva.
-import type {
-  FillSettings,
-  GradientSettings,
-  ImageFillSettings,
-  ElementFillSettings,
-  PaintFill,
-  PositionedGradientSettings,
-} from '../../core/models/collage';
+// Transparency and colours of a fill (solid colour, gradient or image) and colour strings with alpha. Pure functions: no Angular, no Konva.
+import type { FillSettings, ElementFillSettings, PaintFill } from '../../core/models/collage';
 
 /** The colours in use: the solid colour, or From and To of the gradient. */
 function fillColors(fill: FillSettings): string[] {
@@ -42,30 +35,6 @@ export function glassFade(fill: PaintFill): PaintFill | null {
   };
 }
 
-/** True if all values of the gradients are equal. */
-function sameGradient(a: GradientSettings, b: GradientSettings): boolean {
-  return a.kind === b.kind && a.from === b.from && a.to === b.to && a.angleDeg === b.angleDeg;
-}
-
-/** True if all values of the gradients and their positions are equal. */
-function samePositionedGradient(
-  a: PositionedGradientSettings,
-  b: PositionedGradientSettings,
-): boolean {
-  return (
-    sameGradient(a, b) &&
-    a.startPercent === b.startPercent &&
-    a.endPercent === b.endPercent &&
-    a.xPercent === b.xPercent &&
-    a.yPercent === b.yPercent
-  );
-}
-
-/** True if type, colour and gradient are equal (also the values that are not in use). */
-export function sameFill(a: FillSettings, b: FillSettings): boolean {
-  return a.fillType === b.fillType && a.color === b.color && sameGradient(a.gradient, b.gradient);
-}
-
 /**
  * The fill of a text without its image: the colour or gradient in use, or the solid colour for the
  * type `image` (drawn while there is no image).
@@ -88,28 +57,6 @@ export function isElementFillTransparent(fill: ElementFillSettings): boolean {
   return hasImageFill(fill)
     ? fill.imageFill.opacityPercent < 100
     : isFillTransparent(fillWithoutImage(fill));
-}
-
-/** True if all values of the image fills are equal. */
-function sameImageFill(a: ImageFillSettings, b: ImageFillSettings): boolean {
-  return (
-    a.photoId === b.photoId &&
-    a.zoom === b.zoom &&
-    a.xPercent === b.xPercent &&
-    a.yPercent === b.yPercent &&
-    a.opacityPercent === b.opacityPercent &&
-    a.blurMm === b.blurMm
-  );
-}
-
-/** True if all values of the text fills are equal (also the values that are not in use). */
-export function sameElementFill(a: ElementFillSettings, b: ElementFillSettings): boolean {
-  return (
-    a.fillType === b.fillType &&
-    a.color === b.color &&
-    samePositionedGradient(a.gradient, b.gradient) &&
-    sameImageFill(a.imageFill, b.imageFill)
-  );
 }
 
 /** Colour string as stored: `#rrggbb` (opaque) or `#rrggbbaa` (CSS Color 4 hex with alpha). */

@@ -2,7 +2,7 @@
 import type Konva from 'konva/lib/Core';
 import { pointInElement } from './viewport';
 import type { PressGestureTracker } from './press-gesture';
-import type { Point } from './viewport';
+import type { Point } from '../geometry/rect';
 
 /**
  * Movement (screen px) after which the type of a gesture is decided. Larger: safer decision, but the

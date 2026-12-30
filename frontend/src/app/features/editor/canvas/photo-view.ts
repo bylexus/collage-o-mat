@@ -23,11 +23,12 @@ import {
 } from '../border-geometry';
 import { fullCrop } from '../geometry/crop';
 import { pageRect } from '../geometry/rect';
-import type { Rect } from '../geometry/rect';
+import type { Point, Rect } from '../geometry/rect';
 import type { FrameBox, ImageSize } from '../geometry/transform';
 import { glassFade } from '../fill';
 import { effectiveBorder } from '../photo-border';
 import { effectiveShadow } from '../shadow';
+import { sameData } from '../../../shared/helpers';
 import { adjustedImage, isNeutralAdjust } from './adjusted-image';
 import { BackdropBlur } from './backdrop-blur';
 import { DRAG_THRESHOLD_PX } from './canvas-theme';
@@ -37,7 +38,6 @@ import { isLoaded } from './image-cache';
 import { drawnPart, imagePlacement } from './image-placement';
 import type { ImageLayout } from './image-placement';
 import { drawRectShadow } from './rect-shadow';
-import type { Point } from './viewport';
 import { BLUR_REACH, visualBounds } from './visual-bounds';
 
 /** Konva name of the photo groups. */
@@ -178,8 +178,8 @@ export class PhotoView {
   /** Rotation and mirror of the image inside the frame. */
   private orientation: ImageOrientation = { rotationDeg: 0, mirrored: false };
   private adjust: PhotoAdjust | null = null;
-  /** Last adjusted copy of the source and the key it was made for; `null` without one. */
-  private adjusted: { key: AdjustKey; canvas: HTMLCanvasElement } | null = null;
+  /** Last adjusted copy with the source and adjustment it was made from; `null` without one. */
+  private adjusted: AdjustedCopy | null = null;
   private defaultBorder: BorderSettings | null = null;
   private defaultShadow: Shadow | null = null;
   /** Effective shadow of the last `showProps`; `null` if none is drawn. */
@@ -556,7 +556,7 @@ export class PhotoView {
 
   /**
    * The loaded source, or its adjusted copy if the adjustment is not neutral. The copy is rebuilt
-   * only when the key changes; it is dropped when the adjustment is neutral.
+   * only when the source or the adjustment changes; it is dropped when the adjustment is neutral.
    */
   private adjustedSource(image: HTMLImageElement): HTMLImageElement | HTMLCanvasElement {
     const adjust = this.adjust;
@@ -564,9 +564,8 @@ export class PhotoView {
       this.adjusted = null;
       return image;
     }
-    const key: AdjustKey = { image, ...adjust };
-    if (!this.adjusted || !sameAdjustKey(this.adjusted.key, key)) {
-      this.adjusted = { key, canvas: adjustedImage(image, adjust) };
+    if (this.adjusted?.image !== image || !sameData(this.adjusted.adjust, adjust)) {
+      this.adjusted = { image, adjust, canvas: adjustedImage(image, adjust) };
     }
     return this.adjusted.canvas;
   }
@@ -598,17 +597,9 @@ function hasCorners(corners: CornersLayout | null): corners is CornersLayout {
   return corners !== null && corners.legMm > 0;
 }
 
-/** What an adjusted copy is made from: the source element and the adjustment values. */
-interface AdjustKey extends PhotoAdjust {
+/** An adjusted copy and what it was made from. */
+interface AdjustedCopy {
   image: HTMLImageElement;
-}
-
-function sameAdjustKey(a: AdjustKey, b: AdjustKey): boolean {
-  return (
-    a.image === b.image &&
-    a.brightness === b.brightness &&
-    a.contrast === b.contrast &&
-    a.tintColor === b.tintColor &&
-    a.tintStrength === b.tintStrength
-  );
+  adjust: PhotoAdjust;
+  canvas: HTMLCanvasElement;
 }

@@ -88,5 +88,11 @@ export function collageNameValidators(maxLength: number): ValidatorFn[] {
   return [notBlank, Validators.maxLength(maxLength)];
 }
 
+/** Required http or https URL: a rough check, the backend validates the URL fully. */
+export const httpUrlRules: ValidatorFn[] = [
+  Validators.required,
+  Validators.pattern(/^https?:\/\/[^\s/?#]+\S*$/i),
+];
+
 /** Validators of a storage limit field (GB, 0 = unlimited). */
 export const storageLimitRules: ValidatorFn[] = [Validators.required, Validators.min(0)];

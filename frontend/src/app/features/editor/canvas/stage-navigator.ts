@@ -1,6 +1,7 @@
 // Pan and zoom of the editor stage. Plain class without Angular; owned by `CollageRenderer`.
 import type Konva from 'konva/lib/Core';
 import type { KonvaEventObject } from 'konva/lib/Node';
+import type { Point, Rect } from '../geometry/rect';
 import { primaryModifierKey } from '../shortcuts';
 import {
   pointInElement,
@@ -8,8 +9,6 @@ import {
   fitRect,
   keepCentre,
   panBy,
-  Point,
-  Rect,
   Size,
   ViewTransform,
   wheelZoomFactor,

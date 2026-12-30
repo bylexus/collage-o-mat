@@ -9,15 +9,13 @@ import {
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { ImmichPublicConfig } from '../../core/models/connector';
+import { httpUrlRules } from '../../shared/validators';
 
 /** Form group of the Immich config; its value is an `ImmichConfigInput`. */
 export type ImmichConfigGroup = FormGroup<{
   url: FormControl<string>;
   apiKey: FormControl<string>;
 }>;
-
-/** Rough client-side check; the backend validates the URL fully. */
-const HTTP_URL_PATTERN = /^https?:\/\/[^\s/?#]+\S*$/i;
 
 /**
  * Creates the Immich config form group. With `current` (edit), the URL is prefilled and the API
@@ -28,7 +26,7 @@ export function createImmichConfigGroup(
   current?: ImmichPublicConfig,
 ): ImmichConfigGroup {
   return fb.group({
-    url: [current?.url ?? '', [Validators.required, Validators.pattern(HTTP_URL_PATTERN)]],
+    url: [current?.url ?? '', httpUrlRules],
     apiKey: ['', current?.apiKeySet ? [] : [Validators.required]],
   });
 }
@@ -72,7 +70,8 @@ export function createImmichConfigGroup(
         </mat-hint>
       } @else {
         <mat-hint i18n="@@connectors.immich.apiKeyPermissions">
-          Needs the permissions album.read, asset.read, asset.view and asset.download (for the original size).
+          Needs the permissions album.read, asset.read, asset.view and asset.download (for the
+          original size).
         </mat-hint>
       }
       @if (group().controls.apiKey.hasError('required')) {

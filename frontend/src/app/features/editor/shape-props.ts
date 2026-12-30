@@ -1,5 +1,4 @@
-// Shape props: defaults of a new shape, completion of loaded ones and comparisons. Pure functions:
-// no Angular, no DOM.
+// Shape props: defaults of a new shape, completion of loaded ones. Pure functions: no Angular, no DOM.
 import {
   asRecord,
   booleanOr,
@@ -24,10 +23,9 @@ import {
   ShapeKind,
   ShapeProps,
 } from '../../core/models/shape';
-import { sameElementFill, sameFill } from './fill';
+import { sameData } from '../../shared/helpers';
 import { clamp } from './geometry/numbers';
 import { regularRatio } from './geometry/shape-contour';
-import { sameShadow } from './shadow';
 
 /** Width of a new shape as part of the shorter page side. */
 const NEW_SHAPE_WIDTH_RATIO = 0.3;
@@ -170,46 +168,11 @@ const REGULAR_RATIO_TOLERANCE = 0.01;
  * of the new one (width and centre stay, the height follows); every other box stays.
  */
 export function withShapeForm(props: ShapeProps, form: ShapeForm): ShapeProps {
-  if (sameShapeForm(props.form, form)) {
+  if (sameData(props.form, form)) {
     return props;
   }
   const { widthMm, heightMm } = props;
   const regular =
     Math.abs(widthMm / heightMm / regularRatio(props.form) - 1) <= REGULAR_RATIO_TOLERANCE;
   return regular ? { ...props, form, heightMm: widthMm / regularRatio(form) } : { ...props, form };
-}
-
-/** True if both props have the same values. */
-export function sameShapeProps(a: ShapeProps, b: ShapeProps): boolean {
-  return (
-    a === b ||
-    (sameShapeForm(a.form, b.form) &&
-      a.radius.sizeMode === b.radius.sizeMode &&
-      a.radius.sizeMm === b.radius.sizeMm &&
-      a.radius.sizePercent === b.radius.sizePercent &&
-      a.cxMm === b.cxMm &&
-      a.cyMm === b.cyMm &&
-      a.widthMm === b.widthMm &&
-      a.heightMm === b.heightMm &&
-      a.rotationDeg === b.rotationDeg &&
-      a.z === b.z &&
-      sameElementFill(a, b) &&
-      a.border.enabled === b.border.enabled &&
-      a.border.widthMm === b.border.widthMm &&
-      sameFill(a.border, b.border) &&
-      sameShadow(a.shadow, b.shadow) &&
-      a.backdropBlurMm === b.backdropBlurMm)
-  );
-}
-
-/** True if both forms are the same type with the same values. */
-function sameShapeForm(a: ShapeForm, b: ShapeForm): boolean {
-  switch (a.kind) {
-    case 'oval':
-      return b.kind === 'oval';
-    case 'polygon':
-      return b.kind === 'polygon' && a.corners === b.corners;
-    case 'star':
-      return b.kind === 'star' && a.spikes === b.spikes && a.depthPercent === b.depthPercent;
-  }
 }

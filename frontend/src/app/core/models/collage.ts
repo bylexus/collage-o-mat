@@ -829,7 +829,7 @@ function normalizeImageBackground(
  * Border merged field by field. Without a valid `type` (e.g. the old format `{ widthMm, color }`)
  * the defaults are used: old borders are dropped.
  */
-function normalizeBorder(raw: unknown, defaults: BorderSettings): BorderSettings {
+export function normalizeBorder(raw: unknown, defaults: BorderSettings): BorderSettings {
   const source = asRecord(raw);
   const type = BORDER_TYPES.find((item) => item === source['type']);
   if (!type) {

@@ -2,7 +2,7 @@
 // popup).
 import type Konva from 'konva/lib/Core';
 import type { HelperLineState } from './helper-lines-view';
-import type { Point } from './viewport';
+import type { Point } from '../geometry/rect';
 
 /** Bottom centre and bounding-box size of the selected element for its toolbar (container px). */
 export interface SelectionToolbarAnchor extends Point {
@@ -30,22 +30,6 @@ export function selectionToolbarAnchorOf(node: Konva.Node): SelectionToolbarAnch
   };
 }
 
-/** True if both toolbar anchors are `null` or have the same point and element size. */
-export function sameAnchor(
-  a: SelectionToolbarAnchor | null,
-  b: SelectionToolbarAnchor | null,
-): boolean {
-  return (
-    a === b ||
-    (a !== null &&
-      b !== null &&
-      a.x === b.x &&
-      a.y === b.y &&
-      a.elementWidth === b.elementWidth &&
-      a.elementHeight === b.elementHeight)
-  );
-}
-
 /** The selected helper line and where it is on screen (for its popup). */
 export interface HelperLineAnchor extends HelperLineState {
   /**
@@ -53,21 +37,4 @@ export interface HelperLineAnchor extends HelperLineState {
    * left). Outside the canvas size if the line is not in the view.
    */
   offsetPx: number;
-}
-
-/** True if both anchors are `null` or have the same values. */
-export function sameHelperLineAnchor(
-  a: HelperLineAnchor | null,
-  b: HelperLineAnchor | null,
-): boolean {
-  return (
-    a === b ||
-    (a !== null &&
-      b !== null &&
-      a.id === b.id &&
-      a.orientation === b.orientation &&
-      a.positionMm === b.positionMm &&
-      a.offsetPx === b.offsetPx &&
-      a.dragging === b.dragging)
-  );
 }

@@ -867,7 +867,7 @@ Fills (solid colour or gradient): the colour border, the Polaroid card and the t
 `FillSettings` (`core/models/collage.ts`): `fillType` (`color`/`gradient`), `color` and `gradient`
 (`GradientSettings`: `kind` `linear`/`radial`, `from`, `to`, `angleDeg` as in CSS). The values that are not
 in use are kept. Missing values = solid colour and the default gradient (linear, white to black, 180°), set
-by `normalizeFill` (from `normalizeBorder`, `ownBorder` and `normalizeText`): no migration, no backend
+by `normalizeFill` (from `normalizeBorder` and `normalizeText`): no migration, no backend
 change. The page background has the same `gradient`, but its own `type` (`color`/`gradient`/`image`).
 The gradient of the page background, texts and shapes (not of borders) also has a position
 (`PositionedGradientSettings`): `startPercent` and `endPercent` (along the gradient line or the radius, shared
@@ -972,8 +972,8 @@ Backdrop blur (frosted glass): a semi-transparent colour border, Polaroid card o
 through it. Field `backdropBlurMm` (number, mm, world unit; 0 = off): `ColorBorderSettings`,
 `PolaroidBorderSettings` (per type, also in the collage `defaultBorder`) and `TextProps` (one value for the
 letters and the outline). Missing = 0, so old data needs no migration and no backend change: collage
-settings are normalized (`normalizeBorder`), per-photo borders by `ownBorder` (`photo-border.ts`), texts by
-`normalizeText` (`text-props.ts`, called in `EditorStore.load`). The blur is not applied when the colour is
+settings are normalized (`normalizeBorder`), per-photo borders by `normalizePhotoBorder` (`photo-border.ts`) and texts by
+`normalizeText` (`text-props.ts`), both called in `EditorStore.load`. The blur is not applied when the colour is
 opaque (all colours in use of the border/card fill, or of the text fill and the outline, 100 %) or the value is 0 (no cost then).
 
 - **Concept (`canvas/backdrop-blur.ts`):** the editor, the export and the thumbnail draw all photos and

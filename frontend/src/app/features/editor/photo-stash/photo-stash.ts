@@ -16,7 +16,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatMenuModule } from '@angular/material/menu';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { isPlaced, Photo, photoThumbUrl } from '../../../core/models/photo';
-import type { Point } from '../canvas/viewport';
+import type { Point } from '../geometry/rect';
 
 /** A photo dragged out of the stash and the pointer position (client px) at the end of the drag. */
 export interface StashDrop {

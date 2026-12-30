@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { computed, DestroyRef, inject, Injectable, signal } from '@angular/core';
+import { computed, DestroyRef, inject, Injectable, signal, WritableSignal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { CollageApi } from '../../core/api/collage.api';
 import { PhotoApi } from '../../core/api/photo.api';
@@ -26,7 +26,7 @@ import { CollageText, TextProps } from '../../core/models/text';
 import { ConfirmService } from '../../shared/confirm-dialog/confirm.service';
 import { errorMessage } from '../../shared/error-message';
 import { NotificationService } from '../../shared/notification.service';
-import { newUuid } from '../../shared/helpers';
+import { newUuid, sameData } from '../../shared/helpers';
 import {
   ArrangePhoto,
   arrangePhotos,
@@ -43,7 +43,7 @@ import { FrameRatio, withFrameRatio } from './geometry/frame-ratio';
 import { turnedImageSize } from './geometry/image-orientation';
 import { newHelperLinePositionMm } from './helper-lines/helper-lines';
 import { PreloadedImages, renderThumbnail } from './canvas/page-image-renderer';
-import type { Point } from './canvas/viewport';
+import type { Point } from './geometry/rect';
 import { ThumbnailUpdater } from './thumbnail-updater';
 import {
   LayoutSnapshot,
@@ -52,8 +52,8 @@ import {
   withoutMissingFillPhotos,
 } from './layout-snapshot';
 import { isNeutralAdjust } from './canvas/adjusted-image';
-import { hasBorderOverride, ownBorder, sameOptionalBorder } from './photo-border';
-import { hasShadowOverride, sameOptionalShadow } from './shadow';
+import { hasBorderOverride, normalizePhotoBorder } from './photo-border';
+import { hasShadowOverride, sameElementProps, sameShadow } from './shadow';
 import {
   EditorSelection,
   sameSelection,
@@ -63,8 +63,8 @@ import {
   selectedTextIdOf,
 } from './selection';
 import { swapFrames } from './swap-frames';
-import { newShapeProps, normalizeShape, sameShapeProps } from './shape-props';
-import { isBlankText, newTextProps, normalizeText, sameTextProps } from './text-props';
+import { newShapeProps, normalizeShape } from './shape-props';
+import { isBlankText, newTextProps, normalizeText } from './text-props';
 import { UndoHistory } from './history';
 import { backZ, frontZ, nextFrontZ, shiftToFront } from './z-order';
 
@@ -93,6 +93,19 @@ interface ShadowPreview {
 interface AdjustPreview {
   photoId: number;
   adjust: PhotoAdjust | null;
+}
+
+/** The texts or the shapes of the collage. */
+interface ElementList<P> {
+  kind: 'text' | 'shape';
+  elements: WritableSignal<readonly { id: string; props: P }[]>;
+}
+
+/** Centre and z of an element. */
+interface ElementPlace {
+  cxMm: number;
+  cyMm: number;
+  z: number;
 }
 
 /** Default text of a new overlay text. */
@@ -135,6 +148,16 @@ export class EditorStore {
   private readonly shapePreviewSignal = signal<CollageShape | null>(null);
   /** Settings shown on the canvas before they are committed (colour picker open). */
   private readonly settingsPreviewSignal = signal<CollageSettings | null>(null);
+
+  /** The texts and the shapes for the operations that are the same for both. */
+  private readonly textList: ElementList<TextProps> = {
+    kind: 'text',
+    elements: this.textsSignal,
+  };
+  private readonly shapeList: ElementList<ShapeProps> = {
+    kind: 'shape',
+    elements: this.shapesSignal,
+  };
 
   /** `null` until loaded. */
   readonly collage = this.collageSignal.asReadonly();
@@ -298,7 +321,7 @@ export class EditorStore {
       const detail = await firstValueFrom(this.collageApi.get(id));
       this.collageSignal.set({ id: detail.id, name: detail.name });
       this.settingsSignal.set(normalizeSettings(detail.settings));
-      this.photosSignal.set(detail.photos);
+      this.photosSignal.set(detail.photos.map(normalizePhotoBorder));
       this.textsSignal.set((detail.texts ?? []).map(normalizeText));
       this.shapesSignal.set((detail.shapes ?? []).map(normalizeShape));
       this.history.reset(this.snapshot());
@@ -505,7 +528,7 @@ export class EditorStore {
   setPhotoBorder(id: number, border: BorderSettings | null): void {
     this.borderPreviewSignal.set(null);
     this.editPlacedPhoto(id, (props) =>
-      sameOptionalBorder(ownBorder(props), border) ? null : { ...props, border },
+      sameData(props.border ?? null, border) ? null : { ...props, border },
     );
   }
 
@@ -535,9 +558,11 @@ export class EditorStore {
   /** Sets the own shadow of a placed photo; `null` uses the collage default shadow. */
   setPhotoShadow(id: number, shadow: Shadow | null): void {
     this.shadowPreviewSignal.set(null);
-    this.editPlacedPhoto(id, (props) =>
-      sameOptionalShadow(props.shadow ?? null, shadow) ? null : { ...props, shadow },
-    );
+    this.editPlacedPhoto(id, (props) => {
+      const current = props.shadow ?? null;
+      const same = current && shadow ? sameShadow(current, shadow) : current === shadow;
+      return same ? null : { ...props, shadow };
+    });
   }
 
   /** "Apply to all photos" of the shadow: all placed photos use the collage default shadow again. */
@@ -571,7 +596,7 @@ export class EditorStore {
     this.adjustPreviewSignal.set(null);
     const next = isNeutralAdjust(adjust) ? null : adjust;
     this.editPlacedPhoto(id, (props) =>
-      sameOptionalAdjust(props.adjust ?? null, next) ? null : { ...props, adjust: next },
+      sameData(props.adjust ?? null, next) ? null : { ...props, adjust: next },
     );
   }
 
@@ -627,12 +652,8 @@ export class EditorStore {
    * it. One undo step. Returns the id of the new text.
    */
   addText(): string {
-    const id = newUuid();
-    const props = newTextProps(NEW_TEXT, this.requireSettings().page, nextFrontZ(this.zValues()));
-    this.textsSignal.update((texts) => [...texts, { id, props }]);
-    this.select({ kind: 'text', id });
-    this.commit();
-    return id;
+    const page = this.requireSettings().page;
+    return this.addElement(this.textList, newTextProps(NEW_TEXT, page, nextFrontZ(this.zValues())));
   }
 
   /**
@@ -640,15 +661,7 @@ export class EditorStore {
    * elements and selects it. Unknown texts change nothing. One undo step.
    */
   duplicateText(id: string, offsetMm: number): void {
-    const text = this.textsSignal().find((t) => t.id === id);
-    if (!text) {
-      return;
-    }
-    const copyId = newUuid();
-    const props = movedToFront(text.props, offsetMm, this.zValues());
-    this.textsSignal.update((texts) => [...texts, { id: copyId, props }]);
-    this.select({ kind: 'text', id: copyId });
-    this.commit();
+    this.duplicateElement(this.textList, id, offsetMm);
   }
 
   /**
@@ -670,7 +683,9 @@ export class EditorStore {
       this.deleteText(id);
       return;
     }
-    this.editText(id, (current) => (sameTextProps(current, props) ? null : props));
+    this.editElement(this.textList, id, (current) =>
+      sameElementProps(current, props) ? null : props,
+    );
   }
 
   /**
@@ -678,29 +693,22 @@ export class EditorStore {
    * default zoom and position; the opacity stays. One undo step.
    */
   setTextFillPhoto(id: string, photoId: number): void {
-    this.editText(id, (props) => withFillPhoto(props, photoId));
+    this.editElement(this.textList, id, (props) => withFillPhoto(props, photoId));
   }
 
   /** Deletes a text (no confirm; one undo step). */
   deleteText(id: string): void {
-    if (!this.textsSignal().some((text) => text.id === id)) {
-      return;
-    }
-    this.textsSignal.update((texts) => texts.filter((text) => text.id !== id));
-    if (selectedTextIdOf(this.selectionSignal()) === id) {
-      this.selectionSignal.set(null);
-    }
-    this.commit();
+    this.deleteElement(this.textList, id);
   }
 
   /** Puts a text in front of all other elements. */
   bringTextToFront(id: string): void {
-    this.restackText(id, frontZ);
+    this.restackElement(this.textList, id, frontZ);
   }
 
   /** Puts a text behind all other elements. */
   sendTextToBack(id: string): void {
-    this.restackText(id, backZ);
+    this.restackElement(this.textList, id, backZ);
   }
 
   /**
@@ -708,26 +716,13 @@ export class EditorStore {
    * it. One undo step. Returns the id of the new shape.
    */
   addShape(kind: ShapeKind): string {
-    const id = newUuid();
-    const { page } = this.requireSettings();
-    const props = newShapeProps(kind, page, nextFrontZ(this.zValues()));
-    this.shapesSignal.update((shapes) => [...shapes, { id, props }]);
-    this.select({ kind: 'shape', id });
-    this.commit();
-    return id;
+    const page = this.requireSettings().page;
+    return this.addElement(this.shapeList, newShapeProps(kind, page, nextFrontZ(this.zValues())));
   }
 
   /** Duplicates a shape, as `duplicateText`. */
   duplicateShape(id: string, offsetMm: number): void {
-    const shape = this.shapesSignal().find((s) => s.id === id);
-    if (!shape) {
-      return;
-    }
-    const copyId = newUuid();
-    const props = movedToFront(shape.props, offsetMm, this.zValues());
-    this.shapesSignal.update((shapes) => [...shapes, { id: copyId, props }]);
-    this.select({ kind: 'shape', id: copyId });
-    this.commit();
+    this.duplicateElement(this.shapeList, id, offsetMm);
   }
 
   /**
@@ -741,34 +736,29 @@ export class EditorStore {
   /** Replaces the props of a shape (committed edit, move or rotation). */
   updateShapeProps(id: string, props: ShapeProps): void {
     this.shapePreviewSignal.set(null);
-    this.editShape(id, (current) => (sameShapeProps(current, props) ? null : props));
+    this.editElement(this.shapeList, id, (current) =>
+      sameElementProps(current, props) ? null : props,
+    );
   }
 
   /** Fills a shape with a photo, as `setTextFillPhoto`. */
   setShapeFillPhoto(id: string, photoId: number): void {
-    this.editShape(id, (props) => withFillPhoto(props, photoId));
+    this.editElement(this.shapeList, id, (props) => withFillPhoto(props, photoId));
   }
 
   /** Deletes a shape (no confirm; one undo step). */
   deleteShape(id: string): void {
-    if (!this.shapesSignal().some((shape) => shape.id === id)) {
-      return;
-    }
-    this.shapesSignal.update((shapes) => shapes.filter((shape) => shape.id !== id));
-    if (selectedShapeIdOf(this.selectionSignal()) === id) {
-      this.selectionSignal.set(null);
-    }
-    this.commit();
+    this.deleteElement(this.shapeList, id);
   }
 
   /** Puts a shape in front of all other elements. */
   bringShapeToFront(id: string): void {
-    this.restackShape(id, frontZ);
+    this.restackElement(this.shapeList, id, frontZ);
   }
 
   /** Puts a shape behind all other elements. */
   sendShapeToBack(id: string): void {
-    this.restackShape(id, backZ);
+    this.restackElement(this.shapeList, id, backZ);
   }
 
   /** Shows the layout before the last committed change (deleted photos stay deleted). */
@@ -995,19 +985,20 @@ export class EditorStore {
       this.settingsSignal.set(resetSettings);
       this.autoSaver.schedule();
     }
-    const texts = this.textsSignal();
-    const resetTexts = withoutMissingFillPhotos(texts, this.photosSignal());
-    if (resetTexts !== texts) {
-      this.textsSignal.set(resetTexts);
-      this.autoSaver.schedule();
-    }
-    const shapes = this.shapesSignal();
-    const resetShapes = withoutMissingFillPhotos(shapes, this.photosSignal());
-    if (resetShapes !== shapes) {
-      this.shapesSignal.set(resetShapes);
-      this.autoSaver.schedule();
-    }
+    this.resetMissingFillPhotos(this.textList);
+    this.resetMissingFillPhotos(this.shapeList);
     this.notification.success($localize`:@@editor.deletePhoto.done:Photo deleted`);
+  }
+
+  /** After a photo delete: removes the photo from the fills that used it. Saved, but no undo step. */
+  private resetMissingFillPhotos<P extends ElementFillSettings>({
+    elements,
+  }: ElementList<P>): void {
+    const reset = withoutMissingFillPhotos(elements(), this.photosSignal());
+    if (reset !== elements()) {
+      elements.set(reset);
+      this.autoSaver.schedule();
+    }
   }
 
   /**
@@ -1026,31 +1017,53 @@ export class EditorStore {
     this.commit();
   }
 
-  /**
-   * Replaces the props of a text with `edit(props)` and commits it. Unknown texts and `edit`
-   * returning `null` change nothing.
-   */
-  private editText(id: string, edit: (props: TextProps) => TextProps | null): void {
-    const text = this.textsSignal().find((t) => t.id === id);
-    const props = text ? edit(text.props) : null;
-    if (!props) {
-      return;
-    }
-    this.textsSignal.update((texts) => texts.map((t) => (t.id === id ? { ...t, props } : t)));
+  /** Adds a text or shape, selects it and commits it. Returns its id. */
+  private addElement<P>({ kind, elements }: ElementList<P>, props: P): string {
+    const id = newUuid();
+    elements.update((items) => [...items, { id, props }]);
+    this.select({ kind, id });
     this.commit();
+    return id;
+  }
+
+  /** Adds a moved copy of a text or shape in front of all elements; unknown ids change nothing. */
+  private duplicateElement<P extends ElementPlace>(
+    list: ElementList<P>,
+    id: string,
+    offsetMm: number,
+  ): void {
+    const element = list.elements().find((item) => item.id === id);
+    if (element) {
+      this.addElement(list, movedToFront(element.props, offsetMm, this.zValues()));
+    }
   }
 
   /**
-   * Replaces the props of a shape with `edit(props)` and commits it. Unknown shapes and `edit`
+   * Replaces the props of a text or shape with `edit(props)` and commits it. Unknown ids and `edit`
    * returning `null` change nothing.
    */
-  private editShape(id: string, edit: (props: ShapeProps) => ShapeProps | null): void {
-    const shape = this.shapesSignal().find((s) => s.id === id);
-    const props = shape ? edit(shape.props) : null;
+  private editElement<P>(
+    { elements }: ElementList<P>,
+    id: string,
+    edit: (props: P) => P | null,
+  ): void {
+    const element = elements().find((item) => item.id === id);
+    const props = element ? edit(element.props) : null;
     if (!props) {
       return;
     }
-    this.shapesSignal.update((shapes) => shapes.map((s) => (s.id === id ? { ...s, props } : s)));
+    elements.update((items) => items.map((item) => (item.id === id ? { ...item, props } : item)));
+    this.commit();
+  }
+
+  /** Deletes a text or shape and commits it; unknown ids change nothing. */
+  private deleteElement<P>(list: ElementList<P>, id: string): void {
+    const { elements } = list;
+    if (!elements().some((item) => item.id === id)) {
+      return;
+    }
+    elements.update((items) => items.filter((item) => item.id !== id));
+    this.deselectGoneElement(list);
     this.commit();
   }
 
@@ -1062,18 +1075,14 @@ export class EditorStore {
     });
   }
 
-  /** Gives a text the z computed by `rule` from its z and the z of all other elements. */
-  private restackText(id: string, rule: RestackRule): void {
-    this.editText(id, (props) => {
-      const z = rule(props.z, this.zValues({ kind: 'text', id }));
-      return z === null ? null : { ...props, z };
-    });
-  }
-
-  /** Gives a shape the z computed by `rule` from its z and the z of all other elements. */
-  private restackShape(id: string, rule: RestackRule): void {
-    this.editShape(id, (props) => {
-      const z = rule(props.z, this.zValues({ kind: 'shape', id }));
+  /** Gives a text or shape the z computed by `rule` from its z and the z of all other elements. */
+  private restackElement<P extends ElementPlace>(
+    list: ElementList<P>,
+    id: string,
+    rule: RestackRule,
+  ): void {
+    this.editElement(list, id, (props) => {
+      const z = rule(props.z, this.zValues({ kind: list.kind, id }));
       return z === null ? null : { ...props, z };
     });
   }
@@ -1239,14 +1248,8 @@ export class EditorStore {
     this.photosSignal.set(photos);
     this.textsSignal.set(texts);
     this.shapesSignal.set(shapes);
-    const selectedShapeId = selectedShapeIdOf(this.selectionSignal());
-    if (selectedShapeId !== null && !shapes.some((shape) => shape.id === selectedShapeId)) {
-      this.selectionSignal.set(null);
-    }
-    const selectedTextId = selectedTextIdOf(this.selectionSignal());
-    if (selectedTextId !== null && !texts.some((text) => text.id === selectedTextId)) {
-      this.selectionSignal.set(null);
-    }
+    this.deselectGoneElement(this.textList);
+    this.deselectGoneElement(this.shapeList);
     const selectedPhoto = this.selectedPhoto();
     if (selectedPhoto && !isPlaced(selectedPhoto.props)) {
       this.selectionSignal.set(null);
@@ -1255,6 +1258,14 @@ export class EditorStore {
     // The restored layout can contain manual changes.
     this.layoutIsArrangement = false;
     this.autoSaver.schedule();
+  }
+
+  /** Clears the selection of a text or shape that is gone. */
+  private deselectGoneElement<P>({ kind, elements }: ElementList<P>): void {
+    const selection = this.selectionSignal();
+    if (selection?.kind === kind && !elements().some((item) => item.id === selection.id)) {
+      this.selectionSignal.set(null);
+    }
   }
 
   /** Clears the selection of a helper line that is gone or hidden (switch off). */
@@ -1318,7 +1329,7 @@ export class EditorStore {
 }
 
 /** The props of a duplicate: centre moved by `offsetMm` right and down, in front of `zValues`. */
-function movedToFront<T extends { cxMm: number; cyMm: number; z: number }>(
+function movedToFront<T extends ElementPlace>(
   props: T,
   offsetMm: number,
   zValues: readonly number[],
@@ -1392,19 +1403,6 @@ function withFillPhoto<T extends ElementFillSettings>(props: T, photoId: number)
     fillType: 'image',
     imageFill: samePhoto ? imageFill : { ...defaultImageFill(), photoId, opacityPercent, blurMm },
   };
-}
-
-/** True if both are `null` or both are adjustments with the same values. */
-function sameOptionalAdjust(a: PhotoAdjust | null, b: PhotoAdjust | null): boolean {
-  if (a === null || b === null) {
-    return a === b;
-  }
-  return (
-    a.brightness === b.brightness &&
-    a.contrast === b.contrast &&
-    a.tintColor === b.tintColor &&
-    a.tintStrength === b.tintStrength
-  );
 }
 
 /**

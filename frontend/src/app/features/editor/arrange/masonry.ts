@@ -4,8 +4,7 @@ import type { MasonrySettings, PageSize } from '../../../core/models/collage';
 import { nonNegative, optionalCount, sum } from '../geometry/numbers';
 import { contentRect } from '../geometry/rect';
 import type { Rect } from '../geometry/rect';
-import { photoAspect } from './frame';
-import { justifiedLineFrames } from './justified-line';
+import { justifiedLineFrames, naturalLength } from './justified-line';
 import type { Line, LineDirection } from './justified-line';
 import { shuffle } from './lanes';
 import type { ArrangePhoto, FrameMap } from './types';
@@ -117,12 +116,6 @@ export function parallelLineFrames(
     z += photos.length;
   });
   return frames;
-}
-
-/** Relative size of the photo along the line (image height = 1); same as in `justified-line.ts`. */
-export function naturalLength(photo: ArrangePhoto, direction: LineDirection): number {
-  const aspect = photoAspect(photo);
-  return direction === 'row' ? aspect : 1 / aspect;
 }
 
 /** Line length and side of an area (e.g. the content area) for the direction. */

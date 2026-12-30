@@ -2,7 +2,7 @@
 import type { NormalizedRect, PhotoProps } from '../../../core/models/photo';
 import { coverCrop, fullCrop, imageAspect } from '../geometry/crop';
 import { frameSide } from '../geometry/transform';
-import type { Rect } from '../geometry/rect';
+import type { Point, Rect } from '../geometry/rect';
 import type { ArrangePhoto } from './types';
 
 /** Re-exported for the strategies; defined in `geometry/transform.ts` (shared with the editor transforms). */
@@ -13,12 +13,6 @@ const NO_ROTATION_DEG = 0;
 
 /** How a frame shows its photo: the whole image or a centred cover crop. */
 export type FrameCrop = 'full' | 'cover';
-
-/** A point on the page in mm. */
-export interface Point {
-  x: number;
-  y: number;
-}
 
 /** Image aspect (width / height) of a photo; a fallback aspect if the pixel size is invalid. */
 export function photoAspect(photo: ArrangePhoto): number {

@@ -11,7 +11,7 @@ import {
   SELECTION_COLOR,
   SELECTION_STROKE_PX,
 } from './canvas-theme';
-import type { Rect } from './viewport';
+import type { Rect } from '../geometry/rect';
 
 /** Drag events of the helper lines to their owner. */
 interface HelperLinesViewEvents {

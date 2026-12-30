@@ -5,9 +5,11 @@ import { Image as KonvaImage } from 'konva/lib/shapes/Image';
 import { Rect as KonvaRect } from 'konva/lib/shapes/Rect';
 import { imageOrientation } from '../../../core/models/photo';
 import type { ImageOrientation, NormalizedRect, PhotoProps } from '../../../core/models/photo';
+import { sameData } from '../../../shared/helpers';
 import { joinRotation, splitRotation } from '../geometry/image-orientation';
 import type { SplitRotation } from '../geometry/image-orientation';
 import { clamp } from '../geometry/numbers';
+import type { Point } from '../geometry/rect';
 import { cropZoom, panCrop, reorientCrop, zoomCrop } from '../geometry/transform';
 import type { ImageSize } from '../geometry/transform';
 import { SELECTION_COLOR, SELECTION_STROKE_PX } from './canvas-theme';
@@ -15,9 +17,9 @@ import { CropGrid } from './crop-grid';
 import { bottomCentreOf } from './element-anchor';
 import { imagePlacement } from './image-placement';
 import type { PhotoView } from './photo-view';
-import { pointInElement, Point, wheelZoomFactor } from './viewport';
+import { pointInElement, wheelZoomFactor } from './viewport';
 import type { PressGestureTracker } from './press-gesture';
-import { sameCrop, sameGeometry, sameOrientation, ScenePhoto } from './scene';
+import { sameGeometry, ScenePhoto } from './scene';
 import type { ElementGesture } from './touch-gestures';
 
 /** Konva event namespace of the crop mode listeners on the photo group. */
@@ -351,7 +353,7 @@ export class CropMode {
   /** Removes rotation and mirror; the zoom value stays. Nothing if there is nothing to remove. */
   resetOrientation(): void {
     const session = this.session;
-    if (session && !sameOrientation(session.shown.orientation, DEFAULT_ORIENTATION)) {
+    if (session && !sameData(session.shown.orientation, DEFAULT_ORIENTATION)) {
       this.changeOrientation(() => ({ turn: { quarterTurns: 0, fineDeg: 0 }, mirrored: false }));
     }
   }
@@ -490,7 +492,7 @@ export class CropMode {
     const { base, image } = session;
     session.turn = { quarterTurns: turn.quarterTurns, fineDeg: roundRotation(turn.fineDeg) };
     const orientation = { rotationDeg: roundRotation(joinRotation(session.turn)), mirrored };
-    const crop = sameOrientation(orientation, base.orientation)
+    const crop = sameData(orientation, base.orientation)
       ? base.crop
       : reorientCrop(base.crop, image, base.orientation, orientation);
     this.show(session, { crop, orientation });
@@ -588,10 +590,7 @@ export class CropMode {
     }
     session.rotating = false;
     const { props, shown } = session;
-    if (
-      sameCrop(shown.crop, props.crop) &&
-      sameOrientation(shown.orientation, imageOrientation(props))
-    ) {
+    if (sameData(shown.crop, props.crop) && sameData(shown.orientation, imageOrientation(props))) {
       return;
     }
     session.props = withOrientedCrop(props, shown);

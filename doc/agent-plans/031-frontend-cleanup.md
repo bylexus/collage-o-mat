@@ -89,12 +89,12 @@ import dialogs; user, connector and passkey dialogs with save and with an error;
 
 ### 4. Editor logic
 
-- [ ] 4.2 Store: shared private helpers for text and shape operations; the public methods stay
-- [ ] 4.4 Normalise the photo border once on load (an invalid border becomes `null`)
-- [ ] 4.3 Use `sameData` for comparisons; keep `sameShadow` (a missing `spreadMm` is 0) and the image comparison by
+- [x] 4.2 Store: shared private helpers for text and shape operations; the public methods stay
+- [x] 4.4 Normalise the photo border once on load (an invalid border becomes `null`)
+- [x] 4.3 Use `sameData` for comparisons; keep `sameShadow` (a missing `spreadMm` is 0) and the image comparison by
       reference
-- [ ] 4.5 Simplify `border-fields.ts`
-- [ ] 4.6 One definition each: `naturalLength`, `Point`, `Rect`, URL pattern, adjustment comparison
+- [x] 4.5 Simplify `border-fields.ts`
+- [x] 4.6 One definition each: `naturalLength`, `Point`, `Rect`, URL pattern, adjustment comparison
 - [ ] 4.7 Renderer and views: shared base class and one handler set per element kind. Last, as its own change with its
       own manual test, because it touches drag and gestures
 

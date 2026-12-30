@@ -4,16 +4,16 @@ import { NonNullableFormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { MatCheckboxModule } from '@angular/material/checkbox';
 import { BorderSettings, defaultCollageSettings } from '../../../core/models/collage';
 import { isPlaced, Photo } from '../../../core/models/photo';
+import { sameData } from '../../../shared/helpers';
 import {
   BorderFields,
   borderFormGroup,
   borderFromForm,
   borderWithPreviewColor,
-  toBorderFormValue,
 } from '../fields/border-fields';
 import { syncFromInput } from '../fields/form-signals';
 import { LengthUnit } from '../geometry/length-unit';
-import { effectiveBorder, hasBorderOverride, sameBorder } from '../photo-border';
+import { effectiveBorder, hasBorderOverride } from '../photo-border';
 
 /** Border values shown in the form for one photo. */
 interface BorderFormState {
@@ -62,13 +62,13 @@ export class PhotoBorderSection {
 
   /** Changes only when the shown border values change (not when the photo is moved). */
   private readonly formState = computed(() => borderFormState(this.photo(), this.defaultBorder()), {
-    equal: sameBorderFormState,
+    equal: sameData,
   });
 
   constructor() {
-    // Resets with events: the border fields follow the `type` control.
+    // Resets with events: `useDefault` follows its control.
     syncFromInput(this.formState, ({ useDefault, border }) =>
-      this.form.reset({ useDefault, border: toBorderFormValue(border) }),
+      this.form.reset({ useDefault, border }),
     );
   }
 
@@ -136,8 +136,4 @@ function borderFormState(photo: Photo, defaultBorder: BorderSettings): BorderFor
     useDefault: !isPlaced(props) || !hasBorderOverride(props),
     border: isPlaced(props) ? effectiveBorder(props, defaultBorder) : defaultBorder,
   };
-}
-
-function sameBorderFormState(a: BorderFormState, b: BorderFormState): boolean {
-  return a.photoId === b.photoId && a.useDefault === b.useDefault && sameBorder(a.border, b.border);
 }

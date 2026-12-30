@@ -27,9 +27,12 @@ export function nextPaint(): Promise<void> {
   });
 }
 
-/** True if both values hold the same data (plain objects, arrays and simple values). */
+/**
+ * True if both values hold the same data (plain objects, arrays and simple values). A missing key is the
+ * same as `undefined`. Not for DOM objects such as images: compare them by reference.
+ */
 export function sameData(a: unknown, b: unknown): boolean {
-  if (Object.is(a, b)) {
+  if (a === b || Object.is(a, b)) {
     return true;
   }
   if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) {

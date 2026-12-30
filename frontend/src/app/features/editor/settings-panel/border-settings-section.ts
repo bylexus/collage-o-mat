@@ -8,7 +8,6 @@ import {
   borderFormGroup,
   borderFromForm,
   borderWithPreviewColor,
-  toBorderFormValue,
 } from '../fields/border-fields';
 import { syncFromInput } from '../fields/form-signals';
 import { LengthUnit } from '../geometry/length-unit';
@@ -66,7 +65,7 @@ export class BorderSettingsSection {
 
   constructor() {
     // Reset with events: the border fields follow the `type` control.
-    syncFromInput(this.border, (border) => this.form.reset(toBorderFormValue(border)));
+    syncFromInput(this.border, (border) => this.form.reset(border));
   }
 
   /** Emits the default border of the form with the picker colour as a preview (only if valid). */
