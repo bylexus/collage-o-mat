@@ -59,15 +59,20 @@ export interface StageNavigatorOptions {
   ignoresPanKey?: (point: Point) => boolean;
 }
 
-/** A press of the primary button that can become a pan (empty workspace, or pan key held). */
+/**
+ * A press of the primary button that can become a pan (empty workspace, or pan key held). A touch
+ * press never pans, but is tracked too: its movement must not end as a tap.
+ */
 interface PressGesture {
   pointerId: number;
   /** Client px of the press. */
   start: Point;
   /** Client px of the last applied movement. */
   last: Point;
+  /** True for a finger: the press does not move the view. */
+  touch: boolean;
   /** True once the pointer moved more than `PAN_THRESHOLD_PX`. */
-  panning: boolean;
+  moved: boolean;
 }
 
 /**
@@ -76,11 +81,16 @@ interface PressGesture {
  * - Wheel / trackpad scroll pans (Shift + wheel pans horizontally).
  * - Ctrl/Cmd + wheel and trackpad pinch zoom at the pointer.
  * - Plain wheel events go to `interceptWheel` first (crop mode zooms the crop over the frame).
- * - Dragging the empty workspace (page included, photos excluded) pans; the cursor shows grab /
- *   grabbing. A press without movement stays a click (a pan is marked in `PressGestureTracker`).
+ * - Dragging the empty workspace (page included, photos excluded) with mouse or pen pans; the cursor
+ *   shows grab / grabbing. A press without movement stays a click (a movement is marked in
+ *   `PressGestureTracker`).
+ * - One finger never pans (a near miss of a small target must not move the view). Its movement is
+ *   marked too, so a swipe over the empty workspace does not deselect.
  * - Dragging with the pan key held (Cmd on Apple platforms, else Ctrl) pans from everywhere, also over
  *   photos, texts and in crop mode, but not on the resize handles (`ignoresPanKey`). Konva does not get
- *   such a press, so it selects and moves nothing; without movement it does nothing.
+ *   such a press, so it selects and moves nothing; without movement (and with a finger) it does
+ *   nothing.
+ * - Two fingers move and zoom the view (`moveAndZoom`, detected by `TouchGestures`).
  * - Zoom buttons zoom around the view centre.
  * - Resize: until the user moves the view (and again after each "zoom to fit") the content is
  *   fitted again; after a manual pan or zoom, the zoom stays and the view centre stays in place.
@@ -158,6 +168,21 @@ export class StageNavigator {
    */
   setDragCursor(cursor: string): void {
     this.setCursor(cursor);
+  }
+
+  /**
+   * One step of a gesture with 2 fingers: moves the view by `move` px and zooms by `factor` around
+   * `anchor` (container px, the finger centre after the movement).
+   */
+  moveAndZoom(move: Point, factor: number, anchor: Point): void {
+    this.navigate(zoomBy(panBy(this.view(), move.x, move.y), factor, anchor));
+  }
+
+  /** Ends the press or pan of one of these pointers; the view stays as it is. */
+  cancelPress(pointerIds: readonly number[]): void {
+    if (this.press && pointerIds.includes(this.press.pointerId)) {
+      this.endPress(this.press);
+    }
   }
 
   /** Removes the DOM listeners (the Konva listeners go with the stage). */
@@ -249,7 +274,13 @@ export class StageNavigator {
       return;
     }
     const point = clientPoint(event);
-    this.press = { pointerId: event.pointerId, start: point, last: point, panning: false };
+    this.press = {
+      pointerId: event.pointerId,
+      start: point,
+      last: point,
+      touch: event.pointerType === 'touch',
+      moved: false,
+    };
     // On the window: the pan goes on when the pointer leaves the canvas.
     window.addEventListener('pointermove', this.onPressMove);
     window.addEventListener('pointerup', this.onPressEnd);
@@ -262,28 +293,35 @@ export class StageNavigator {
       return;
     }
     const point = clientPoint(event);
-    if (!press.panning) {
+    if (!press.moved) {
       if (distance(press.start, point) < PAN_THRESHOLD_PX) {
         return;
       }
-      press.panning = true;
+      press.moved = true;
       this.options.gestures.markGesture();
-      this.setCursor(CURSOR_GRABBING);
+      if (!press.touch) {
+        this.setCursor(CURSOR_GRABBING);
+      }
+    }
+    if (press.touch) {
+      return;
     }
     this.navigate(panBy(this.view(), point.x - press.last.x, point.y - press.last.y));
     press.last = point;
   };
 
   private readonly onPressEnd = (event: PointerEvent): void => {
-    if (event.pointerId !== this.press?.pointerId) {
-      return;
-    }
-    const panned = this.press.panning;
-    this.stopTrackingPress();
-    if (panned) {
-      this.setCursor(CURSOR_GRAB);
+    if (event.pointerId === this.press?.pointerId) {
+      this.endPress(this.press);
     }
   };
+
+  private endPress({ moved, touch }: PressGesture): void {
+    this.stopTrackingPress();
+    if (moved && !touch) {
+      this.setCursor(CURSOR_GRAB);
+    }
+  }
 
   private stopTrackingPress(): void {
     this.press = null;
@@ -297,7 +335,7 @@ export class StageNavigator {
    * grab over the empty workspace, default over the other elements and outside. Kept while panning.
    */
   private updateHoverCursor(target: Konva.Node | null, panKeyHeld = false): void {
-    if (this.press?.panning) {
+    if (this.press?.moved && !this.press.touch) {
       return;
     }
     const elementCursor = target && !panKeyHeld ? this.options.hoverCursor?.(target) : null;

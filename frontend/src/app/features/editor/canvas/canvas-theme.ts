@@ -17,3 +17,5 @@ export const HELPER_LINE_COLOR = '#ff00ff';
 export const HELPER_LINE_STROKE_PX = 1;
 /** Width (screen px) of the strip along a helper line that reacts to the pointer. */
 export const HELPER_LINE_HIT_PX = 10;
+/** `HELPER_LINE_HIT_PX` for a coarse pointer (finger): a narrow strip is easy to miss. */
+export const HELPER_LINE_COARSE_HIT_PX = 30;

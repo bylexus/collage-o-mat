@@ -26,6 +26,7 @@ import { CollageText, TextProps } from '../../core/models/text';
 import { ConfirmService } from '../../shared/confirm-dialog/confirm.service';
 import { errorMessage } from '../../shared/error-message';
 import { NotificationService } from '../../shared/notification.service';
+import { newUuid } from '../../shared/uuid';
 import {
   ArrangePhoto,
   arrangePhotos,
@@ -391,7 +392,7 @@ export class EditorStore {
   addHelperLine(orientation: HelperLineOrientation): string {
     const settings = this.requireSettings();
     const { lines } = settings.helperLines;
-    const id = crypto.randomUUID();
+    const id = newUuid();
     const positionMm = newHelperLinePositionMm(lines, orientation, settings.page);
     this.settingsSignal.set({
       ...settings,
@@ -631,7 +632,7 @@ export class EditorStore {
    * it. One undo step. Returns the id of the new text.
    */
   addText(): string {
-    const id = crypto.randomUUID();
+    const id = newUuid();
     const props = newTextProps(NEW_TEXT, this.requireSettings().page, nextFrontZ(this.zValues()));
     this.textsSignal.update((texts) => [...texts, { id, props }]);
     this.select({ kind: 'text', id });
@@ -648,7 +649,7 @@ export class EditorStore {
     if (!text) {
       return;
     }
-    const copyId = crypto.randomUUID();
+    const copyId = newUuid();
     const props = movedToFront(text.props, offsetMm, this.zValues());
     this.textsSignal.update((texts) => [...texts, { id: copyId, props }]);
     this.select({ kind: 'text', id: copyId });
@@ -712,7 +713,7 @@ export class EditorStore {
    * it. One undo step. Returns the id of the new shape.
    */
   addShape(kind: ShapeKind): string {
-    const id = crypto.randomUUID();
+    const id = newUuid();
     const { page } = this.requireSettings();
     const props = newShapeProps(kind, page, nextFrontZ(this.zValues()));
     this.shapesSignal.update((shapes) => [...shapes, { id, props }]);
@@ -727,7 +728,7 @@ export class EditorStore {
     if (!shape) {
       return;
     }
-    const copyId = crypto.randomUUID();
+    const copyId = newUuid();
     const props = movedToFront(shape.props, offsetMm, this.zValues());
     this.shapesSignal.update((shapes) => [...shapes, { id: copyId, props }]);
     this.select({ kind: 'shape', id: copyId });

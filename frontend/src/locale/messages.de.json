@@ -417,6 +417,8 @@
     "editor.sidebar.tabs.ariaLabel": "Seitenmenü",
     "editor.sidebar.tabs.settings": " Einstellungen ",
     "editor.sidebar.tabs.photos": " Fotos ",
+    "editor.sidebar.hide": "Seitenmenü ausblenden",
+    "editor.sidebar.show": "Seitenmenü einblenden",
     "editor.sidebar.resize": "Breite des Seitenmenüs ändern",
     "editor.stash.empty": " Diese Collage hat noch keine Fotos. Lade Fotos über die Schaltflächen in der Werkzeugleiste hoch oder importiere sie. ",
     "editor.stash.ariaLabel": "Fotos der Collage",
@@ -832,6 +834,22 @@
     "shared.storage.lessThanGb": "< {$size} GB",
     "shared.storage.gb": "{$size} GB",
     "shared.storage.mb": "{$size} MB",
-    "shared.storage.unlimited": "unbegrenzt"
+    "shared.storage.unlimited": "unbegrenzt",
+    "editor.toolbar.short.swap": "Tauschen",
+    "editor.toolbar.short.photo": "Foto",
+    "editor.toolbar.short.crop": "Zuschneiden",
+    "editor.toolbar.short.ratio": "Format",
+    "editor.toolbar.short.border": "Rahmen",
+    "editor.toolbar.short.shadow": "Schatten",
+    "editor.toolbar.short.adjust": "Anpassen",
+    "editor.toolbar.short.edit": "Bearbeiten",
+    "editor.toolbar.short.outline": "Kontur",
+    "editor.toolbar.short.toFront": "Nach vorne",
+    "editor.toolbar.short.toBack": "Nach hinten",
+    "editor.toolbar.short.centre": "Zentrum",
+    "editor.toolbar.short.background": "Hintergrund",
+    "editor.toolbar.short.duplicate": "Duplizieren",
+    "editor.toolbar.short.remove": "Entfernen",
+    "editor.toolbar.short.delete": "Löschen"
   }
 }

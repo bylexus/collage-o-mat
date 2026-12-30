@@ -3,13 +3,14 @@ import type Konva from 'konva/lib/Core';
 import { Transformer } from 'konva/lib/shapes/Transformer';
 import type { Box, TransformerConfig } from 'konva/lib/shapes/Transformer';
 import type { Vector2d } from 'konva/lib/types';
+import { normalizeRotationDeg } from '../geometry/transform';
 import { primaryModifierKey } from '../platform';
 import { HANDLE_FILL, SELECTION_COLOR, SELECTION_STROKE_PX } from './canvas-theme';
 import type { PressGestureTracker } from './press-gesture';
 
-/** Angles (degrees) the rotation handle snaps to. */
+/** Angles (degrees) the rotation handle and the rotation with 2 fingers snap to. */
 const ROTATION_SNAPS_DEG = [0, 90, 180, 270];
-/** The rotation handle snaps when it is closer than this to a snap angle (degrees). */
+/** A rotation snaps when it is closer than this to a snap angle (degrees). */
 const ROTATION_SNAP_TOLERANCE_DEG = 4;
 /** Side of the square handles (screen px). */
 const ANCHOR_SIZE_PX = 10;
@@ -187,6 +188,13 @@ export abstract class SelectionTransformer<V extends TransformableView> {
       shrinksBelow(oldBox.height, newBox.height, minSizePx);
     return tooSmall ? oldBox : newBox;
   }
+}
+
+/** The angle (degrees) snapped as with the rotation handle; unchanged if no snap angle is near. */
+export function snapRotationDeg(rotationDeg: number): number {
+  const isNear = (snapDeg: number) =>
+    Math.abs(normalizeRotationDeg(rotationDeg - snapDeg)) < ROTATION_SNAP_TOLERANCE_DEG;
+  return ROTATION_SNAPS_DEG.find(isNear) ?? rotationDeg;
 }
 
 /** True if a side gets smaller than before and smaller than `min`. */

@@ -18,6 +18,7 @@ import type { PhotoView } from './photo-view';
 import { pointInElement } from './pointer';
 import type { PressGestureTracker } from './press-gesture';
 import { sameCrop, sameGeometry, sameOrientation, ScenePhoto } from './scene';
+import type { ElementGesture } from './touch-gestures';
 import { Point, wheelZoomFactor } from './viewport';
 
 /** Konva event namespace of the crop mode listeners on the photo group. */
@@ -103,12 +104,18 @@ interface OrientedCrop {
   orientation: ImageOrientation;
 }
 
+/** The crop before a gesture, for its cancel. */
+interface CropStart {
+  startCrop: NormalizedRect;
+  /** `CropSession.base` before the gesture. */
+  startBase: OrientedCrop;
+}
+
 /** A drag inside the frame. */
-interface PanGesture {
+interface PanGesture extends CropStart {
   pointerId: number;
   /** Frame-local mm of the press. */
   start: Point;
-  startCrop: NormalizedRect;
 }
 
 /**
@@ -122,9 +129,10 @@ interface PanGesture {
  * drawn there; the ghost, the pan and the wheel zoom anchor use that placement, so the crop is
  * edited exactly as it is visible (the stored crop keeps the frame aspect).
  *
- * - Drag inside the frame pans the image; committed on release.
+ * - Drag inside the frame pans the image; committed on release (or cancelled, see `cancelPan`).
  * - Wheel over the frame (see `handleWheel`) zooms the crop; committed `ZOOM_COMMIT_DELAY_MS`
  *   after the last change.
+ * - A pinch with 2 fingers on the frame (see `pinchAt`) zooms the crop; committed at its end.
  * - `setZoom` (slider) zooms the crop live; `commitZoom` commits it (slider released).
  * - `setRotation` (slider) rotates the image live; `commitRotation` commits it.
  * - `turn`, `mirror` and `resetOrientation` are committed at once.
@@ -153,6 +161,8 @@ export class CropMode {
   });
   private session: CropSession | null = null;
   private pan: PanGesture | null = null;
+  /** The crop before the running pinch; `null` without one, or after a commit in the middle of it. */
+  private pinchStart: CropStart | null = null;
   private commitTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
@@ -205,6 +215,7 @@ export class CropMode {
       this.cancelCommitTimer();
     }
     this.stopPan();
+    this.pinchStart = null;
     session.view.group.off(EVENT_NAMESPACE);
     window.removeEventListener('keydown', this.onKeyDown, true);
     this.ghost.visible(false);
@@ -260,27 +271,50 @@ export class CropMode {
    */
   handleWheel(pointer: Point, deltaYPx: number): boolean {
     const session = this.session;
-    if (!session) {
-      return false;
-    }
-    const local = session.view.toLocal(pointer);
-    const { widthMm, heightMm } = session.view;
-    if (local.x < 0 || local.y < 0 || local.x > widthMm || local.y > heightMm) {
+    if (!session || !isOnFrame(session, pointer)) {
       return false;
     }
     this.commitRotationBeforeZoom(session);
-    // Anchor: the pointer in the crop along the frame axes. The centre of the crop is at the centre
-    // of the image area, also if only its cover part is drawn (Polaroid).
-    const { image: area } = session.view.imageLayout();
-    const size = this.cropSizeMm(session, session.shown.crop);
-    const anchor = {
-      x: FRAME_CENTRE.x + (local.x - area.x - area.width / 2) / size.width,
-      y: FRAME_CENTRE.y + (local.y - area.y - area.height / 2) / size.height,
-    };
-    if (this.zoomBy(wheelZoomFactor(deltaYPx), anchor)) {
+    if (this.zoomBy(wheelZoomFactor(deltaYPx), this.zoomAnchorAt(session, pointer))) {
       this.scheduleCommit();
     }
     return true;
+  }
+
+  /**
+   * The zoom of the crop by a pinch that starts with this finger centre (container px), or `null`
+   * outside crop mode or outside the frame. Anchored at the finger centre. A pending zoom or rotation
+   * is committed before it; the end of crop mode ends it.
+   */
+  pinchAt(centre: Point): ElementGesture | null {
+    const session = this.session;
+    if (!session || !isOnFrame(session, centre)) {
+      return null;
+    }
+    return {
+      step: (step) => {
+        if (this.session !== session) {
+          return;
+        }
+        if (!this.pinchStart) {
+          this.commitPending();
+          this.pinchStart = { startCrop: session.shown.crop, startBase: session.base };
+        }
+        this.zoomBy(step.factor, this.zoomAnchorAt(session, step.centre));
+      },
+      end: (commit) => {
+        const start = this.pinchStart;
+        if (this.session !== session || !start) {
+          return;
+        }
+        if (commit) {
+          this.commitPending();
+        } else {
+          this.pinchStart = null;
+          this.restore(session, start);
+        }
+      },
+    };
   }
 
   /** Sets the zoom around the frame centre while the slider moves (not committed). */
@@ -362,12 +396,43 @@ export class CropMode {
     this.notify();
   }
 
+  /** Cancels a running pan of one of these pointers: the crop from before the pan, no commit. */
+  cancelPan(pointerIds: readonly number[]): void {
+    const { session, pan } = this;
+    if (!session || !pan || !pointerIds.includes(pan.pointerId)) {
+      return;
+    }
+    this.stopPan();
+    this.restore(session, pan);
+  }
+
   /** Stops listeners and timers without callbacks (the Konva nodes go with the stage). */
   destroy(): void {
     this.cancelCommitTimer();
     this.stopPan();
     window.removeEventListener('keydown', this.onKeyDown, true);
     this.session = null;
+  }
+
+  /** Shows the crop from before a cancelled gesture. */
+  private restore(session: CropSession, { startCrop, startBase }: CropStart): void {
+    session.base = startBase;
+    this.show(session, { crop: startCrop, orientation: session.shown.orientation });
+    this.notify();
+  }
+
+  /**
+   * Zoom anchor for a point (container px): its place in the crop along the frame axes. The centre
+   * of the crop is at the centre of the image area, also if only its cover part is drawn (Polaroid).
+   */
+  private zoomAnchorAt(session: CropSession, point: Point): Point {
+    const local = session.view.toLocal(point);
+    const { image: area } = session.view.imageLayout();
+    const size = this.cropSizeMm(session, session.shown.crop);
+    return {
+      x: FRAME_CENTRE.x + (local.x - area.x - area.width / 2) / size.width,
+      y: FRAME_CENTRE.y + (local.y - area.y - area.height / 2) / size.height,
+    };
   }
 
   /**
@@ -515,6 +580,7 @@ export class CropMode {
   /** Commits the shown crop, rotation and mirror if they differ from the committed ones. */
   private commitPending(): void {
     this.cancelCommitTimer();
+    this.pinchStart = null;
     const session = this.session;
     if (!session) {
       return;
@@ -543,6 +609,7 @@ export class CropMode {
       pointerId: evt.pointerId,
       start: session.view.toLocal(this.pointerOf(evt)),
       startCrop: session.shown.crop,
+      startBase: session.base,
     };
     window.addEventListener('pointermove', this.onPanMove);
     window.addEventListener('pointerup', this.onPanEnd);
@@ -600,6 +667,12 @@ export class CropMode {
   private pointerOf(event: MouseEvent): Point {
     return pointInElement(this.layer.getStage().container(), event);
   }
+}
+
+/** True if the point (container px) is on the frame of the photo in crop mode. */
+function isOnFrame({ view }: CropSession, point: Point): boolean {
+  const { x, y } = view.toLocal(point);
+  return x >= 0 && y >= 0 && x <= view.widthMm && y <= view.heightMm;
 }
 
 /** Rotation in degrees rounded to 0.1° (`+ 0` turns a possible -0 into 0). */

@@ -5,7 +5,16 @@ import {
   ComponentType,
   ConnectedPosition,
 } from '@angular/cdk/overlay';
-import { Component, computed, DestroyRef, effect, inject, signal, viewChild } from '@angular/core';
+import {
+  Component,
+  computed,
+  DestroyRef,
+  effect,
+  inject,
+  linkedSignal,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDividerModule } from '@angular/material/divider';
 import { MatDialog } from '@angular/material/dialog';
@@ -51,6 +60,7 @@ import { PhotoStash, StashDrop } from './photo-stash/photo-stash';
 import { SaveStatusIndicator } from './save-status-indicator';
 import { ArrangementSettingsDialogService } from './settings-panel/arrangement-settings-dialog.service';
 import { CollageSettingsPanel } from './settings-panel/collage-settings-panel';
+import { injectSidebarOverlay } from './sidebar/sidebar-overlay';
 import { SidebarResizeHandle } from './sidebar/sidebar-resize-handle';
 import { readStoredSidebarWidth, storeSidebarWidth } from './sidebar/sidebar-width';
 import { HelperLinePopup } from './helper-lines/helper-line-popup';
@@ -136,8 +146,22 @@ export class EditorPage {
 
   /** Active tab of the side panel (not remembered). */
   protected readonly sidebarTab = signal<SidebarTab>('settings');
+  /** The side panel lies over the canvas (small touch devices). */
+  protected readonly sidebarOverlay = injectSidebarOverlay();
+  /**
+   * The side panel is shown (not remembered). Start state: closed over the canvas, else open; a
+   * change of the layout sets it again.
+   */
+  protected readonly sidebarOpen = linkedSignal(() => !this.sidebarOverlay());
   /** A photo is dragged from the stash (the canvas is marked as the drop target). */
   protected readonly stashDragging = signal(false);
+  /**
+   * The open panel over the canvas is invisible during a drag from the stash, so that the photo can
+   * be dropped at any place. It stays in the DOM, so that the drag goes on.
+   */
+  protected readonly sidebarDragHidden = computed(
+    () => this.sidebarOverlay() && this.stashDragging(),
+  );
   /** Width of the side panel in px; saved in the browser at the end of a change. */
   protected readonly sidebarWidth = signal(readStoredSidebarWidth());
   protected readonly storeSidebarWidth = storeSidebarWidth;
@@ -184,6 +208,12 @@ export class EditorPage {
     const exists = photoId !== null && this.store.photos().some((photo) => photo.id === photoId);
     return collage && exists ? photoFileUrl(collage.id, photoId) : null;
   });
+
+  private readonly hideSidebarLabel = $localize`:@@editor.sidebar.hide:Hide side panel`;
+  private readonly showSidebarLabel = $localize`:@@editor.sidebar.show:Show side panel`;
+  protected readonly sidebarToggleLabel = computed(() =>
+    this.sidebarOpen() ? this.hideSidebarLabel : this.showSidebarLabel,
+  );
 
   private readonly shortcuts = undoRedoShortcutLabels();
   protected readonly undoLabel = $localize`:@@editor.undo:Undo (${this.shortcuts.undo}:shortcut:)`;

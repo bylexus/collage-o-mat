@@ -46,16 +46,21 @@ import {
   SceneText,
   TextBox,
 } from './scene';
+import { snapRotationDeg } from './selection-transformer';
 import { ShapeTransformer } from './shape-transformer';
 import { shapeGroupOf, ShapeView } from './shape-view';
 import { StageNavigator } from './stage-navigator';
 import { TextTransformer } from './text-transformer';
 import { textGroupOf, TextView } from './text-view';
-import { areaBounds, frameBounds, Point, Rect, unionRects } from './viewport';
+import { ElementGesture, TouchGestures } from './touch-gestures';
+import { areaBounds, boxContains, frameBounds, Point, Rect, unionRects } from './viewport';
 
 export type { Scene, ScenePhoto, SceneShape, SceneText } from './scene';
 export type { CropModeState } from './crop-mode';
 export type { HelperLineAnchor, SelectionToolbarAnchor } from './element-anchor';
+
+/** The view of an element that can be moved and rotated. */
+type ElementView = PhotoView | TextView | ShapeView;
 
 /** Callbacks of the renderer to its owner. */
 export interface RendererCallbacks {
@@ -110,6 +115,10 @@ export interface RendererCallbacks {
  * This class is the only entry point for the owning component; the interactions are delegated:
  *
  * - `StageNavigator`: pan and zoom of the view.
+ * - `TouchGestures`: two fingers move and zoom the view; the second finger cancels what the first
+ *   one does (the element goes back, no commit). A turn of two fingers on the selected photo, text
+ *   or shape rotates it around its centre (snaps as the rotation handle; not in crop, swap and pick
+ *   mode).
  * - `PhotoTransformer`: handles on the selected photo (rotate, resize; a resize snaps to the
  *   scene's snap grid and helper lines near them; with `snapToPhoto` the helper lines take the
  *   edges of the photo area).
@@ -119,7 +128,7 @@ export interface RendererCallbacks {
  *   bounding-box edge or centre near a helper line, or else an edge near a line of the snap grid,
  *   snaps to it at each step (Alt/Option held: free move). With `Scene.snapToPhoto` the helper
  *   lines take the bounding box of a photo's area inside the border; the grid takes the frame.
- * - `CropMode`: double-click a photo to pan/zoom the image inside its frame.
+ * - `CropMode`: double-click a photo to pan/zoom the image inside its frame (also with 2 fingers).
  * - Double-click a text: `onTextEditRequest`; a shape: `onShapeEditRequest`.
  * - Helper lines (`HelperLinesView`): above all elements, below the handles; they follow
  *   pan, zoom and stage size and are no part of the zoom-to-fit bounds. A click selects a line, a
@@ -163,6 +172,7 @@ export class CollageRenderer {
   );
   private readonly fonts = new FontLoader((face) => this.onFontLoaded(face));
   private readonly gestures: PressGestureTracker;
+  private readonly touchGestures: TouchGestures;
   private readonly navigator: StageNavigator;
   private readonly transformer: PhotoTransformer;
   private readonly textTransformer: TextTransformer;
@@ -200,6 +210,14 @@ export class CollageRenderer {
     this.stage.add(this.layer);
     // First stage listener: clears the gesture flag before the others can set it.
     this.gestures = new PressGestureTracker(this.stage);
+    // Before the navigator: it must not get the presses that belong to a touch gesture.
+    this.touchGestures = new TouchGestures(this.stage, {
+      gestures: this.gestures,
+      onCancelPress: (pointerIds) => this.cancelPress(pointerIds),
+      onViewChange: ({ move, factor, centre }) => this.navigator.moveAndZoom(move, factor, centre),
+      twistAt: (centre) => this.twistAt(centre),
+      pinchAt: (centre) => this.cropMode.pinchAt(centre),
+    });
     this.navigator = new StageNavigator(this.stage, {
       gestures: this.gestures,
       contentBounds: () => this.contentBounds(),
@@ -426,6 +444,7 @@ export class CollageRenderer {
     this.views.clear();
     this.textViews.clear();
     this.shapeViews.clear();
+    this.touchGestures.destroy();
     this.navigator.destroy();
     this.stage.destroy();
   }
@@ -873,6 +892,103 @@ export class CollageRenderer {
     this.updateToolbarAnchor();
   }
 
+  /**
+   * A second finger cancels the press of the first one. Konva has ended its drag or transform (the
+   * commit functions restored the element), so the handles are laid out again here.
+   */
+  private cancelPress(pointerIds: readonly number[]): void {
+    this.navigator.cancelPress(pointerIds);
+    this.cropMode.cancelPan(pointerIds);
+    this.applyInteractionState();
+  }
+
+  /**
+   * The rotation of the selected element with 2 fingers, or `null` if `centre` (container px) is not
+   * on it or the mode allows no edits. The snap uses the free angle, so the user can turn out of it.
+   */
+  private twistAt(centre: Point): ElementGesture | null {
+    const selection = this.scene?.selection ?? null;
+    if (!selection || this.editsLocked || this.cropMode.photoId !== null) {
+      return null;
+    }
+    const box = this.elementView(selection)?.frameBox();
+    const scale = this.stage.scaleX();
+    const point = {
+      x: (centre.x - this.stage.x()) / scale,
+      y: (centre.y - this.stage.y()) / scale,
+    };
+    if (!box || !boxContains(box, point)) {
+      return null;
+    }
+    let freeDeg = box.rotationDeg;
+    let started = false;
+    return {
+      step: ({ turnDeg }) => {
+        started = true;
+        freeDeg += turnDeg;
+        // Not kept: a scene update can remove the element (or create its view again).
+        const view = this.elementView(selection);
+        if (view) {
+          view.beginGesture();
+          this.startElementGesture();
+          this.rotateElement(view, snapRotationDeg(freeDeg), false);
+        }
+      },
+      end: (commit) => {
+        if (started) {
+          this.endTwist(selection, commit ? snapRotationDeg(freeDeg) : null);
+        }
+      },
+    };
+  }
+
+  /** Commits the rotation of an element with 2 fingers, or restores the element (`null`). */
+  private endTwist(selection: NonNullable<EditorSelection>, rotationDeg: number | null): void {
+    const view = this.elementView(selection);
+    view?.endGesture();
+    if (view && rotationDeg !== null) {
+      this.rotateElement(view, rotationDeg, true);
+    } else if (this.scene) {
+      this.render(this.scene);
+    }
+    this.endElementGesture();
+  }
+
+  /** Shows or commits an element of the scene with another rotation; all else stays as in the scene. */
+  private rotateElement(view: ElementView, rotationDeg: number, commit: boolean): void {
+    if (view instanceof PhotoView) {
+      const photo = this.scenePhoto(view.id);
+      if (photo) {
+        const box = { ...photo.props, rotationDeg };
+        if (commit) {
+          this.commitFrame(view, box, true);
+        } else {
+          this.previewFrame(view, box, true);
+        }
+      }
+    } else if (view instanceof TextView) {
+      const text = this.sceneText(view.id);
+      if (text) {
+        const box = { ...text.props, rotationDeg };
+        if (commit) {
+          this.commitTextBox(view, box);
+        } else {
+          this.previewTextBox(view, box);
+        }
+      }
+    } else {
+      const shape = this.sceneShape(view.id);
+      if (shape) {
+        const box = { ...shape.props, rotationDeg };
+        if (commit) {
+          this.commitShapeBox(view, box);
+        } else {
+          this.previewShapeBox(view, box);
+        }
+      }
+    }
+  }
+
   /** Draws the helper lines of the scene across the visible part of the stage; reports the anchor. */
   private updateHelperLines(): void {
     const scale = this.stage.scaleX();
@@ -944,8 +1060,15 @@ export class CollageRenderer {
     );
   }
 
-  /** Reports the new position of a dragged helper line if it differs from the scene. */
+  /**
+   * Reports the new position of a dragged helper line if it differs from the scene. A cancelled drag
+   * puts the line back.
+   */
   private onHelperLineDragEnd(id: string, positionMm: number): void {
+    if (this.touchGestures.cancelling) {
+      this.updateHelperLines();
+      return;
+    }
     const line = this.scene?.helperLines.find((item) => item.id === id);
     if (line && line.positionMm !== positionMm) {
       this.callbacks.onHelperLineChange(id, positionMm);
@@ -971,19 +1094,19 @@ export class CollageRenderer {
     if (!selection || !this.cropMode || this.cropMode.photoId !== null || this.elementGesture) {
       return null;
     }
-    const group = this.elementGroup(selection);
-    return group ? selectionToolbarAnchorOf(group) : null;
+    const view = this.elementView(selection);
+    return view ? selectionToolbarAnchorOf(view.group) : null;
   }
 
-  /** The Konva group of a selected photo, text or shape; none for a helper line (it has its own popup). */
-  private elementGroup(selection: NonNullable<EditorSelection>): Konva.Group | undefined {
+  /** The view of a selected photo, text or shape; none for a helper line (it has its own popup). */
+  private elementView(selection: NonNullable<EditorSelection>): ElementView | undefined {
     switch (selection.kind) {
       case 'photo':
-        return this.views.get(selection.id)?.group;
+        return this.views.get(selection.id);
       case 'text':
-        return this.textViews.get(selection.id)?.group;
+        return this.textViews.get(selection.id);
       case 'shape':
-        return this.shapeViews.get(selection.id)?.group;
+        return this.shapeViews.get(selection.id);
       case 'helperLine':
         return undefined;
     }
@@ -1005,7 +1128,7 @@ export class CollageRenderer {
    * Konva sets the drag position again from the pointer at the next step, so the shift does not add
    * up; the position of the last step is the one `dragend` commits.
    */
-  private snapMove(view: PhotoView | TextView | ShapeView, event: Event | undefined): void {
+  private snapMove(view: ElementView, event: Event | undefined): void {
     const scene = this.scene;
     const targets = scene?.snapTargets ?? null;
     if (!scene || !targets || isAltPressed(event)) {
@@ -1063,13 +1186,13 @@ export class CollageRenderer {
     }
   }
 
-  /** Commits a moved/transformed shape box, as `commitTextBox`. */
+  /** Commits (or restores) a moved/transformed shape box, as `commitTextBox`. */
   private commitShapeBox(view: ShapeView, box: FrameBox): void {
     const shape = this.sceneShape(view.id);
     if (!shape) {
       return;
     }
-    const props = applyShapeBox(shape.props, box);
+    const props = this.touchGestures.cancelling ? shape.props : applyShapeBox(shape.props, box);
     view.showProps(props);
     this.shapeTransformer.refresh();
     this.layer.batchDraw();
@@ -1098,14 +1221,17 @@ export class CollageRenderer {
   /**
    * Commits a moved/transformed frame (new props from the scene props, i.e. the state before the
    * gesture): draws the new props at once (no flicker until the owner sends
-   * the next scene) and reports them if they differ from the scene.
+   * the next scene) and reports them if they differ from the scene. A cancelled gesture draws the
+   * scene props again.
    */
   private commitFrame(view: PhotoView, box: FrameBox, keepAspect: boolean): void {
     const photo = this.scenePhoto(view.id);
     if (!photo) {
       return;
     }
-    const props = applyFrameBox(photo.props, box, photo.image, keepAspect);
+    const props = this.touchGestures.cancelling
+      ? photo.props
+      : applyFrameBox(photo.props, box, photo.image, keepAspect);
     view.showProps(props);
     this.layer.batchDraw();
     if (!sameGeometry(props, photo.props)) {
@@ -1127,14 +1253,14 @@ export class CollageRenderer {
 
   /**
    * Commits a moved/transformed text box (new props from the scene props): draws them at once and
-   * reports them if the box differs from the scene.
+   * reports them if the box differs from the scene. A cancelled gesture draws the scene props again.
    */
   private commitTextBox(view: TextView, box: TextBox): void {
     const text = this.sceneText(view.id);
     if (!text) {
       return;
     }
-    const props = applyTextBox(text.props, box);
+    const props = this.touchGestures.cancelling ? text.props : applyTextBox(text.props, box);
     view.showProps(props);
     this.textTransformer.refresh();
     this.layer.batchDraw();

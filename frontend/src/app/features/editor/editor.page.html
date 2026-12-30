@@ -29,6 +29,17 @@
   </ng-template>
 
   <header class="editor-toolbar">
+    <button
+      matIconButton
+      type="button"
+      aria-controls="editor-sidebar"
+      [attr.aria-expanded]="sidebarOpen()"
+      (click)="sidebarOpen.set(!sidebarOpen())"
+      [attr.aria-label]="sidebarToggleLabel()"
+      [matTooltip]="sidebarToggleLabel()"
+    >
+      <mat-icon>{{ sidebarOpen() ? 'left_panel_close' : 'left_panel_open' }}</mat-icon>
+    </button>
     <div class="toolbar-group">
       <button
         matIconButton
@@ -240,7 +251,17 @@
   @if (store.settings(); as settings) {
     <div class="editor-body">
       <!-- tabindex: a press on an empty part keeps the focus in the panel (no delete key there). -->
-      <aside class="editor-panel" tabindex="-1" [style.width.px]="sidebarWidth()">
+      <!-- Closed: stays in the DOM and keeps its size, so that the scroll positions survive. -->
+      <aside
+        id="editor-sidebar"
+        class="editor-panel"
+        tabindex="-1"
+        [class.closed]="!sidebarOpen()"
+        [class.over-canvas]="sidebarOverlay()"
+        [class.drag-hidden]="sidebarDragHidden()"
+        [attr.inert]="sidebarOpen() && !sidebarDragHidden() ? null : ''"
+        [style.width.px]="sidebarWidth()"
+      >
         <nav
           mat-tab-nav-bar
           class="sidebar-tabs"
@@ -305,6 +326,10 @@
         </mat-tab-nav-panel>
       </aside>
       <app-sidebar-resize-handle
+        [class.over-canvas]="sidebarOverlay()"
+        [class.drag-hidden]="sidebarDragHidden()"
+        [style.--sidebar-width.px]="sidebarWidth()"
+        [hidden]="!sidebarOpen()"
         [(width)]="sidebarWidth"
         (widthCommit)="storeSidebarWidth($event)"
       />

@@ -29,6 +29,56 @@
   background-color: var(--mat-sys-secondary-container);
 }
 
+/* Short text below the icon, only on touch devices. */
+.label {
+  display: none;
+}
+
+/*
+ * Touch devices (no tooltips on hover): buttons with a text below the icon, all of the same size. At most
+ * 7 buttons in a row, then the toolbar wraps. `width: max-content` with `max-width`: the width does not
+ * depend on the position. No dividers, they would be at the end of a row.
+ */
+@media (pointer: coarse) {
+  :host {
+    --button-width: 68px;
+
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 4px 0;
+    max-width: min(7 * var(--button-width), 100vw - 24px);
+    padding: 4px;
+    border-radius: var(--mat-sys-corner-large);
+  }
+
+  button {
+    --mat-icon-button-container-shape: var(--mat-sys-corner-medium);
+
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    width: var(--button-width);
+    height: 52px;
+    padding: 0;
+  }
+
+  .label {
+    display: block;
+    /* Above the state layer, as the icon. */
+    position: relative;
+    z-index: 1;
+    font: var(--mat-sys-label-small);
+    letter-spacing: normal;
+    white-space: nowrap;
+  }
+
+  .divider {
+    display: none;
+  }
+}
+
 /*
  * Popover surface (rendered in the CDK overlay container). Its size does not depend on its place, so
  * it is always usable and fits completely into the window after a drag. Higher content scrolls below

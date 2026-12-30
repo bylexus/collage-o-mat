@@ -631,12 +631,12 @@ Angular i18n (`i18n="@@<feature>.<key>"`, `$localize`). One bundle; the translat
 | `src/app/core/i18n/` | UI language: supported languages, resolution, loading of translations and locale data (see [UI language](#ui-language-runtime-i18n)) |
 | `src/app/core/models/` | Typed DTOs (incl. `api-error.ts`: error body) and JSON props models (`collage.ts`, `photo.ts`, `text.ts`, `shape.ts`, `shadow.ts`, `layout.ts`); connector DTOs (`connector.ts`, `immich.ts`, `synology.ts`, `google-photos.ts`), passkey DTOs (`passkey.ts`) and the neutral import types `SourceAlbum`, `SourceAsset`, `SourceAssetPage` (`source.ts`) |
 | `src/app/features/editor/` | Editor page and store (`editor.store.ts`), undo history, auto save, thumbnail job (`thumbnail-updater.ts`) and leave guard (`editor-leave.guard.ts`) |
-| `features/editor/canvas/` | Konva rendering, transformers, crop mode, viewport, export renderer, adjusted/blurred image copies, `backdrop-blur.ts` (frosted glass, see [Backdrop blur](#data-model)) |
+| `features/editor/canvas/` | Konva rendering, transformers, crop mode, viewport, touch gestures (see [Touch devices](#touch-devices)), export renderer, adjusted/blurred image copies, `backdrop-blur.ts` (frosted glass, see [Backdrop blur](#data-model)) |
 | `features/editor/arrange/` | Pure arrangement functions (grid, center with its layouts blocks / masonry / grid, random heap, masonry, blocks, lanes, justified lines) |
 | `features/editor/toolbar/` | `SelectionToolbar`: floating toolbar below the selected photo, text or shape (anchor from `CollageRenderer`, hidden during gestures, crop mode and a drag from the photo stash, only the Swap button in swap mode); actions and movable CDK overlay popovers; the text and shape popovers start the photo pick mode (see Image fill) |
 | `features/editor/photo-panel/`, `text-panel/`, `shape-panel/` | Popover sections of the selection toolbar (photo: border, shadow, adjustments, frame ratio; text: edit, outline, shadow; shape: edit, border, shadow) |
 | `features/editor/settings-panel/` | Collage settings in the left panel, grouped in an accordion (tab "Settings" of the side panel) |
-| `features/editor/sidebar/` | Resize handle and width of the side panel (see [Photo stash and canvas](#photo-stash-and-canvas)) |
+| `features/editor/sidebar/` | Resize handle, width and layout (beside or over the canvas) of the side panel (see [Photo stash and canvas](#photo-stash-and-canvas), [Touch devices](#touch-devices)) |
 | `features/editor/photo-stash/` | `PhotoStash` (tab "Photos" of the side panel), see [Photo stash and canvas](#photo-stash-and-canvas) |
 | `features/editor/fields/` | Shared form fields (colour, opacity, `FillSelect`, `GradientFields`, backdrop blur (`BackdropBlurField` + `BACKDROP_BLUR_LIMITS`), number, `BorderFields` + `borderFormGroup`, `ShadowFields` + `SHADOW_LIMITS`) |
 | `features/editor/geometry/` | Pure math: crop, units (mm/pt/px), gradients, snap grid, frame ratio |
@@ -670,7 +670,9 @@ the page.
 - **Side panel:** tabs "Settings" (accordion) and "Photos" (stash). "Settings" is active when the editor opens.
   Both contents stay in the DOM, each with its own scroll position. A handle at the right edge changes the
   width (drag or arrow keys; 320 to 640 px; double-click resets to 400 px). The width is stored in
-  localStorage (`collageomat.sidebarWidth`, `sidebar/sidebar-width.ts`).
+  localStorage (`collageomat.sidebarWidth`, `sidebar/sidebar-width.ts`). The first button of the editor toolbar
+  hides and shows the panel; this state is not stored. A hidden panel stays in the DOM (`inert`, same size), so
+  the forms and scroll positions stay.
 - **Stash** (`PhotoStash`, presentational): thumbs of all photos of the collage in import order. A placed photo
   is dimmed and marked; a click selects it on the canvas. Other photos can be dragged. Each photo has one menu
   button with "Add to canvas" (only if the photo is not placed), "Copy photo" and "Delete photo".
@@ -715,6 +717,29 @@ the page.
   fit in the layout go beside the page.
 - **Centre photo** (`center` mode, set as centre, swap): only placed photos count. The setting stays when the
   photo is removed; until it is placed again, the first placed photo (smallest id) is the centre.
+
+### Touch devices
+
+Target: tablets. There is no global "is mobile" switch (an iPad identifies itself as a Mac by default); each part has its
+own check, so the desktop does not change:
+
+- **Side panel** (`sidebar/sidebar-overlay.ts`): with `pointer: coarse` below 1024 px width, it lies over the canvas and is
+  closed at the start; else it is beside the canvas and open. A change of the layout (device turned) sets the start state
+  again. Over the canvas, it is invisible during a drag from the photo stash.
+- **Selection toolbar:** with `pointer: coarse`, a short text below each icon (`@@editor.toolbar.short.*`), at most 7 buttons
+  in a row. The `aria-label` keeps the full text.
+- **Gestures with 2 fingers** (`canvas/touch-gestures.ts`, `TouchGestures`; only touch pointers):
+  - The second finger cancels what the first one does (drag, handle, helper line, pan) without a commit. It sends a
+    synthetic `touchcancel` to Konva, because Konva starts one drag for each finger; while `cancelling` is true, the commit
+    functions of `CollageRenderer` restore the element.
+  - After `DECISION_THRESHOLD_PX`, the largest movement decides (`decide`: move, pinch or twist) until the fingers are
+    lifted. *Why not the position:* photos cover most of the page, so it cannot tell view and photo apart.
+  - One finger never moves the view (`StageNavigator`); it is only for elements. Helper lines have a wider hit strip with
+    `pointer: coarse`.
+  - Move and pinch change the view, from any place. A twist rotates the selected photo, text or shape if the finger centre
+    was on it at the start (same snap angles as the handle, one undo step); else it has no effect. No twist in crop, swap
+    and pick mode.
+  - Crop mode, finger centre on the frame: a pinch zooms the image in the frame, a move only moves the view.
 
 ## Data model
 

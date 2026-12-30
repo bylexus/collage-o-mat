@@ -4,6 +4,7 @@ import { Line as KonvaLine } from 'konva/lib/shapes/Line';
 import type { HelperLine } from '../../../core/models/collage';
 import {
   DRAG_THRESHOLD_PX,
+  HELPER_LINE_COARSE_HIT_PX,
   HELPER_LINE_COLOR,
   HELPER_LINE_HIT_PX,
   HELPER_LINE_STROKE_PX,
@@ -45,9 +46,10 @@ interface LineEntry {
 
 /**
  * One line per helper line, across the whole visible area (also beside the page) and with a constant
- * width on screen; the pointer reacts to a wider strip (`HELPER_LINE_HIT_PX`). A line is dragged only
- * along its axis. The owner handles the clicks (`lineIdOf`) and switches the pointer input off with
- * `setListening`; clicks and drags then go to what is below.
+ * width on screen; the pointer reacts to a wider strip (`HELPER_LINE_HIT_PX`, with a coarse pointer
+ * `HELPER_LINE_COARSE_HIT_PX`). A line is dragged only along its axis. The owner handles the clicks
+ * (`lineIdOf`) and switches the pointer input off with `setListening`; clicks and drags then go to
+ * what is below.
  */
 export class HelperLinesView {
   readonly group = new Konva.Group();
@@ -117,7 +119,7 @@ export class HelperLinesView {
   private createEntry(line: HelperLine): LineEntry {
     const shape = new KonvaLine({
       // In screen px like the stroke width, because the stroke is not scaled.
-      hitStrokeWidth: HELPER_LINE_HIT_PX,
+      hitStrokeWidth: hitWidthPx(),
       strokeScaleEnabled: false,
       perfectDrawEnabled: false,
       draggable: true,
@@ -142,6 +144,13 @@ export class HelperLinesView {
     this.entries.set(line.id, entry);
     return entry;
   }
+}
+
+/** Width of the hit strip for the primary pointer of the device. */
+function hitWidthPx(): number {
+  return window.matchMedia('(pointer: coarse)').matches
+    ? HELPER_LINE_COARSE_HIT_PX
+    : HELPER_LINE_HIT_PX;
 }
 
 /** Cursor of the axis on which the line moves. */

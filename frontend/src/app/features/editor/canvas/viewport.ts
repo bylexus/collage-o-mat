@@ -72,6 +72,17 @@ export function areaBounds(box: FrameBox, area: Rect): Rect {
   });
 }
 
+/** True if the world point (mm) is inside the (rotated) box. */
+export function boxContains(box: FrameBox, point: Point): boolean {
+  const rad = (box.rotationDeg * Math.PI) / 180;
+  const dx = point.x - box.cxMm;
+  const dy = point.y - box.cyMm;
+  // The point relative to the box centre along the box axes.
+  const x = dx * Math.cos(rad) + dy * Math.sin(rad);
+  const y = dy * Math.cos(rad) - dx * Math.sin(rad);
+  return Math.abs(x) <= box.widthMm / 2 && Math.abs(y) <= box.heightMm / 2;
+}
+
 /** True if both rectangles share an area (touching edges do not count). */
 export function rectsOverlap(a: Rect, b: Rect): boolean {
   return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;

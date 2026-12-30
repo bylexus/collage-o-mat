@@ -106,6 +106,8 @@
 }
 
 .editor-body {
+  /* Reference of the closed side panel. */
+  position: relative;
   display: flex;
   flex: 1;
   min-height: 0;
@@ -226,6 +228,44 @@
   /* Narrow window: the resize handle stays reachable. */
   max-width: calc(100% - 40px);
   background-color: var(--mat-sys-surface);
+}
+
+/*
+ * Closed (`inert`: no focus, not in the accessibility tree): out of the layout and invisible, but with
+ * the same size. `display: none` can lose the scroll positions; `visibility: hidden` is not enough,
+ * because an open expansion panel sets `visibility: visible`. Over the canvas (small touch devices),
+ * the open panel is out of the layout too, so the canvas keeps the full width.
+ */
+.editor-panel.closed,
+.editor-panel.over-canvas {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+}
+
+/* `drag-hidden`: drag from the stash, the panel over the canvas makes way for the drop. */
+.editor-panel.closed,
+.drag-hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Panel and handle over the canvas: above the selection toolbar, below the leave overlay. */
+.over-canvas {
+  z-index: 3;
+}
+
+.editor-panel.over-canvas {
+  box-shadow: var(--mat-sys-level3);
+}
+
+/* At the right edge of the panel, also with its `max-width`. */
+app-sidebar-resize-handle.over-canvas {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: min(var(--sidebar-width), 100% - 40px);
 }
 
 .sidebar-tabs {
