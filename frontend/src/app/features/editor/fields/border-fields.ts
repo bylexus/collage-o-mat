@@ -42,7 +42,7 @@ import {
 export const BORDER_WIDTH_LIMITS = { min: 0, max: 20, step: 0.5 } as const satisfies NumberLimits;
 
 /** Allowed leg length of the photo corners: in mm (mode `fixed`) and in % (mode `relative`). */
-export const CORNER_SIZE_LIMITS = {
+const CORNER_SIZE_LIMITS = {
   sizeMm: { min: 2, max: 40, step: 0.5 },
   sizePercent: { min: 5, max: 40, step: 1 },
 } as const satisfies Record<string, NumberLimits>;
@@ -63,7 +63,7 @@ const POLAROID_FORMAT_OPTIONS: readonly { value: PolaroidFormat; label: string }
 ];
 
 /** Values of the border form: the same shape as `BorderSettings`. */
-export type BorderFormValue = BorderSettings;
+type BorderFormValue = BorderSettings;
 
 /** Controls which the colour border and the Polaroid card have in common. */
 interface FillControls {
@@ -77,7 +77,7 @@ interface FillControls {
  * Form group of the border fields (see `borderFormGroup`): the type, the radius and one sub-group per
  * type.
  */
-export type BorderFormGroup = FormGroup<{
+type BorderFormGroup = FormGroup<{
   type: FormControl<BorderType>;
   radius: RadiusFormGroup;
   color: FormGroup<{ widthMm: FormControl<number> } & FillControls>;

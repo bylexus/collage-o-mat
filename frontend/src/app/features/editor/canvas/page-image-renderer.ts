@@ -78,9 +78,9 @@ export async function renderPageImage(
 }
 
 /** Longest edge of a thumbnail in px. */
-export const THUMBNAIL_MAX_EDGE_PX = 512;
+const THUMBNAIL_MAX_EDGE_PX = 512;
 /** JPEG quality (0–1) of a thumbnail. */
-export const THUMBNAIL_JPEG_QUALITY = 0.8;
+const THUMBNAIL_JPEG_QUALITY = 0.8;
 
 /**
  * Renders the page as a JPEG thumbnail: page aspect, longest edge `THUMBNAIL_MAX_EDGE_PX`, same

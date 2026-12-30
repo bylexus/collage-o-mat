@@ -5,7 +5,7 @@ import { bytesToGb, gbToBytes } from '../../../shared/storage-size';
 export const storageLimitRules = [Validators.required, Validators.min(0)];
 
 /** Form controls of the storage limit in the user dialogs. */
-export interface StorageLimitControls {
+interface StorageLimitControls {
   /** Checked: the user has no own limit, the server default applies. */
   useDefaultStorage: FormControl<boolean>;
   /** Own limit in GB; disabled while the server default is used. */

@@ -4,7 +4,7 @@ import { Language } from '../i18n/languages';
  * Mode of the backend: `server` (web app with login) or `desktop` (desktop app: one local user,
  * no login, no logout, no password, no passkeys).
  */
-export type AppMode = 'server' | 'desktop';
+type AppMode = 'server' | 'desktop';
 
 /** Logged-in user as returned by `/api/auth/login`, `/api/auth/me` and the avatar endpoints. */
 export interface User {

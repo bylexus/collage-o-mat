@@ -10,7 +10,7 @@ export interface ImmichPublicConfig {
 }
 
 /** Immich config sent to the API. On update, an empty `apiKey` keeps the stored key. */
-export interface ImmichConfigInput {
+interface ImmichConfigInput {
   url: string;
   apiKey: string;
 }
@@ -30,7 +30,7 @@ export interface SynologyPublicConfig {
  * Synology config sent to the API. On update, an empty `password` keeps the stored password. The
  * backend removes any path from `url`.
  */
-export interface SynologyConfigInput {
+interface SynologyConfigInput {
   url: string;
   account: string;
   password: string;
@@ -51,15 +51,11 @@ export interface GooglePhotosPublicConfig {
  * Google Photos config sent to the API. On update, an empty `clientSecret` keeps the stored
  * secret. `redirectUri` is `window.location.origin` + the callback path.
  */
-export interface GooglePhotosConfigInput {
+interface GooglePhotosConfigInput {
   clientId: string;
   clientSecret: string;
   redirectUri: string;
 }
-
-/** Public config of any connector type. */
-export type ConnectorPublicConfig =
-  ImmichPublicConfig | SynologyPublicConfig | GooglePhotosPublicConfig;
 
 /** Config input of any connector type. */
 export type ConnectorConfigInput =
@@ -72,19 +68,19 @@ interface ConnectorSummaryBase {
 }
 
 /** Immich connector as returned by `GET /api/connectors`. */
-export interface ImmichConnectorSummary extends ConnectorSummaryBase {
+interface ImmichConnectorSummary extends ConnectorSummaryBase {
   type: 'immich';
   config: ImmichPublicConfig;
 }
 
 /** Synology connector as returned by `GET /api/connectors`. */
-export interface SynologyConnectorSummary extends ConnectorSummaryBase {
+interface SynologyConnectorSummary extends ConnectorSummaryBase {
   type: 'synology';
   config: SynologyPublicConfig;
 }
 
 /** Google Photos connector as returned by `GET /api/connectors`. */
-export interface GooglePhotosConnectorSummary extends ConnectorSummaryBase {
+interface GooglePhotosConnectorSummary extends ConnectorSummaryBase {
   type: 'googlephotos';
   config: GooglePhotosPublicConfig;
 }

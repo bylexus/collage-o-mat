@@ -14,7 +14,7 @@ import {
 import type { Rect } from './viewport';
 
 /** Drag events of the helper lines to their owner. */
-export interface HelperLinesViewEvents {
+interface HelperLinesViewEvents {
   /**
    * Position (mm) that a dragged line gets, from the position of the pointer. `line` is the line of
    * the scene, i.e. before the drag; `event` is the native event of the drag step (modifier keys).

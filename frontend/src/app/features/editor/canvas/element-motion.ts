@@ -11,7 +11,7 @@ import { viewOf } from './view-motion';
 import { rectsOverlap } from './viewport';
 
 /** The view of an element as the motion needs it. */
-export interface MovableView {
+interface MovableView {
   readonly group: Konva.Group;
   /** The props that are drawn now. */
   readonly shownProps: unknown;

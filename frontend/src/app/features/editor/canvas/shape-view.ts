@@ -29,7 +29,7 @@ export function shapeGroupOf(node: Konva.Node): Konva.Node | null {
 }
 
 /** Drag events of a shape view to its owner. */
-export interface ShapeViewEvents {
+interface ShapeViewEvents {
   onDragStart: (view: ShapeView) => void;
   /**
    * After each drag step (Konva has moved the group, before the layer is drawn): the owner may
@@ -209,11 +209,6 @@ export class ShapeView {
   visualBounds(): Rect {
     const spreadReach = this.lineJoin() === 'miter' ? MITER_LIMIT : 1;
     return visualBounds(this.frameBox(), 0, this.props?.shadow ?? null, spreadReach);
-  }
-
-  /** True if the node is the group or one of its children. */
-  contains(node: Konva.Node): boolean {
-    return node === this.group || this.group.isAncestorOf(node);
   }
 
   setDraggable(draggable: boolean): void {

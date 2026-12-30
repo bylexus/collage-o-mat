@@ -1,7 +1,7 @@
 // Keyboard shortcuts of undo/redo. Pure functions on DOM events: no Angular.
 import { isApplePlatform } from './platform';
 
-export type UndoRedoCommand = 'undo' | 'redo';
+type UndoRedoCommand = 'undo' | 'redo';
 
 /**
  * Command of a key event: Ctrl/Cmd+Z = undo, Ctrl/Cmd+Shift+Z and Ctrl+Y = redo; `null` for

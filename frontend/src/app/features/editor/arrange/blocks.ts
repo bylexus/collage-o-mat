@@ -46,7 +46,7 @@ const CUT_SHARE_VARIATION = 0.2;
 const FIXED_SEED = 1;
 
 /** A rectangle that is filled with blocks, with the photos it must hold (at least one). */
-export interface BlockArea {
+interface BlockArea {
   rect: Rect;
   photos: readonly ArrangePhoto[];
 }

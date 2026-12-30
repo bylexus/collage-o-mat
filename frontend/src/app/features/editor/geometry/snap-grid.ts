@@ -13,14 +13,14 @@ import type { Rect } from './rect';
  * Grid lines of one axis (mm): `marginMm + n · sizeMm` for every integer n (also outside the
  * page), plus the far margin line `farLineMm` (page side − margin).
  */
-export interface GridAxis {
+interface GridAxis {
   marginMm: number;
   sizeMm: number;
   farLineMm: number;
 }
 
 /** Snap targets of one axis. Within the tolerance a helper line wins over every grid line. */
-export interface SnapAxis {
+interface SnapAxis {
   /** The snap grid, or `null` when it is off. */
   grid: GridAxis | null;
   /** Positions (mm) of the helper lines; empty when there are none or they are switched off. */
@@ -43,7 +43,7 @@ const MODE_MARGIN_MM: Readonly<Record<ArrangementMode, (settings: CollageSetting
 };
 
 /** Shift (mm) that puts an element on its snap targets; 0 on an axis without a snap. */
-export interface SnapDelta {
+interface SnapDelta {
   dx: number;
   dy: number;
 }
@@ -81,7 +81,7 @@ function gridAxisOf(settings: CollageSettings, sideMm: number): GridAxis | null 
  * The grid line of the axis that is nearest to `valueMm` (the value itself if it or the axis is
  * invalid). On a tie the regular grid line wins over the far margin line.
  */
-export function snapToGrid(valueMm: number, axis: GridAxis): number {
+function snapToGrid(valueMm: number, axis: GridAxis): number {
   if (!Number.isFinite(valueMm) || !isPositiveFinite(axis.sizeMm)) {
     return valueMm;
   }
@@ -174,7 +174,7 @@ export function snapRectDelta(
 }
 
 /** The edge of one axis a resize handle moves: start (left/top), end (right/bottom) or none. */
-export type MovingEdge = 'start' | 'end' | null;
+type MovingEdge = 'start' | 'end' | null;
 
 /** The edges a resize handle moves, per axis of an axis-aligned box. */
 export interface MovingEdges {
@@ -197,7 +197,7 @@ function spanY(rect: Rect): Span {
 }
 
 /** Distances (mm) from the sides of a box inwards to the edges that snap to the helper lines. */
-export interface Insets {
+interface Insets {
   left: number;
   top: number;
   right: number;

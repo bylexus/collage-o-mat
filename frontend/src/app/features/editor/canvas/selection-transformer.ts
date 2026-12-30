@@ -27,7 +27,7 @@ export interface TransformableView {
 }
 
 /** What differs between the handles of the element kinds. */
-export interface SelectionTransformerOptions {
+interface SelectionTransformerOptions {
   /** Smallest box side (mm) the resize handles allow. */
   minSizeMm: number;
   /** Resize handles; Konva's default (all eight) if omitted. */

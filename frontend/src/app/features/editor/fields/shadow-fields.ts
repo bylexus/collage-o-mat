@@ -16,7 +16,7 @@ import { LengthField } from './length-field';
 import { NumberField } from './number-field';
 
 /** Limits of the numeric shadow fields (text shadow, collage default shadow, per-photo shadow). */
-export const SHADOW_LIMITS = {
+const SHADOW_LIMITS = {
   blurMm: { min: 0, max: 20, step: 0.5 },
   /** Spread (photos only). */
   spreadMm: { min: 0, max: 20, step: 0.1 },
@@ -40,7 +40,7 @@ export interface ShadowFormValue {
 }
 
 /** Form group of the shadow fields (see `shadowFormGroup`). */
-export type ShadowFormGroup = FormGroup<{
+type ShadowFormGroup = FormGroup<{
   [K in keyof ShadowFormValue]: FormControl<ShadowFormValue[K]>;
 }>;
 

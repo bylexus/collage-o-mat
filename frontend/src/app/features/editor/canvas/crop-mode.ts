@@ -53,8 +53,6 @@ export interface CropModeState {
   photoId: number;
   /** Current zoom, `CROP_MIN_ZOOM`..`CROP_MAX_ZOOM`. */
   zoom: number;
-  minZoom: number;
-  maxZoom: number;
   /**
    * Fine rotation relative to the current quarter turn, in 0.1° steps,
    * -`CROP_MAX_FINE_ROTATION_DEG`..`CROP_MAX_FINE_ROTATION_DEG`.
@@ -65,7 +63,7 @@ export interface CropModeState {
 }
 
 /** Events of the crop mode to its owner. */
-export interface CropModeCallbacks {
+interface CropModeCallbacks {
   /** A committed change of the crop, rotation or mirror: the complete new props of the photo. */
   onCommit: (photoId: number, props: PhotoProps) => void;
   /** The zoom or rotation changed, or crop mode ended (`null`). */
@@ -563,8 +561,6 @@ export class CropMode {
       this.callbacks.onStateChange({
         photoId: session.view.id,
         zoom: this.zoomOf(session),
-        minZoom: CROP_MIN_ZOOM,
-        maxZoom: CROP_MAX_ZOOM,
         rotationDeg: session.turn.fineDeg,
         anchor: bottomCentreOf(session.view.group),
       });

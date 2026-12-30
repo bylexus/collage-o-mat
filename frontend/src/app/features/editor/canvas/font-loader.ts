@@ -50,7 +50,7 @@ export class FontLoader {
 }
 
 /** A font face (see `textFontFace`) and the characters drawn with it. */
-export interface FontUse {
+interface FontUse {
   face: string;
   text: string;
 }

@@ -40,7 +40,7 @@ const REGION_MARGIN_PX = 3;
 const filterCanvases = new WeakMap<HTMLCanvasElement, HTMLCanvasElement>();
 
 /** Axis-aligned rectangle in whole device px of a canvas bitmap. */
-export interface PixelRect {
+interface PixelRect {
   x: number;
   y: number;
   width: number;
@@ -92,7 +92,7 @@ function workingScale(radiusPx: number): number {
  * at every zoom and export DPI. `target` is resized only when its size changes, so a caller can
  * reuse it on every draw.
  */
-export function blurBackdrop(
+function blurBackdrop(
   source: CanvasImageSource,
   area: PixelRect,
   clamp: PixelRect,

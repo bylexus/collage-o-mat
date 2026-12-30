@@ -96,6 +96,6 @@ export function sameTextProps(a: TextProps, b: TextProps): boolean {
 }
 
 /** True if both outlines have the same values. */
-export function sameOutline(a: TextOutline, b: TextOutline): boolean {
+function sameOutline(a: TextOutline, b: TextOutline): boolean {
   return a.enabled === b.enabled && a.color === b.color && a.widthMm === b.widthMm;
 }

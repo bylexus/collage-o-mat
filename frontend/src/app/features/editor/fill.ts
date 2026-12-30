@@ -10,7 +10,7 @@ import type {
 import { colorOpacityPercent, joinColorAlpha } from './fields/color-alpha';
 
 /** The colours in use: the solid colour, or From and To of the gradient. */
-export function fillColors(fill: FillSettings): string[] {
+function fillColors(fill: FillSettings): string[] {
   return fill.fillType === 'gradient' ? [fill.gradient.from, fill.gradient.to] : [fill.color];
 }
 
@@ -44,7 +44,7 @@ export function glassFade(fill: PaintFill): PaintFill | null {
 }
 
 /** True if all values of the gradients are equal. */
-export function sameGradient(a: GradientSettings, b: GradientSettings): boolean {
+function sameGradient(a: GradientSettings, b: GradientSettings): boolean {
   return a.kind === b.kind && a.from === b.from && a.to === b.to && a.angleDeg === b.angleDeg;
 }
 
@@ -92,7 +92,7 @@ export function isElementFillTransparent(fill: ElementFillSettings): boolean {
 }
 
 /** True if all values of the image fills are equal. */
-export function sameImageFill(a: ImageFillSettings, b: ImageFillSettings): boolean {
+function sameImageFill(a: ImageFillSettings, b: ImageFillSettings): boolean {
   return (
     a.photoId === b.photoId &&
     a.zoom === b.zoom &&

@@ -70,13 +70,13 @@ import { UndoHistory } from './undo-history';
 import { backZ, frontZ, nextFrontZ, shiftToFront } from './z-order';
 
 /** Identity of the edited collage. */
-export interface EditorCollage {
+interface EditorCollage {
   id: number;
   name: string;
 }
 
 /** Result of `EditorStore.load`. */
-export type EditorLoadResult = 'loaded' | 'notFound' | 'failed';
+type EditorLoadResult = 'loaded' | 'notFound' | 'failed';
 
 /** An own border (or `null` = the collage default) shown on the canvas before it is committed. */
 interface BorderPreview {
@@ -150,8 +150,6 @@ export class EditorStore {
   );
   /** Photos in import order (id ascending). */
   readonly photos = this.photosSignal.asReadonly();
-  /** Overlay texts (any order; drawn by `props.z`). */
-  readonly texts = this.textsSignal.asReadonly();
   /** The selected element (photo, text, shape, helper line or nothing). */
   readonly selection = this.selectionSignal.asReadonly();
   /** Id of the selected photo; `null` if no photo is selected. */
@@ -170,14 +168,12 @@ export class EditorStore {
     ),
   );
   /**
-   * Texts as the canvas draws them: `texts` with the text preview applied. Not saved and not
+   * Texts as the canvas draws them: the overlay texts with the text preview applied. Not saved and not
    * part of the undo history.
    */
   readonly displayedTexts = computed(() =>
     withPreview(this.textsSignal(), this.textPreviewSignal()),
   );
-  /** Shapes (any order; drawn by `props.z`). */
-  readonly shapes = this.shapesSignal.asReadonly();
   /** Shapes as the canvas draws them, as `displayedTexts`. */
   readonly displayedShapes = computed(() =>
     withPreview(this.shapesSignal(), this.shapePreviewSignal()),

@@ -75,7 +75,7 @@ export async function getPasskeyAssertion(
  * True for the errors of a cancelled ceremony: the user closed the browser dialog, the timeout
  * passed or the request was aborted (`NotAllowedError`, `AbortError`).
  */
-export function isCancelError(err: unknown): boolean {
+function isCancelError(err: unknown): boolean {
   return (
     err instanceof DOMException && (err.name === 'NotAllowedError' || err.name === 'AbortError')
   );

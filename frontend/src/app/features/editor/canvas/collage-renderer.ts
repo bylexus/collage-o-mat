@@ -68,7 +68,7 @@ export type { HelperLineAnchor, SelectionToolbarAnchor } from './element-anchor'
 type ElementView = PhotoView | TextView | ShapeView;
 
 /** Callbacks of the renderer to its owner. */
-export interface RendererCallbacks {
+interface RendererCallbacks {
   /** Click/tap on a photo, text, shape or helper line, or `null` for the empty area (not after a gesture). */
   onSelect: (selection: EditorSelection) => void;
   /** The zoom (1 = real size) changed. */

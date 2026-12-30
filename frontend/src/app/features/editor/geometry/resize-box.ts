@@ -8,7 +8,7 @@ import { InsetsOf, MovingEdges, snapResizeRect, SnapTargets } from './snap-grid'
  * `height` run along its axes, turned clockwise by `rotation` (radians). A side is negative while
  * its handle is dragged past the opposite one.
  */
-export interface ResizeBox {
+interface ResizeBox {
   x: number;
   y: number;
   width: number;
@@ -17,7 +17,7 @@ export interface ResizeBox {
 }
 
 /** How the page is shown: screen px per mm and the screen position of the page origin. */
-export interface PageView {
+interface PageView {
   scale: number;
   x: number;
   y: number;

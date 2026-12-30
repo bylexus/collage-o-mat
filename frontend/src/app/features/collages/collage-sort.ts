@@ -1,10 +1,10 @@
 import { CollageSummary } from '../../core/models/collage';
 
 /** Field the collage list is sorted by. */
-export type CollageSortField = 'name' | 'updatedAt';
+type CollageSortField = 'name' | 'updatedAt';
 
 /** Sort direction of the collage list. */
-export type SortDirection = 'asc' | 'desc';
+type SortDirection = 'asc' | 'desc';
 
 /** Sort order of the collage list. */
 export interface CollageSort {
@@ -13,7 +13,7 @@ export interface CollageSort {
 }
 
 /** Default: last change, newest first (same order as the server list). */
-export const DEFAULT_COLLAGE_SORT: CollageSort = { field: 'updatedAt', direction: 'desc' };
+const DEFAULT_COLLAGE_SORT: CollageSort = { field: 'updatedAt', direction: 'desc' };
 
 /** localStorage key of the last chosen sort order (per browser). */
 const SORT_STORAGE_KEY = 'collageomat.collageSort';

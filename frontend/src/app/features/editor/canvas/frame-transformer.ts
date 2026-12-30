@@ -17,7 +17,7 @@ import { SNAP_DISTANCE_PX } from './canvas-theme';
 import { SelectionTransformer, TransformableView } from './selection-transformer';
 
 /** A view with a frame that the handles resize. */
-export interface FrameView extends TransformableView {
+interface FrameView extends TransformableView {
   /** The frame as Konva has scaled/rotated it (mm). */
   frameBox(): FrameBox;
 }

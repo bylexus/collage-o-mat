@@ -37,7 +37,7 @@ const CURSOR_DEFAULT = '';
 const CURSOR_GRAB = 'grab';
 const CURSOR_GRABBING = 'grabbing';
 
-export interface StageNavigatorOptions {
+interface StageNavigatorOptions {
   /** Marks a press that became a pan, so that the following click is ignored. */
   gestures: PressGestureTracker;
   /** Shows the steps of a continuous pan or zoom without a full draw. */

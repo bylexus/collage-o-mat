@@ -53,7 +53,7 @@ import {
 } from './popover-placement';
 
 /** Kind of the selected element the toolbar is for. */
-export type SelectionToolbarKind = 'photo' | 'text' | 'shape';
+type SelectionToolbarKind = 'photo' | 'text' | 'shape';
 
 /** Request to open the "Edit text" popover of a text. */
 export interface TextEditRequest {

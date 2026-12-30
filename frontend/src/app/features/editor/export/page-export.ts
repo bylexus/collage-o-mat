@@ -37,7 +37,7 @@ export interface PixelSize {
 }
 
 /** Why an export failed (the dialog shows a message for each reason). */
-export type ExportErrorReason =
+type ExportErrorReason =
   /** A side is larger than `EXPORT_MAX_SIDE_PX` (checked before rendering). */
   | 'tooLarge'
   /** The browser could not create the canvas or encode the image (e.g. Safari canvas area limit). */

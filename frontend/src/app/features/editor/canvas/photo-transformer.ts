@@ -16,7 +16,7 @@ const ASPECT_TOLERANCE = 1e-6;
  * Transform events of the handles; `keepAspect` is true while the frame has the aspect from before
  * the transform (rotation, resize with Shift).
  */
-export interface PhotoTransformerCallbacks {
+interface PhotoTransformerCallbacks {
   /** A press on a handle, before the first change. */
   onTransformStart: (view: PhotoView) => void;
   /** After each pointer move of a transform, with the frame as Konva has scaled/rotated it. */

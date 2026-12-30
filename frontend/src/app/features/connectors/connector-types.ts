@@ -1,7 +1,7 @@
 import { ConnectorType } from '../../core/models/connector';
 
 /** All connector types, in the order shown in the "Add connector" menu. */
-export const CONNECTOR_TYPES: readonly ConnectorType[] = ['immich', 'synology', 'googlephotos'];
+const CONNECTOR_TYPES: readonly ConnectorType[] = ['immich', 'synology', 'googlephotos'];
 
 /**
  * True if `type` can be used in this app mode. Desktop mode: no Google Photos (Google blocks its

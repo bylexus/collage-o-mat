@@ -35,28 +35,28 @@ import { CropModeControls } from './crop-mode-controls';
 import type { Point } from './viewport';
 
 /** A committed change of one photo made on the canvas. */
-export interface PhotoChange {
+interface PhotoChange {
   id: number;
   /** The complete new props. */
   props: PhotoProps;
 }
 
 /** A committed change of one text made on the canvas (move, rotation, box width). */
-export interface TextChange {
+interface TextChange {
   id: string;
   /** The complete new props. */
   props: TextProps;
 }
 
 /** A committed change of one shape made on the canvas (move, rotation). */
-export interface ShapeChange {
+interface ShapeChange {
   id: string;
   /** The complete new props. */
   props: ShapeProps;
 }
 
 /** A committed drag of a helper line. */
-export interface HelperLineChange {
+interface HelperLineChange {
   id: string;
   positionMm: number;
 }
@@ -82,8 +82,6 @@ export interface HelperLineChange {
         [style.--anchor-x.px]="crop.anchor.x"
         [style.--anchor-y.px]="crop.anchor.y"
         [zoom]="crop.zoom"
-        [minZoom]="crop.minZoom"
-        [maxZoom]="crop.maxZoom"
         [rotationDeg]="crop.rotationDeg"
         (zoomInput)="setCropZoom($event)"
         (zoomCommit)="commitCropZoom()"

@@ -46,7 +46,7 @@ export function textFontFace(props: Pick<TextProps, 'bold' | 'italic' | 'fontFam
 }
 
 /** Drag events of a text view to its owner. */
-export interface TextViewEvents {
+interface TextViewEvents {
   onDragStart: (view: TextView) => void;
   /**
    * After each drag step (Konva has moved the group, before the layer is drawn): the owner may
@@ -333,11 +333,6 @@ export class TextView {
     const overhangMm =
       this.text.fontSize() * MAX_GLYPH_OVERHANG_EM + (outline?.enabled ? outline.widthMm : 0);
     return visualBounds(this.frameBox(), overhangMm, this.props?.shadow ?? null);
-  }
-
-  /** True if the node is the group or one of its children. */
-  contains(node: Konva.Node): boolean {
-    return node === this.group || this.group.isAncestorOf(node);
   }
 
   setDraggable(draggable: boolean): void {

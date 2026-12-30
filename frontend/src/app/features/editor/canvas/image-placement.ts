@@ -11,7 +11,7 @@ export type ImageLayout = Pick<BorderLayout, 'image' | 'cover'>;
  * Attributes of an image node that draws the whole source image in frame-local mm. The node has the
  * size of the source in px; Konva applies the offset, then the scale, then the rotation.
  */
-export interface ImagePlacement {
+interface ImagePlacement {
   /** Centre of the image area (mm). */
   x: number;
   y: number;

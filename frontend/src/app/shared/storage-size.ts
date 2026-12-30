@@ -1,8 +1,8 @@
 /** Bytes per GB in the UI (decimal unit, same as the server: 1 GB = 10^9 bytes). */
-export const BYTES_PER_GB = 1_000_000_000;
+const BYTES_PER_GB = 1_000_000_000;
 
 /** Bytes per MB in the UI (decimal unit: 1 MB = 10^6 bytes). */
-export const BYTES_PER_MB = 1_000_000;
+const BYTES_PER_MB = 1_000_000;
 
 /** Converts bytes to GB (for number fields). */
 export function bytesToGb(bytes: number): number {

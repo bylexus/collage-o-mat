@@ -34,7 +34,7 @@ const ORIENTATION_OPTIONS: readonly { value: FrameOrientation; label: string }[]
 ];
 
 /** Form group of the frame ratio fields (see `frameRatioFormGroup`). */
-export type FrameRatioFormGroup = FormGroup<{
+type FrameRatioFormGroup = FormGroup<{
   kind: FormControl<FrameRatioKind>;
   orientation: FormControl<FrameOrientation>;
   customWidth: FormControl<number>;

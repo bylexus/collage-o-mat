@@ -10,16 +10,16 @@ import type { FrameCrop, Point } from './frame';
 import type { ArrangePhoto, FrameMap } from './types';
 
 /** Allowed range of `coveragePercent` (total photo area in % of the content area). */
-export const HEAP_COVERAGE_PERCENT_MIN = 30;
-export const HEAP_COVERAGE_PERCENT_MAX = 300;
+const HEAP_COVERAGE_PERCENT_MIN = 30;
+const HEAP_COVERAGE_PERCENT_MAX = 300;
 
 /** Allowed range of `sizeVariationPercent` (± % of the side length). */
-export const HEAP_SIZE_VARIATION_PERCENT_MIN = 0;
-export const HEAP_SIZE_VARIATION_PERCENT_MAX = 50;
+const HEAP_SIZE_VARIATION_PERCENT_MIN = 0;
+const HEAP_SIZE_VARIATION_PERCENT_MAX = 50;
 
 /** Allowed range of `maxRotationDeg` (± degrees). */
-export const HEAP_MAX_ROTATION_DEG_MIN = 0;
-export const HEAP_MAX_ROTATION_DEG_MAX = 45;
+const HEAP_MAX_ROTATION_DEG_MIN = 0;
+const HEAP_MAX_ROTATION_DEG_MAX = 45;
 
 /** Values used when a setting is not a number (same as the collage defaults). */
 const FALLBACK_COVERAGE_PERCENT = 120;

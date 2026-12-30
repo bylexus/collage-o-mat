@@ -6,7 +6,7 @@ import type { Rect } from './rect';
 const FALLBACK_ANGLE_DEG = 180;
 
 /** Point in mm, in the coordinate system of the rectangle. */
-export interface PagePoint {
+interface PagePoint {
   x: number;
   y: number;
 }

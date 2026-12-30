@@ -12,7 +12,7 @@ export interface LaneCountInput {
 }
 
 /** Photos split into lanes: one group per lane (in lane order) and the photos that do not fit. */
-export interface LaneSplit<T> {
+interface LaneSplit<T> {
   groups: T[][];
   rest: T[];
 }

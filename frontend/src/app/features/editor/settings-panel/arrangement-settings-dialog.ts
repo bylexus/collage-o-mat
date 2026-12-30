@@ -40,7 +40,7 @@ const photoCountValidators = limitValidators(SETTINGS_LIMITS.photoCount, { optio
 const lineCountValidators = limitValidators(SETTINGS_LIMITS.gridCount);
 
 /** The arrangement part of the collage settings: the mode and the parameters of all modes. */
-export type ArrangementSettings = Pick<
+type ArrangementSettings = Pick<
   CollageSettings,
   'mode' | 'grid' | 'center' | 'heap' | 'masonry' | 'blocks'
 >;

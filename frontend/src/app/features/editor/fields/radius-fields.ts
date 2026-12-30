@@ -18,7 +18,7 @@ import { NumberField } from './number-field';
  * Allowed corner radius (photo, border and shape): in mm (mode `fixed`) and in % of the shorter
  * side (mode `relative`; 50 % gives a circle or a pill shape).
  */
-export const RADIUS_LIMITS = {
+const RADIUS_LIMITS = {
   sizeMm: { min: 0, max: 100, step: 0.5 },
   sizePercent: { min: 0, max: 50, step: 1 },
 } as const satisfies Record<string, NumberLimits>;

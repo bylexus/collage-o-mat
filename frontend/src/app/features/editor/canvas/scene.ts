@@ -164,7 +164,7 @@ function fillImage(
 }
 
 /** A photo, text or shape of the scene (all share one z scale). */
-export type SceneElement =
+type SceneElement =
   | { kind: 'photo'; photo: ScenePhoto }
   | { kind: 'text'; text: SceneText }
   | { kind: 'shape'; shape: SceneShape };

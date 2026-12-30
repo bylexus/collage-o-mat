@@ -11,7 +11,7 @@ import type { CollageText } from './text';
 import { mmToPx } from './units';
 
 /** Ids of the page presets with a fixed size. */
-export type FixedPagePresetId = 'A5' | 'A4' | 'A3' | 'Letter' | '30x30';
+type FixedPagePresetId = 'A5' | 'A4' | 'A3' | 'Letter' | '30x30';
 
 /** Ids of all page presets; `Custom` means a free width and height. */
 export type PagePresetId = FixedPagePresetId | 'Custom';
@@ -21,7 +21,7 @@ export type PageOrientation = 'portrait' | 'landscape';
 export type ArrangementMode = 'grid' | 'center' | 'heap' | 'masonry' | 'blocks';
 
 /** All arrangement modes. */
-export const ARRANGEMENT_MODES: readonly ArrangementMode[] = [
+const ARRANGEMENT_MODES: readonly ArrangementMode[] = [
   'grid',
   'center',
   'heap',
@@ -248,10 +248,7 @@ export interface SnapGridSettings {
 export type HelperLineOrientation = 'vertical' | 'horizontal';
 
 /** All helper line orientations. */
-export const HELPER_LINE_ORIENTATIONS: readonly HelperLineOrientation[] = [
-  'vertical',
-  'horizontal',
-];
+const HELPER_LINE_ORIENTATIONS: readonly HelperLineOrientation[] = ['vertical', 'horizontal'];
 
 /** A line set by the user across the page, as a target for snapping. */
 export interface HelperLine {
@@ -262,7 +259,7 @@ export interface HelperLine {
 }
 
 /** The helper lines of a collage; `enabled` = shown and active. */
-export interface HelperLinesSettings {
+interface HelperLinesSettings {
   enabled: boolean;
   lines: HelperLine[];
   /**
@@ -273,10 +270,10 @@ export interface HelperLinesSettings {
 }
 
 /** What the page background shows; `BackgroundSettings.type`. */
-export type BackgroundType = 'color' | 'gradient' | 'image';
+type BackgroundType = 'color' | 'gradient' | 'image';
 
 /** All background types. */
-export const BACKGROUND_TYPES: readonly BackgroundType[] = ['color', 'gradient', 'image'];
+const BACKGROUND_TYPES: readonly BackgroundType[] = ['color', 'gradient', 'image'];
 
 /** What fills an area or a text: a solid colour or a gradient. */
 export type FillType = 'color' | 'gradient';
@@ -302,7 +299,7 @@ export interface GradientSettings {
 }
 
 /** Position of a gradient in the filled area. */
-export interface GradientPosition {
+interface GradientPosition {
   /**
    * Where the From colour ends, 0..100 % of the gradient line (linear) or of the radius to the
    * farthest corner (radial); at most `endPercent`.
@@ -344,7 +341,7 @@ export interface PaintFill extends FillSettings {
 export type ElementFillType = FillType | 'image';
 
 /** All fill types of an element. */
-export const ELEMENT_FILL_TYPES: readonly ElementFillType[] = [...FILL_TYPES, 'image'];
+const ELEMENT_FILL_TYPES: readonly ElementFillType[] = [...FILL_TYPES, 'image'];
 
 /**
  * Image fill: a collage photo (original image, without its adjustments) covers the filled area and
@@ -513,7 +510,7 @@ export const CUSTOM_PAGE_SIZE_MAX_MM = 2000;
 export const DEFAULT_DPI = 300;
 
 /** A page preset with a fixed size. The size is given in portrait orientation. */
-export interface FixedPagePreset {
+interface FixedPagePreset {
   id: FixedPagePresetId;
   label: string;
   portrait: PageSize;
@@ -567,7 +564,7 @@ export function orientedSize(portrait: PageSize, orientation: PageOrientation): 
 }
 
 /** Orientation that matches a size; a square page counts as portrait. */
-export function orientationOf(size: PageSize): PageOrientation {
+function orientationOf(size: PageSize): PageOrientation {
   return size.widthMm > size.heightMm ? 'landscape' : 'portrait';
 }
 
@@ -704,19 +701,14 @@ export function defaultCollageSettings(): CollageSettings {
  * finite number, a boolean, a string, one of the allowed ids, `null` where allowed); ranges are the job
  * of the users of the settings. Fields are merged one by one, so an invalid page size keeps the stored
  * preset. A missing center layout becomes `grid` (the only layout before `center.layout` existed), not the
- * default. The legacy string `backgroundColor` (before `background` existed) becomes `background.color`
- * and is dropped.
+ * default.
  */
 export function normalizeSettings(raw: unknown): CollageSettings {
   const defaults = defaultCollageSettings();
   const source = asRecord(raw);
   return {
     page: normalizePage(source['page'], defaults.page),
-    background: normalizeBackground(
-      source['background'],
-      source['backgroundColor'],
-      defaults.background,
-    ),
+    background: normalizeBackground(source['background'], defaults.background),
     defaultBorder: normalizeBorder(source['defaultBorder'], defaults.defaultBorder),
     defaultShadow: normalizeShadow(source['defaultShadow'], defaults.defaultShadow),
     mode: oneOf(source['mode'], ARRANGEMENT_MODES, defaults.mode),
@@ -742,26 +734,19 @@ function normalizePage(raw: unknown, defaults: PageSettings): PageSettings {
   };
 }
 
-/**
- * Background merged field by field. Migration: without a stored `background.color` string the
- * legacy `backgroundColor` string is used, if there is one.
- */
-function normalizeBackground(
-  raw: unknown,
-  legacyColor: unknown,
-  defaults: BackgroundSettings,
-): BackgroundSettings {
+/** Background merged field by field: a missing or wrongly typed value comes from `defaults`. */
+function normalizeBackground(raw: unknown, defaults: BackgroundSettings): BackgroundSettings {
   const source = asRecord(raw);
   return {
     type: oneOf(source['type'], BACKGROUND_TYPES, defaults.type),
-    color: stringOr(source['color'], stringOr(legacyColor, defaults.color)),
+    color: stringOr(source['color'], defaults.color),
     gradient: normalizePositionedGradient(source['gradient'], defaults.gradient),
     image: normalizeImageBackground(source['image'], defaults.image),
   };
 }
 
 /** Gradient merged field by field: a missing or wrongly typed value comes from `defaults`. */
-export function normalizeGradient(raw: unknown, defaults: GradientSettings): GradientSettings {
+function normalizeGradient(raw: unknown, defaults: GradientSettings): GradientSettings {
   const source = asRecord(raw);
   return {
     kind: oneOf(source['kind'], GRADIENT_KINDS, defaults.kind),
@@ -775,7 +760,7 @@ export function normalizeGradient(raw: unknown, defaults: GradientSettings): Gra
  * As `normalizeGradient`, with the position: a missing or non-finite value comes from `defaults`,
  * every value is limited to 0..100 and `endPercent` is at least `startPercent`.
  */
-export function normalizePositionedGradient(
+function normalizePositionedGradient(
   raw: unknown,
   defaults: PositionedGradientSettings,
 ): PositionedGradientSettings {

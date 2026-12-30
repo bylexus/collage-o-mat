@@ -13,7 +13,7 @@ const DECISION_THRESHOLD_PX = 10;
 const MIN_FINGER_DISTANCE_PX = 1;
 
 /** Movement of the two fingers from one step to the next. */
-export interface FingerStep {
+interface FingerStep {
   /** Movement of the finger centre (px). */
   move: Point;
   /** New finger distance / old finger distance. */
@@ -35,7 +35,7 @@ export interface ElementGesture {
   end(commit: boolean): void;
 }
 
-export interface TouchGesturesOptions {
+interface TouchGesturesOptions {
   /** Marks the press as a gesture, so that a following click is ignored. */
   gestures: PressGestureTracker;
   /**

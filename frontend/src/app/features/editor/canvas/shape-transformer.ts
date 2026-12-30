@@ -7,7 +7,7 @@ import type { ShapeView } from './shape-view';
 import type { ViewLayer } from './view-layer';
 
 /** Transform events of the handles. */
-export interface ShapeTransformerCallbacks {
+interface ShapeTransformerCallbacks {
   /** Width / height of the regular form of the shape (see `regularRatio`). */
   regularRatio: (view: ShapeView) => number;
   /** A press on a handle, before the first change. */

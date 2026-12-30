@@ -28,7 +28,7 @@ const RETRY_DELAY_MS = 1000;
  * State of a running package import: uploaded percent of the file, then `processing` while the
  * server reads the package, then the new collage.
  */
-export type PackageImportState =
+type PackageImportState =
   | { step: 'uploading'; percent: number }
   | { step: 'processing' }
   | { step: 'done'; result: ImportCollageResponse };

@@ -3,20 +3,20 @@
 /** Side of the selected element where the popover is shown. */
 export type PopoverSide = 'below' | 'right' | 'left';
 
-export interface Size {
+interface Size {
   width: number;
   height: number;
 }
 
 /** Edges of a rectangle (a `DOMRect` fits). */
-export interface Edges {
+interface Edges {
   left: number;
   top: number;
   right: number;
   bottom: number;
 }
 
-export interface PopoverPlacement {
+interface PopoverPlacement {
   side: PopoverSide;
   left: number;
   top: number;

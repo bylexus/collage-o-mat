@@ -10,7 +10,7 @@ import {
 } from '@angular/core';
 
 /** Place of page content in the main toolbar: left (`start`) or right (`title`) of the app title. */
-export type ToolbarSlot = 'start' | 'title';
+type ToolbarSlot = 'start' | 'title';
 
 /** Page content in the main toolbar (see `ToolbarContent`); `null`: the page has none. */
 @Injectable({ providedIn: 'root' })

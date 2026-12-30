@@ -10,7 +10,7 @@ export const SUPPORTED_LANGUAGES = ['en', 'de'] as const;
 export type Language = (typeof SUPPORTED_LANGUAGES)[number];
 
 /** Language of the source texts and the fallback if nothing else matches. */
-export const DEFAULT_LANGUAGE: Language = 'en';
+const DEFAULT_LANGUAGE: Language = 'en';
 
 /** Locale for dates and numbers (`LOCALE_ID`, `DatePipe`, `Intl.NumberFormat`) per UI language. */
 export const FORMAT_LOCALES: Record<Language, string> = {
@@ -33,7 +33,7 @@ export function languageName(language: Language): string {
 }
 
 /** True if `value` is a supported language code (exact match, e.g. `de`, not `de-CH`). */
-export function isLanguage(value: unknown): value is Language {
+function isLanguage(value: unknown): value is Language {
   return typeof value === 'string' && (SUPPORTED_LANGUAGES as readonly string[]).includes(value);
 }
 
@@ -41,8 +41,8 @@ export function isLanguage(value: unknown): value is Language {
  * First browser locale whose primary subtag is supported, e.g. `['fr-CH', 'de-CH', 'en']` → `de`.
  * `null` if no entry matches.
  */
-export function browserLanguage(locales: readonly string[] = navigator.languages): Language | null {
-  for (const locale of locales) {
+function browserLanguage(): Language | null {
+  for (const locale of navigator.languages) {
     const primary = locale.split('-')[0].toLowerCase();
     if (isLanguage(primary)) {
       return primary;

@@ -9,7 +9,7 @@ import { LengthUnit, toDisplayLength } from '../geometry/length-unit';
 import { controlValue } from './control-value';
 
 /** Form group of the image fill values without the photo (see `imageFillFormGroup`). */
-export type ImageFillFormGroup = FormGroup<{
+type ImageFillFormGroup = FormGroup<{
   zoom: FormControl<number>;
   xPercent: FormControl<number>;
   yPercent: FormControl<number>;

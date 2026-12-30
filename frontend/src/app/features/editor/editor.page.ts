@@ -45,7 +45,6 @@ import { connectorTypeAvailable, connectorTypeLabel } from '../connectors/connec
 import { resolveCentrePhotoId } from './arrange/arrange';
 import { EditorCanvas } from './canvas/editor-canvas';
 import type { HelperLineAnchor, SelectionToolbarAnchor } from './canvas/element-anchor';
-import type { Point } from './canvas/viewport';
 import { renderPageImage } from './canvas/page-image-renderer';
 import { EditorStore } from './editor.store';
 import { LengthUnit } from './geometry/length-unit';

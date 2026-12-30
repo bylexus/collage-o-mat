@@ -21,7 +21,7 @@ export interface LayoutSnapshot {
 }
 
 /** Layout to show after an undo/redo (see `restoreSnapshot`). */
-export interface RestoredLayout {
+interface RestoredLayout {
   readonly settings: CollageSettings;
   readonly photos: readonly Photo[];
   readonly texts: readonly CollageText[];

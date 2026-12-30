@@ -62,7 +62,7 @@ export function photoGroupOf(node: Konva.Node): Konva.Node | null {
 }
 
 /** Drag events of a photo view to its owner. */
-export interface PhotoViewEvents {
+interface PhotoViewEvents {
   onDragStart: (view: PhotoView) => void;
   /**
    * After each drag step (Konva has moved the group, before the layer is drawn): the owner may

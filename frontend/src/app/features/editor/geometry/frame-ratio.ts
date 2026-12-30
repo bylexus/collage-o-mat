@@ -10,7 +10,7 @@ import { clamp, isPositiveFinite } from './numbers';
 import { applyFrameBox } from './transform';
 import type { ImageSize } from './transform';
 
-export type FrameRatioPreset = '1:1' | '2:3' | '3:4' | '4:5' | '16:9' | '16:10';
+type FrameRatioPreset = '1:1' | '2:3' | '3:4' | '4:5' | '16:9' | '16:10';
 
 export type FrameRatioKind = 'original' | FrameRatioPreset | 'custom';
 

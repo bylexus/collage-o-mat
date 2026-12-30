@@ -9,7 +9,7 @@ import type { ViewLayer } from './view-layer';
 const TEXT_ANCHORS = ['middle-left', 'middle-right'];
 
 /** Transform events of the handles. */
-export interface TextTransformerCallbacks {
+interface TextTransformerCallbacks {
   /** A press on a handle, before the first change. */
   onTransformStart: (view: TextView) => void;
   /** After each pointer move of a transform, with the box as Konva has scaled/rotated it. */

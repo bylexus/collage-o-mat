@@ -10,7 +10,7 @@ const INK_MEASURE_SIZE_PX = 200;
 const IMAGE_EDGE_MARGIN_EM = 0.02;
 
 /** Konva `fontStyle` for the bold/italic flags. */
-export function konvaFontStyle(props: Pick<TextProps, 'bold' | 'italic'>): string {
+function konvaFontStyle(props: Pick<TextProps, 'bold' | 'italic'>): string {
   if (props.bold && props.italic) {
     return 'italic bold';
   }

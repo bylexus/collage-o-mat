@@ -3,13 +3,9 @@ import { User } from './models/user';
 
 /**
  * Signed-in user from the `/api/auth/me` call in `main.ts` before bootstrap (`null` = not signed
- * in). `AuthService` starts with it and does not call `/me` again. `undefined` (default, no
- * provider) means "unknown": `AuthService` then loads the user itself.
+ * in). `main.ts` always provides it; `AuthService` starts with it.
  */
-export const INITIAL_USER = new InjectionToken<User | null | undefined>('INITIAL_USER', {
-  providedIn: 'root',
-  factory: () => undefined,
-});
+export const INITIAL_USER = new InjectionToken<User | null>('INITIAL_USER');
 
 /**
  * Loads the user of the session cookie with a plain `fetch` (runs before Angular starts, so no

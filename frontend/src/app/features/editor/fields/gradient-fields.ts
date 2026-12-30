@@ -40,7 +40,7 @@ export type GradientFormGroup = FormGroup<{
 }>;
 
 /** Form group of a gradient with its position: the same shape as `PositionedGradientSettings`. */
-export type PositionedGradientFormGroup = FormGroup<
+type PositionedGradientFormGroup = FormGroup<
   GradientFormGroup['controls'] & {
     startPercent: FormControl<number>;
     endPercent: FormControl<number>;

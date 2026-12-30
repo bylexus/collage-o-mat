@@ -13,7 +13,7 @@ import { CASTER_FILL, setOffCanvasShadow, shadowGeometry, ShadowGeometry } from 
 export const MITER_LIMIT = 10;
 
 /** The contour that casts the shadow. */
-export interface ShadowContour {
+interface ShadowContour {
   /** Box of the contour in the local coordinates of the node. */
   box: Rect;
   /** Adds the closed contour to the path. */

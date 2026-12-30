@@ -25,7 +25,7 @@ export const PAGE_SIDE_LIMITS: NumberLimits = {
 };
 
 /** Form controls of a page size; spread them into the form group of the caller. */
-export interface PageSizeControls {
+interface PageSizeControls {
   preset: FormControl<PagePresetId>;
   orientation: FormControl<PageOrientation>;
   widthMm: FormControl<number>;
@@ -33,7 +33,7 @@ export interface PageSizeControls {
 }
 
 /** Page size part of a form (create dialog, editor settings panel). */
-export interface PageSizeForm {
+interface PageSizeForm {
   readonly controls: PageSizeControls;
   /** The `Custom` preset is selected (free width and height). */
   readonly isCustom: Signal<boolean>;

@@ -9,8 +9,8 @@ import { signal } from '@angular/core';
  */
 export type SaveStatus = 'saved' | 'pending' | 'saving' | 'error';
 
-/** Default delay between the last change and the save. */
-export const AUTO_SAVE_DELAY_MS = 1000;
+/** Delay between the last change and the save. */
+const AUTO_SAVE_DELAY_MS = 1000;
 
 /**
  * Debounced auto-save. `schedule()` after each committed change starts (or restarts) the delay;
@@ -30,14 +30,13 @@ export class AutoSaver {
   constructor(
     private readonly save: () => Promise<void>,
     private readonly onError: (err: unknown) => void,
-    private readonly delayMs = AUTO_SAVE_DELAY_MS,
   ) {}
 
   /** Marks the state as changed and saves it after the delay. */
   schedule(): void {
     this.dirty = true;
     this.clearTimer();
-    this.timer = setTimeout(() => void this.run(), this.delayMs);
+    this.timer = setTimeout(() => void this.run(), AUTO_SAVE_DELAY_MS);
     if (this.running === null) {
       this.statusSignal.set('pending');
     }

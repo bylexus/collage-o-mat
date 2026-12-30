@@ -26,7 +26,7 @@ export type TextFontFamily = (typeof TEXT_FONT_FAMILIES)[number];
 export type TextAlign = 'left' | 'center' | 'right';
 
 /** Shadow of an overlay text (same type as every shadow). */
-export type TextShadow = Shadow;
+type TextShadow = Shadow;
 
 export interface TextOutline {
   enabled: boolean;

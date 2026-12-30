@@ -14,7 +14,7 @@ export interface GooglePhotosPickStart {
  * State of a pick: `signin` = waiting for the Google sign-in, `picking` = the user picks photos in
  * the Google Photos page, `done` = the picked photos are listed, `error` = failed (see `error`).
  */
-export type GooglePhotosPickStatus = 'signin' | 'picking' | 'done' | 'error';
+type GooglePhotosPickStatus = 'signin' | 'picking' | 'done' | 'error';
 
 /**
  * Picked photo. `id` is the Google media item id (also the asset id of the import); `width` and

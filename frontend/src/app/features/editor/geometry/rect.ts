@@ -19,7 +19,7 @@ export function pageRect(page: PageSize): Rect {
  * The rectangle shrunk by `inset` on all sides. If the inset is larger than half a side, that side
  * becomes 0 and stays centred in the original rectangle.
  */
-export function insetRect(rect: Rect, inset: number): Rect {
+function insetRect(rect: Rect, inset: number): Rect {
   const insetX = Math.min(inset, rect.width / 2);
   const insetY = Math.min(inset, rect.height / 2);
   return {

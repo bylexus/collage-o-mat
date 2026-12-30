@@ -14,7 +14,7 @@ const FALLBACK_CONTENT_ASPECT = 1;
 const MIN_FIXED_GRID_COUNT = 1;
 
 /** Number of rows and columns of the grid. */
-export interface GridDimensions {
+interface GridDimensions {
   rows: number;
   cols: number;
 }
@@ -69,7 +69,7 @@ export function arrangeGrid(
  * Only one set: the other is `ceil(count / set)`. A fixed value below 1 or with decimals is rounded down to
  * a whole number of at least 1; a non-finite value counts as not set.
  */
-export function gridDimensions(
+function gridDimensions(
   count: number,
   aspect: number,
   grid: Pick<GridSettings, 'rows' | 'cols'>,

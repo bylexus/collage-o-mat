@@ -29,11 +29,11 @@ export interface ViewTransform {
 }
 
 /** Screen px per mm at 100 % zoom (CSS reference pixel: 96 px per inch, 25.4 mm per inch). */
-export const PX_PER_MM = 96 / 25.4;
+const PX_PER_MM = 96 / 25.4;
 /** Smallest zoom (1 = real size). */
-export const MIN_ZOOM = 0.1;
+const MIN_ZOOM = 0.1;
 /** Largest zoom (1 = real size). */
-export const MAX_ZOOM = 8;
+const MAX_ZOOM = 8;
 /** Zoom change per wheel delta px: factor = e^(−delta × sensitivity). Tuned for trackpad pinch. */
 const WHEEL_ZOOM_SENSITIVITY = 0.01;
 /**
@@ -125,7 +125,7 @@ export function zoomOfScale(scale: number): number {
 }
 
 /** The scale limited to the zoom range `MIN_ZOOM`..`MAX_ZOOM`. */
-export function clampScale(scale: number): number {
+function clampScale(scale: number): number {
   return clamp(scale, MIN_ZOOM * PX_PER_MM, MAX_ZOOM * PX_PER_MM);
 }
 
@@ -133,7 +133,7 @@ export function clampScale(scale: number): number {
  * Transform with a new scale (limited to the zoom range). The world point under `anchor` (screen
  * px) stays under it.
  */
-export function zoomTo(view: ViewTransform, scale: number, anchor: Point): ViewTransform {
+function zoomTo(view: ViewTransform, scale: number, anchor: Point): ViewTransform {
   const newScale = clampScale(scale);
   const ratio = newScale / view.scale;
   return {

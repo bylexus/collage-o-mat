@@ -6,16 +6,16 @@ import { fullFrame, MIN_FRAME_SIZE_MM, photoAspect } from './frame';
 import type { ArrangePhoto, FrameMap } from './types';
 
 /** Horizontal distance between the right page edge and the photos beside the page. */
-export const BESIDE_PAGE_OFFSET_MM = 10;
+const BESIDE_PAGE_OFFSET_MM = 10;
 
 /** Vertical offset between two stacked photos beside the page. */
-export const BESIDE_PAGE_STACK_OFFSET_MM = 10;
+const BESIDE_PAGE_STACK_OFFSET_MM = 10;
 
 /** Top edge of the first photo beside the page (the page top). */
 const BESIDE_PAGE_TOP_MM = 0;
 
 /** Frame width of photos beside the page, as a fraction of the page width (one rule for all callers). */
-export const BESIDE_PAGE_WIDTH_RATIO = 0.25;
+const BESIDE_PAGE_WIDTH_RATIO = 0.25;
 
 /** Largest difference (mm) between a position and its rule value; allows for rounding. */
 const POSITION_TOLERANCE_MM = 0.01;

@@ -3,7 +3,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatSliderModule, MatSliderThumb } from '@angular/material/slider';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { CROP_MAX_FINE_ROTATION_DEG, MirrorAxis } from './crop-mode';
+import { CROP_MAX_FINE_ROTATION_DEG, CROP_MAX_ZOOM, CROP_MIN_ZOOM, MirrorAxis } from './crop-mode';
 
 /** Step of the zoom slider. */
 const ZOOM_SLIDER_STEP = 0.01;
@@ -38,8 +38,8 @@ const ALT_KEY = 'Alt';
   template: `
     <mat-slider
       class="zoom"
-      [min]="minZoom()"
-      [max]="maxZoom()"
+      [min]="minZoom"
+      [max]="maxZoom"
       [step]="zoomStep"
       i18n-aria-label="@@editor.crop.zoom"
       aria-label="Image zoom"
@@ -206,8 +206,6 @@ const ALT_KEY = 'Alt';
 export class CropModeControls {
   /** Current zoom. */
   readonly zoom = input.required<number>();
-  readonly minZoom = input.required<number>();
-  readonly maxZoom = input.required<number>();
   /** Current rotation relative to the quarter turn. */
   readonly rotationDeg = input.required<number>();
   /** New zoom while the slider moves. */
@@ -227,6 +225,8 @@ export class CropModeControls {
   private readonly rotationThumb = viewChild.required<MatSliderThumb>('rotationThumb');
   private readonly degrees = viewChild.required<ElementRef<HTMLInputElement>>('degrees');
 
+  protected readonly minZoom = CROP_MIN_ZOOM;
+  protected readonly maxZoom = CROP_MAX_ZOOM;
   protected readonly zoomStep = ZOOM_SLIDER_STEP;
   protected readonly rotationStep = ROTATION_STEP_DEG;
   protected readonly maxDeg = CROP_MAX_FINE_ROTATION_DEG;

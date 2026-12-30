@@ -62,23 +62,20 @@ const RANDOM_ORDER: Readonly<Record<ArrangementMode, (settings: CollageSettings)
  * image rotation or mirror; the editor store puts back the own border, shadow, adjustment, image
  * rotation and mirror of photos that are placed already. For a photo turned by a quarter turn in its
  * frame, the store gives the turned image size.
- * @param random random source with values in [0, 1) for random modes (`heap`; `masonry`,
- *   `center` and `blocks` with random order) and the random order; injectable for tests
  * @throws Error if `settings.mode` is not a known mode
  */
 export function arrangePhotos(
   photos: readonly ArrangePhoto[],
   settings: CollageSettings,
-  random: () => number = Math.random,
 ): FrameMap {
   if (!Object.hasOwn(STRATEGIES, settings.mode)) {
     throw new Error(`Unknown arrangement mode: ${String(settings.mode)}`);
   }
   const ordered = sortedById(photos);
   if (RANDOM_ORDER[settings.mode](settings)) {
-    shuffle(ordered, random);
+    shuffle(ordered, Math.random);
   }
-  return STRATEGIES[settings.mode](ordered, settings, random);
+  return STRATEGIES[settings.mode](ordered, settings, Math.random);
 }
 
 /** A copy of the photos sorted by id ascending. */

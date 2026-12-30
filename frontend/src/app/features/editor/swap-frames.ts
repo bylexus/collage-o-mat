@@ -5,7 +5,7 @@ import { coverCrop, imageAspect } from './geometry/crop';
 import type { ImageSize } from './geometry/transform';
 
 /** A placed photo: its props and the pixel size of its image. */
-export interface FramedPhoto {
+interface FramedPhoto {
   props: PhotoProps;
   image: ImageSize;
 }

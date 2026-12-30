@@ -1,7 +1,7 @@
 // Length unit conversions (mm, pt, px) shared by core models and the editor. Pure, no Angular.
 
-export const MM_PER_INCH = 25.4;
-export const PT_PER_INCH = 72;
+const MM_PER_INCH = 25.4;
+const PT_PER_INCH = 72;
 
 /** Pixels for a length in mm at the given DPI. */
 export function mmToPx(mm: number, dpi: number): number {

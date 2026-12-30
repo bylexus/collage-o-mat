@@ -22,8 +22,8 @@ const LAYOUTS: Readonly<Record<CenterLayout, CenterLayoutStrategy>> = {
 };
 
 /** Allowed range of `sizePercent` (share of the content width/height for the centre box). */
-export const CENTER_SIZE_PERCENT_MIN = 10;
-export const CENTER_SIZE_PERCENT_MAX = 100;
+const CENTER_SIZE_PERCENT_MIN = 10;
+const CENTER_SIZE_PERCENT_MAX = 100;
 
 /** `sizePercent` used when the setting is not a number (same as the collage default). */
 const FALLBACK_SIZE_PERCENT = 50;

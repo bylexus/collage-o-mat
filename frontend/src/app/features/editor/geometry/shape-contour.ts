@@ -4,7 +4,7 @@ import { sizeInFrameMm } from '../border-geometry';
 import type { Rect } from './rect';
 
 /** A point in mm. */
-export interface ContourPoint {
+interface ContourPoint {
   x: number;
   y: number;
 }
@@ -40,7 +40,7 @@ const EDGE_TOLERANCE = 1e-9;
  * with a flat bottom edge, or a star with the first spike up and the inner vertices at
  * `depthPercent` / 100.
  */
-export function regularVertices(form: CornerForm): ContourPoint[] {
+function regularVertices(form: CornerForm): ContourPoint[] {
   if (form.kind === 'polygon') {
     const step = (2 * Math.PI) / form.corners;
     // The bottom edge is centred on the angle 90° (down).
@@ -67,7 +67,7 @@ export function regularRatio(form: ShapeForm): number {
 }
 
 /** The regular vertices with their bounding box stretched to `box`. */
-export function stretchedVertices(form: CornerForm, box: Rect): ContourPoint[] {
+function stretchedVertices(form: CornerForm, box: Rect): ContourPoint[] {
   const vertices = regularVertices(form);
   const bounds = boundsOf(vertices);
   return vertices.map(({ x, y }) => ({

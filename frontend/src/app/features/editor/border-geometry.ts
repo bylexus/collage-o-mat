@@ -10,7 +10,7 @@ import { isFillTransparent } from './fill';
 import type { Rect } from './geometry/rect';
 
 /** Size of a Polaroid card and its border on each side, in mm (approximations). */
-export interface PolaroidFormatSize {
+interface PolaroidFormatSize {
   cardWidthMm: number;
   cardHeightMm: number;
   sideMm: number;
@@ -19,7 +19,7 @@ export interface PolaroidFormatSize {
 }
 
 /** Card and border sizes of the Polaroid formats (the image is the rest of the card). */
-export const POLAROID_FORMAT_SIZES: Readonly<Record<PolaroidFormat, PolaroidFormatSize>> = {
+const POLAROID_FORMAT_SIZES: Readonly<Record<PolaroidFormat, PolaroidFormatSize>> = {
   p600: { cardWidthMm: 88, cardHeightMm: 107, sideMm: 4.5, topMm: 6, bottomMm: 22 },
   go: { cardWidthMm: 53.9, cardHeightMm: 66.6, sideMm: 3.45, topMm: 4.5, bottomMm: 16.1 },
   spectra: { cardWidthMm: 101, cardHeightMm: 102, sideMm: 4.5, topMm: 6, bottomMm: 23 },
@@ -62,7 +62,7 @@ export interface BorderLayout {
 }
 
 /** Fill of the border rect; a gradient spans the full frame. */
-export interface BorderFill {
+interface BorderFill {
   settings: FillSettings;
   /**
    * Radius of the From colour of a radial gradient: the shortest distance from the frame centre to

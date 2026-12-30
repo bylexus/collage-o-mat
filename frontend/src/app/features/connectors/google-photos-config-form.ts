@@ -26,7 +26,7 @@ export type GooglePhotosConfigGroup = FormGroup<{
 }>;
 
 /** OAuth redirect URI of this Collage-o-mat server, as seen by the browser. */
-export function googlePhotosRedirectUri(): string {
+function googlePhotosRedirectUri(): string {
   return window.location.origin + CALLBACK_PATH;
 }
 

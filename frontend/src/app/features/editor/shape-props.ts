@@ -203,7 +203,7 @@ export function sameShapeProps(a: ShapeProps, b: ShapeProps): boolean {
 }
 
 /** True if both forms are the same type with the same values. */
-export function sameShapeForm(a: ShapeForm, b: ShapeForm): boolean {
+function sameShapeForm(a: ShapeForm, b: ShapeForm): boolean {
   switch (a.kind) {
     case 'oval':
       return b.kind === 'oval';

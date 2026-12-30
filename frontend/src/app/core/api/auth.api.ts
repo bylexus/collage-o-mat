@@ -9,11 +9,6 @@ import { User } from '../models/user';
 export class AuthApi {
   private readonly http = inject(HttpClient);
 
-  /** Current user of the session cookie; fails with 401 without a valid session. */
-  me(): Observable<User> {
-    return this.http.get<User>('/api/auth/me');
-  }
-
   /** Creates a session (sets the cookie); fails with 401 for wrong credentials. */
   login(username: string, password: string): Observable<User> {
     return this.http.post<User>('/api/auth/login', { username, password });
