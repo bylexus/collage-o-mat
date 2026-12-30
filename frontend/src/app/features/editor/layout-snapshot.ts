@@ -1,6 +1,5 @@
 // Undo/redo snapshots of the editable layout of a collage. Pure functions: no Angular, no DOM.
-import type { CollageSettings } from '../../core/models/collage';
-import type { ElementFillSettings } from '../../core/models/collage';
+import type { CollageSettings, ElementFillSettings } from '../../core/models/collage';
 import { isPlaced, type Photo } from '../../core/models/photo';
 import type { CollageShape } from '../../core/models/shape';
 import type { CollageText } from '../../core/models/text';

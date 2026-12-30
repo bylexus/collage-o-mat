@@ -27,7 +27,7 @@ import type { Rect } from '../geometry/rect';
 import type { FrameBox, ImageSize } from '../geometry/transform';
 import { glassFade } from '../fill';
 import { effectiveBorder } from '../photo-border';
-import { effectiveShadow } from '../photo-shadow';
+import { effectiveShadow } from '../shadow';
 import { adjustedImage, isNeutralAdjust } from './adjusted-image';
 import { BackdropBlur } from './backdrop-blur';
 import { DRAG_THRESHOLD_PX } from './canvas-theme';

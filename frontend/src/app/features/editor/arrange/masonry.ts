@@ -7,7 +7,7 @@ import type { Rect } from '../geometry/rect';
 import { photoAspect } from './frame';
 import { justifiedLineFrames } from './justified-line';
 import type { Line, LineDirection } from './justified-line';
-import { shuffle } from './shuffle';
+import { shuffle } from './lanes';
 import type { ArrangePhoto, FrameMap } from './types';
 
 /** Largest line count tried by the automatic count (same as `SETTINGS_LIMITS.gridCount.max`). */

@@ -6,7 +6,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatSelectModule } from '@angular/material/select';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { ArrangementMode, defaultCollageSettings } from '../../../core/models/collage';
-import { syncFromInput } from '../fields/sync-from-input';
+import { syncFromInput } from '../fields/form-signals';
 
 /**
  * Arrangement mode, the "Re-arrange…" button and the quick re-roll button. A mode selection and

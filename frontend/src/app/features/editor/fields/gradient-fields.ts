@@ -17,19 +17,12 @@ import {
   GradientSettings,
   PositionedGradientSettings,
 } from '../../../core/models/collage';
-import { limitValidators, NumberLimits } from '../../../shared/number-limits';
+import { limitValidators } from '../../../shared/validators';
 import { ColorField } from './color-field';
-import { controlValue } from './control-value';
+import { controlValue } from './form-signals';
 import { NumberField } from './number-field';
 import { OpacityField } from './opacity-field';
-
-/** Allowed direction of a linear gradient in degrees (CSS convention). */
-const GRADIENT_ANGLE_LIMITS = {
-  min: 0,
-  max: 359,
-  step: 1,
-  integer: true,
-} as const satisfies NumberLimits;
+import { GRADIENT_ANGLE_LIMITS } from '../limits';
 
 /** Form group of a gradient (see `gradientFormGroup`): the same shape as `GradientSettings`. */
 export type GradientFormGroup = FormGroup<{

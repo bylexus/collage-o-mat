@@ -6,7 +6,7 @@ import {
   frameRatioFormGroup,
   frameRatioFromForm,
 } from '../fields/frame-ratio-fields';
-import { syncFromInput } from '../fields/sync-from-input';
+import { syncFromInput } from '../fields/form-signals';
 import {
   defaultFrameRatio,
   detectFrameRatio,

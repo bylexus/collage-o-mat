@@ -15,11 +15,10 @@ import { CropGrid } from './crop-grid';
 import { bottomCentreOf } from './element-anchor';
 import { imagePlacement } from './image-placement';
 import type { PhotoView } from './photo-view';
-import { pointInElement } from './pointer';
+import { pointInElement, Point, wheelZoomFactor } from './viewport';
 import type { PressGestureTracker } from './press-gesture';
 import { sameCrop, sameGeometry, sameOrientation, ScenePhoto } from './scene';
 import type { ElementGesture } from './touch-gestures';
-import { Point, wheelZoomFactor } from './viewport';
 
 /** Konva event namespace of the crop mode listeners on the photo group. */
 const EVENT_NAMESPACE = '.cropMode';

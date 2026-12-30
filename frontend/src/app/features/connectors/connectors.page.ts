@@ -8,13 +8,18 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { firstValueFrom } from 'rxjs';
 import { ConnectorApi } from '../../core/api/connector.api';
 import { AuthService } from '../../core/auth.service';
-import { ConnectorSummary, ConnectorTestResult, ConnectorType } from '../../core/models/connector';
+import {
+  ConnectorSummary,
+  ConnectorTestResult,
+  ConnectorType,
+  availableConnectorTypes,
+  connectorTypeLabel,
+} from '../../core/models/connector';
 import { ConfirmService } from '../../shared/confirm-dialog/confirm.service';
 import { errorMessage } from '../../shared/error-message';
 import { localizeError } from '../../shared/error-texts';
 import { NotificationService } from '../../shared/notification.service';
 import { ConnectorDialog, ConnectorDialogData, ConnectorDialogValue } from './connector-dialog';
-import { availableConnectorTypes, connectorTypeLabel } from './connector-types';
 
 /** State of the connection test of one connector. */
 type TestState = { running: true } | { running: false; result: ConnectorTestResult };

@@ -20,12 +20,12 @@ import type {
   PolaroidFormat,
   RadiusSettings,
 } from '../../../core/models/collage';
-import { limitValidators, NumberLimits } from '../../../shared/number-limits';
+import { limitValidators } from '../../../shared/validators';
 import { isFillTransparent } from '../fill';
 import { LengthUnit } from '../geometry/length-unit';
-import { BACKDROP_BLUR_LIMITS, BackdropBlurField } from './backdrop-blur-field';
+import { BackdropBlurField } from './backdrop-blur-field';
 import { ColorField } from './color-field';
-import { controlValue } from './control-value';
+import { controlValue } from './form-signals';
 import { fillOption, FillOption, FillSelect } from './fill-select';
 import { GradientFields, GradientFormGroup, gradientFormGroup } from './gradient-fields';
 import { LengthField } from './length-field';
@@ -37,15 +37,7 @@ import {
   RadiusFormGroup,
   radiusFormGroup,
 } from './radius-fields';
-
-/** Allowed width in mm of the `color` border type (collage default border and per-photo border). */
-export const BORDER_WIDTH_LIMITS = { min: 0, max: 20, step: 0.5 } as const satisfies NumberLimits;
-
-/** Allowed leg length of the photo corners: in mm (mode `fixed`) and in % (mode `relative`). */
-const CORNER_SIZE_LIMITS = {
-  sizeMm: { min: 2, max: 40, step: 0.5 },
-  sizePercent: { min: 5, max: 40, step: 1 },
-} as const satisfies Record<string, NumberLimits>;
+import { BACKDROP_BLUR_LIMITS, BORDER_WIDTH_LIMITS, CORNER_SIZE_LIMITS } from '../limits';
 
 /** Options of the "Border type" select, in display order. */
 const BORDER_TYPE_OPTIONS: readonly { value: BorderType; label: string }[] = [

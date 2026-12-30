@@ -35,13 +35,16 @@ import {
   pageLabel,
   SnapGridSettings,
 } from '../../core/models/collage';
-import { ConnectorSummary } from '../../core/models/connector';
+import {
+  ConnectorSummary,
+  connectorTypeAvailable,
+  connectorTypeLabel,
+} from '../../core/models/connector';
 import { ImportResult, isPlaced, photoFileUrl } from '../../core/models/photo';
 import { ToolbarContent } from '../../layout/toolbar-slots';
 import { CollagePackageExport } from '../collages/collage-package-export.service';
 import { errorMessage } from '../../shared/error-message';
 import { NotificationService } from '../../shared/notification.service';
-import { connectorTypeAvailable, connectorTypeLabel } from '../connectors/connector-types';
 import { resolveCentrePhotoId } from './arrange/arrange';
 import { EditorCanvas } from './canvas/editor-canvas';
 import type { HelperLineAnchor, SelectionToolbarAnchor } from './canvas/element-anchor';
@@ -54,22 +57,28 @@ import { ExportError } from './export/page-export';
 import { ImportDialog, ImportDialogData } from './import/import-dialog';
 import { GooglePhotosImportDialog } from './import/google-photos-import-dialog';
 import { SynologyImportDialog } from './import/synology-import-dialog';
-import { importResultMessage } from './import/import-result-message';
+import { importResultMessage, uploadFailureMessage } from './messages';
 import { PhotoStash, StashDrop } from './photo-stash/photo-stash';
 import { SaveStatusIndicator } from './save-status-indicator';
-import { ArrangementSettingsDialogService } from './settings-panel/arrangement-settings-dialog.service';
+import { openArrangementSettingsDialog } from './settings-panel/arrangement-settings-dialog';
 import { CollageSettingsPanel } from './settings-panel/collage-settings-panel';
-import { injectSidebarOverlay } from './sidebar/sidebar-overlay';
+import {
+  injectSidebarOverlay,
+  readStoredSidebarWidth,
+  storeSidebarWidth,
+} from './sidebar/sidebar-layout';
 import { SidebarResizeHandle } from './sidebar/sidebar-resize-handle';
-import { readStoredSidebarWidth, storeSidebarWidth } from './sidebar/sidebar-width';
 import { HelperLinePopup } from './helper-lines/helper-line-popup';
 import { SnapGridPopover } from './snap-grid/snap-grid-popover';
 import { SelectionToolbar, TextEditRequest } from './toolbar/selection-toolbar';
-import { isDeleteShortcut, isInControlArea } from './delete-shortcut';
-import { isDuplicateShortcut } from './duplicate-shortcut';
-import { undoRedoCommand, undoRedoShortcutLabels } from './undo-shortcut';
+import {
+  isDeleteShortcut,
+  isInControlArea,
+  isDuplicateShortcut,
+  undoRedoCommand,
+  undoRedoShortcutLabels,
+} from './shortcuts';
 import { UPLOAD_MIME_TYPES, uploadBatch, UploadBatchState } from './upload/upload-batch';
-import { uploadFailureMessage } from './upload/upload-failure-message';
 
 /** Maximum time the leave guard waits for the save and the thumbnail update. */
 const LEAVE_TIMEOUT_MS = 5000;
@@ -131,7 +140,6 @@ export class EditorPage {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly dialog = inject(MatDialog);
-  private readonly arrangementDialog = inject(ArrangementSettingsDialogService);
   private readonly notification = inject(NotificationService);
   private readonly destroyRef = inject(DestroyRef);
 
@@ -588,7 +596,7 @@ export class EditorPage {
     if (!settings) {
       return;
     }
-    const result = await this.arrangementDialog.open({
+    const result = await openArrangementSettingsDialog(this.dialog, {
       mode,
       grid: settings.grid,
       center: settings.center,

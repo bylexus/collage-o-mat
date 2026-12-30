@@ -6,14 +6,14 @@ import { arrangeCenter } from './center';
 import { arrangeGrid } from './grid';
 import { arrangeHeap } from './heap';
 import { arrangeMasonry } from './masonry';
-import { shuffle } from './shuffle';
+import { shuffle } from './lanes';
 import type { ArrangePhoto, FrameMap } from './types';
 
 export type { ArrangePhoto, FrameMap } from './types';
 export { nextBesidePageIndex, placeBesidePage } from './beside-page';
 export { resolveCentrePhotoId } from './center';
 export { gridMiddleCount } from './center-grid';
-export { placeAt } from './place-at';
+export { placeAt } from './beside-page';
 
 /**
  * An arrangement mode: photos (sorted by id, or shuffled if the mode's random order is on) +

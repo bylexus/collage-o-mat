@@ -17,14 +17,15 @@ import {
   PASSWORD_MAX_BYTES,
   PASSWORD_MIN_CHARS,
   passwordRules,
-} from '../../../shared/password-validators';
+  storageLimitRules,
+} from '../../../shared/validators';
 import {
   applyStorageDefault,
   storageLimitRequest,
-  storageLimitRules,
   storageLimitValues,
-} from './storage-limit';
-import { LANGUAGE_OPTIONS, userLanguageLabel } from './user-language';
+  LANGUAGE_OPTIONS,
+  userLanguageLabel,
+} from './user-fields';
 
 /** Input of the edit user dialog. */
 export interface UserEditDialogData {

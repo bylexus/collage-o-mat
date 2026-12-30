@@ -2,12 +2,11 @@
 // Pure functions: no Angular, no DOM.
 import { imageOrientation } from '../../../core/models/photo';
 import type { PhotoProps } from '../../../core/models/photo';
-import type { NumberLimits } from '../../../shared/number-limits';
+import type { NumberLimits } from '../../../shared/validators';
 import { imageAspect } from './crop';
-import { MIN_FRAME_SIZE_MM } from './frame-size';
+import { MIN_FRAME_SIZE_MM, applyFrameBox } from './transform';
 import { turnedImageSize } from './image-orientation';
 import { clamp, isPositiveFinite } from './numbers';
-import { applyFrameBox } from './transform';
 import type { ImageSize } from './transform';
 
 type FrameRatioPreset = '1:1' | '2:3' | '3:4' | '4:5' | '16:9' | '16:10';

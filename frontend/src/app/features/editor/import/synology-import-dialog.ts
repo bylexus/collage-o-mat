@@ -24,8 +24,7 @@ import { errorMessage } from '../../../shared/error-message';
 import { AlbumList } from './album-list';
 import { AssetGrid } from './asset-grid';
 import { ImportDialogData } from './import-dialog';
-import { readStoredSize, storeSize } from './import-size';
-import { withinOriginalPixelLimit } from './original-size';
+import { readStoredSize, storeSize, withinOriginalPixelLimit } from './import-size';
 
 /** Tab of the Synology import dialog. */
 type SynologyTab = 'albums' | 'shared' | 'folders' | 'sharedSpace';

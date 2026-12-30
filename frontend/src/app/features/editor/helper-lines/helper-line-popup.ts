@@ -4,9 +4,9 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import type { HelperLineOrientation, PageSize } from '../../../core/models/collage';
-import { limitValidators } from '../../../shared/number-limits';
+import { limitValidators } from '../../../shared/validators';
 import { LengthField } from '../fields/length-field';
-import { syncFromInput } from '../fields/sync-from-input';
+import { syncFromInput } from '../fields/form-signals';
 import { LengthUnit } from '../geometry/length-unit';
 import { helperLineLimits } from './helper-lines';
 

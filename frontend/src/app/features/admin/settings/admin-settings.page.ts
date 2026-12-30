@@ -1,5 +1,5 @@
 import { Component, inject, signal } from '@angular/core';
-import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { NonNullableFormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -11,6 +11,7 @@ import { SystemSettings } from '../../../core/models/admin';
 import { errorMessage } from '../../../shared/error-message';
 import { NotificationService } from '../../../shared/notification.service';
 import { bytesToGb, gbToBytes } from '../../../shared/storage-size';
+import { storageLimitRules } from '../../../shared/validators';
 
 /** Admin tab "Settings": system-wide settings (storage limit per user). */
 @Component({
@@ -35,7 +36,7 @@ export class AdminSettingsPage {
   protected readonly saving = signal(false);
 
   protected readonly form = inject(NonNullableFormBuilder).group({
-    maxUserStorageGb: [0, [Validators.required, Validators.min(0)]],
+    maxUserStorageGb: [0, storageLimitRules],
   });
 
   constructor() {

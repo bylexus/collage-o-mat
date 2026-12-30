@@ -54,7 +54,7 @@ import {
   PASSWORD_MAX_BYTES,
   PASSWORD_MIN_CHARS,
   passwordRules,
-} from '../../shared/password-validators';
+} from '../../shared/validators';
 import { PasskeyOnlyDialog, PasskeyOnlyDialogData } from './passkey-only-dialog';
 
 /** Image types the server accepts as avatar. */

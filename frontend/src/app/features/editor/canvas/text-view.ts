@@ -5,8 +5,13 @@ import { Shape } from 'konva/lib/Shape';
 import { Text as KonvaText } from 'konva/lib/shapes/Text';
 import type { FillSettings, PageSize } from '../../../core/models/collage';
 import { TextProps } from '../../../core/models/text';
-import { colorOpacityPercent } from '../fields/color-alpha';
-import { fillWithoutImage, glassFade, hasImageFill, isFillTransparent } from '../fill';
+import {
+  colorOpacityPercent,
+  fillWithoutImage,
+  glassFade,
+  hasImageFill,
+  isFillTransparent,
+} from '../fill';
 import { clamp } from '../geometry/numbers';
 import { pageRect, Rect } from '../geometry/rect';
 import type { FrameBox } from '../geometry/transform';

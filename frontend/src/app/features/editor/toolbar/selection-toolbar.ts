@@ -32,7 +32,7 @@ import type { Shadow } from '../../../core/models/shadow';
 import type { CollageShape, ShapeProps } from '../../../core/models/shape';
 import { CollageText, TextProps } from '../../../core/models/text';
 import type { SelectionToolbarAnchor } from '../canvas/element-anchor';
-import { duplicateShortcutLabel } from '../duplicate-shortcut';
+import { duplicateShortcutLabel } from '../shortcuts';
 import { FrameRatio } from '../geometry/frame-ratio';
 import { LengthUnit } from '../geometry/length-unit';
 import { PhotoAdjustSection } from '../photo-panel/photo-adjust-section';

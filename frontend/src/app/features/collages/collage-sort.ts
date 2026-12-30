@@ -1,4 +1,5 @@
 import { CollageSummary } from '../../core/models/collage';
+import { readStored, writeStored } from '../../shared/local-storage';
 
 /** Field the collage list is sorted by. */
 type CollageSortField = 'name' | 'updatedAt';
@@ -21,23 +22,19 @@ const SORT_STORAGE_KEY = 'collageomat.collageSort';
 /** Last chosen sort order from localStorage; the default if none, invalid or not readable. */
 export function readStoredSort(): CollageSort {
   try {
-    const value: unknown = JSON.parse(localStorage.getItem(SORT_STORAGE_KEY) ?? 'null');
+    const value: unknown = JSON.parse(readStored(SORT_STORAGE_KEY) ?? 'null');
     if (isCollageSort(value)) {
       return { field: value.field, direction: value.direction };
     }
   } catch {
-    // Not readable; use the default.
+    // Not valid JSON; use the default.
   }
   return DEFAULT_COLLAGE_SORT;
 }
 
 /** Remembers the sort order; ignores storage errors (e.g. blocked site data). */
 export function storeSort(sort: CollageSort): void {
-  try {
-    localStorage.setItem(SORT_STORAGE_KEY, JSON.stringify(sort));
-  } catch {
-    // Not remembered; the order still applies to this page.
-  }
+  writeStored(SORT_STORAGE_KEY, JSON.stringify(sort));
 }
 
 /** Returns a sorted copy of the collages. Equal entries are ordered by id, newest first. */

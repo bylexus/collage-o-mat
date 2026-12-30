@@ -1,12 +1,9 @@
 import { booleanAttribute, Component, computed, input, output } from '@angular/core';
 import { FormControl } from '@angular/forms';
 import { MatSliderModule } from '@angular/material/slider';
-import type { NumberLimits } from '../../../shared/number-limits';
 import { LengthUnit, toDisplayLength } from '../geometry/length-unit';
-import { controlValue } from './control-value';
-
-/** Allowed blur radius in mm behind a transparent colour (frosted glass; 0 = no blur). */
-export const BACKDROP_BLUR_LIMITS = { min: 0, max: 10, step: 0.5 } as const satisfies NumberLimits;
+import { controlValue } from './form-signals';
+import { BACKDROP_BLUR_LIMITS } from '../limits';
 
 /**
  * Slider for the blur behind a transparent colour ("Blur: N mm", 0–10 mm, step 0.5), bound to a

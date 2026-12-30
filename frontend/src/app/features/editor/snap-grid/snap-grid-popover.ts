@@ -2,11 +2,11 @@ import { Component, inject, input, output } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { defaultCollageSettings, SnapGridSettings } from '../../../core/models/collage';
-import { limitValidators } from '../../../shared/number-limits';
+import { limitValidators } from '../../../shared/validators';
 import { LengthField } from '../fields/length-field';
-import { syncFromInput } from '../fields/sync-from-input';
+import { syncFromInput } from '../fields/form-signals';
 import { LengthUnit } from '../geometry/length-unit';
-import { SETTINGS_LIMITS } from '../settings-panel/settings-limits';
+import { SETTINGS_LIMITS } from '../limits';
 
 /**
  * Content of the snap grid popover of the toolbar: grid on/off and the cell size. Emits each

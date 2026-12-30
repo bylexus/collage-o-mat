@@ -15,7 +15,7 @@ import {
   PagePresetId,
   PageSettings,
 } from '../core/models/collage';
-import { limitValidators, NumberLimits } from './number-limits';
+import { limitValidators, NumberLimits } from './validators';
 
 /** Limits of a custom page side in millimetres. */
 export const PAGE_SIDE_LIMITS: NumberLimits = {

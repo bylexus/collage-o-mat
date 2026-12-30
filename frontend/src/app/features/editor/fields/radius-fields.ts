@@ -8,20 +8,12 @@ import {
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatSelectModule } from '@angular/material/select';
 import type { CornerSizeMode, RadiusSettings } from '../../../core/models/collage';
-import { limitValidators, NumberLimits } from '../../../shared/number-limits';
+import { limitValidators } from '../../../shared/validators';
 import { LengthUnit } from '../geometry/length-unit';
-import { controlValue } from './control-value';
+import { controlValue } from './form-signals';
 import { LengthField } from './length-field';
 import { NumberField } from './number-field';
-
-/**
- * Allowed corner radius (photo, border and shape): in mm (mode `fixed`) and in % of the shorter
- * side (mode `relative`; 50 % gives a circle or a pill shape).
- */
-const RADIUS_LIMITS = {
-  sizeMm: { min: 0, max: 100, step: 0.5 },
-  sizePercent: { min: 0, max: 50, step: 1 },
-} as const satisfies Record<string, NumberLimits>;
+import { RADIUS_LIMITS } from '../limits';
 
 /** Options of the "Corner radius" and the photo corners "Size mode" select, in display order. */
 export const CORNER_SIZE_MODE_OPTIONS: readonly { value: CornerSizeMode; label: string }[] = [

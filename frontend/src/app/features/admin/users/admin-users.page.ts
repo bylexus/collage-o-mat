@@ -14,7 +14,7 @@ import { NotificationService } from '../../../shared/notification.service';
 import { formatGb, formatStorageLimit } from '../../../shared/storage-size';
 import { UserAvatar } from '../../../shared/user-avatar';
 import { AdminDialogs } from './admin-dialogs.service';
-import { userLanguageLabel } from './user-language';
+import { userLanguageLabel } from './user-fields';
 
 /** Admin tab "Users": list of all users with create, edit and delete. */
 @Component({

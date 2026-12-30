@@ -10,7 +10,7 @@ import {
   borderWithPreviewColor,
   toBorderFormValue,
 } from '../fields/border-fields';
-import { syncFromInput } from '../fields/sync-from-input';
+import { syncFromInput } from '../fields/form-signals';
 import { LengthUnit } from '../geometry/length-unit';
 
 /**

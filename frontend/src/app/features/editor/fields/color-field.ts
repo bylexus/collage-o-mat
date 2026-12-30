@@ -1,7 +1,7 @@
 import { Component, computed, input, output } from '@angular/core';
 import { FormControl } from '@angular/forms';
-import { colorRgb } from './color-alpha';
-import { controlValue } from './control-value';
+import { colorRgb } from '../fill';
+import { controlValue } from './form-signals';
 
 /**
  * Native colour picker with a label. Emits `previewed` with the colour while it is changed in the
@@ -17,12 +17,7 @@ import { controlValue } from './control-value';
   selector: 'app-color-field',
   template: `
     <label class="color-field">
-      <input
-        type="color"
-        [value]="rgb()"
-        (input)="onInput($event)"
-        (change)="committed.emit()"
-      />
+      <input type="color" [value]="rgb()" (input)="onInput($event)" (change)="committed.emit()" />
       <span>{{ label() }}</span>
     </label>
   `,

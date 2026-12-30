@@ -8,7 +8,12 @@ import {
 } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCheckboxModule } from '@angular/material/checkbox';
-import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
+import {
+  MAT_DIALOG_DATA,
+  MatDialog,
+  MatDialogModule,
+  MatDialogRef,
+} from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatSelectModule } from '@angular/material/select';
 import {
@@ -20,12 +25,13 @@ import {
   MASONRY_DIRECTIONS,
   MasonryDirection,
 } from '../../../core/models/collage';
-import { limitValidators } from '../../../shared/number-limits';
+import { limitValidators } from '../../../shared/validators';
 import { gridMiddleCount } from '../arrange/arrange';
 import { LengthField } from '../fields/length-field';
 import { NumberField } from '../fields/number-field';
 import { LengthUnit } from '../geometry/length-unit';
-import { SETTINGS_LIMITS } from './settings-limits';
+import { SETTINGS_LIMITS } from '../limits';
+import { firstValueFrom } from 'rxjs';
 
 /** Rows and columns (grid), rows per side (center) and the masonry line count: empty (`null`) = computed automatically. */
 const gridCountValidators = limitValidators(SETTINGS_LIMITS.gridCount, { optional: true });
@@ -294,4 +300,24 @@ export class ArrangementSettingsDialog {
   ): FormControl<number | null> {
     return this.fb.control<number | null>(value, validators);
   }
+}
+
+/**
+ * Opens the dialog. Resolves the new settings and the stash option if the user clicks "Re-arrange",
+ * else `undefined`.
+ */
+export function openArrangementSettingsDialog(
+  dialog: MatDialog,
+  data: ArrangementSettingsDialogData,
+): Promise<ArrangementSettingsDialogResult | undefined> {
+  const ref = dialog.open<
+    ArrangementSettingsDialog,
+    ArrangementSettingsDialogData,
+    ArrangementSettingsDialogResult
+  >(ArrangementSettingsDialog, {
+    data,
+    width: '400px',
+    maxWidth: 'calc(100vw - 32px)',
+  });
+  return firstValueFrom(ref.afterClosed());
 }

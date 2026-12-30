@@ -629,8 +629,8 @@ Angular i18n (`i18n="@@<feature>.<key>"`, `$localize`). One bundle; the translat
 | `src/app/core/desktop-links.ts` | `openExternalLinksInBrowser`: desktop mode only, registered once by the root `App` component. One document click listener: a click on an `<a>` (`closest('a')`) with an absolute `http` / `https` URL to another origin, or with `target="_blank"`, → `preventDefault()` + `DesktopApi.openUrl` (system browser; errors only `console.warn`). Router links (same origin) stay in the app. *Why:* the webview opens no new windows |
 | `src/app/core/webauthn.ts` | Small wrapper of the WebAuthn browser API with the browser JSON helpers (`PublicKeyCredential.parseCreationOptionsFromJSON` / `parseRequestOptionsFromJSON`, `credential.toJSON()`), no library: `isWebAuthnSupported()`, `createPasskeyCredential(options)`, `getPasskeyAssertion(options)` (both resolve `null` on cancel: `NotAllowedError`, `AbortError`), `isCancelError`, `isAlreadyRegisteredError` (`InvalidStateError`). `AuthService.loginWithPasskey(username?)` uses it |
 | `src/app/core/i18n/` | UI language: supported languages, resolution, loading of translations and locale data (see [UI language](#ui-language-runtime-i18n)) |
-| `src/app/core/models/` | Typed DTOs (incl. `api-error.ts`: error body) and JSON props models (`collage.ts`, `photo.ts`, `text.ts`, `shape.ts`, `shadow.ts`, `layout.ts`); connector DTOs (`connector.ts`, `immich.ts`, `synology.ts`, `google-photos.ts`), passkey DTOs (`passkey.ts`) and the neutral import types `SourceAlbum`, `SourceAsset`, `SourceAssetPage` (`source.ts`) |
-| `src/app/features/editor/` | Editor page and store (`editor.store.ts`), undo history, auto save, thumbnail job (`thumbnail-updater.ts`) and leave guard (`editor-leave.guard.ts`) |
+| `src/app/core/models/` | Typed DTOs (incl. `api-error.ts`: error body) and JSON props models (`collage.ts`, `photo.ts`, `text.ts`, `shape.ts`, `shadow.ts`); connector DTOs (`connector.ts`, `immich.ts`, `synology.ts`, `google-photos.ts`), passkey DTOs (`passkey.ts`) and the neutral import types `SourceAlbum`, `SourceAsset`, `SourceAssetPage` (`source.ts`) |
+| `src/app/features/editor/` | Editor page and store (`editor.store.ts`), undo history, auto save, thumbnail job (`thumbnail-updater.ts`), keyboard shortcuts (`shortcuts.ts`), field limits (`limits.ts`), result and error texts (`messages.ts`) and leave guard (`editor-leave.guard.ts`) |
 | `features/editor/canvas/` | Konva rendering, transformers, crop mode, viewport, touch gestures (see [Touch devices](#touch-devices)), export renderer, adjusted/blurred image copies, `backdrop-blur.ts` (frosted glass, see [Backdrop blur](#data-model)) |
 | `features/editor/arrange/` | Pure arrangement functions (grid, center with its layouts blocks / masonry / grid, random heap, masonry, blocks, lanes, justified lines) |
 | `features/editor/toolbar/` | `SelectionToolbar`: floating toolbar below the selected photo, text or shape (anchor from `CollageRenderer`, hidden during gestures, crop mode and a drag from the photo stash, only the Swap button in swap mode); actions and movable CDK overlay popovers; the text and shape popovers start the photo pick mode (see Image fill) |
@@ -638,7 +638,7 @@ Angular i18n (`i18n="@@<feature>.<key>"`, `$localize`). One bundle; the translat
 | `features/editor/settings-panel/` | Collage settings in the left panel, grouped in an accordion (tab "Settings" of the side panel) |
 | `features/editor/sidebar/` | Resize handle, width and layout (beside or over the canvas) of the side panel (see [Photo stash and canvas](#photo-stash-and-canvas), [Touch devices](#touch-devices)) |
 | `features/editor/photo-stash/` | `PhotoStash` (tab "Photos" of the side panel), see [Photo stash and canvas](#photo-stash-and-canvas) |
-| `features/editor/fields/` | Shared form fields (colour, opacity, `FillSelect`, `GradientFields`, backdrop blur (`BackdropBlurField` + `BACKDROP_BLUR_LIMITS`), number, `BorderFields` + `borderFormGroup`, `ShadowFields` + `SHADOW_LIMITS`) |
+| `features/editor/fields/` | Shared form fields (colour, opacity, `FillSelect`, `GradientFields`, backdrop blur (`BackdropBlurField`), number, `BorderFields` + `borderFormGroup`, `ShadowFields`); limits of the numeric fields: `limits.ts` |
 | `features/editor/geometry/` | Pure math: crop, units (mm/pt/px), gradients, snap grid, frame ratio |
 | `features/editor/import/`, `upload/` | Connector import dialogs, local file upload. The editor toolbar "Import" button opens a `mat-menu` that lists the user's connectors (name + type; loaded with `ConnectorApi.list()` each time the menu opens; "Add a connector" links to the connector settings if there is none). An entry opens the dialog of the connector's type with that connector (`ImportDialogData.connector`): Immich (`import-dialog.*`: albums) or Synology (`synology-import-dialog.*`: tabs "Albums" / "Folders" / "Shared with me" / "Shared Space"; "Shared Space" is shown only if `SynologyApi.sharedSpace` returns `available: true` (checked when the dialog opens; on an error the tab is shown); folder navigation with breadcrumb, one trail per space (Personal Space, Shared Space)) or Google Photos (`google-photos-import-dialog.*`:
 phases `start` ("Open Google Photos"), `waiting` (spinner, Cancel; popup opened synchronously on the
@@ -646,14 +646,14 @@ click, polls the pick with `pollIntervalMs` until `done`/`error`/Cancel; the pop
 location is set (COOP, see Google Photos connector)), `grid`
 (picked photos, all pre-selected, hint for skipped videos, "Pick more photos" appends without
 duplicates), `error` (message, "Try again", "Show picked photos" if photos are picked); closing the dialog
-deletes all its picks). All dialogs share the generic presentational components `AssetGrid<T extends SourceAsset>` (`asset-grid.ts`, thumbnail URL as function input) and (Immich, Synology) `AlbumList<T extends SourceAlbum>` (`album-list.ts`), `import-size.ts` (preview/original choice in localStorage) and `original-size.ts` |
-| `src/app/features/connectors/` | Connector settings page ("Add connector" menu per type), connector dialog, one config form per type (`immich-config-form.ts`, `synology-config-form.ts`, `google-photos-config-form.ts`: client ID, client secret, read-only redirect URI of the current origin with copy button), `connector-types.ts` (`connectorTypeAvailable(type, desktop)`, `availableConnectorTypes(desktop)`: no Google Photos in the desktop mode, neither in "Add connector" nor in the editor import menu); the connector card shows the URL (Immich, Synology) or the client ID (Google Photos) |
+deletes all its picks). All dialogs share the generic presentational components `AssetGrid<T extends SourceAsset>` (`asset-grid.ts`, thumbnail URL as function input) and (Immich, Synology) `AlbumList<T extends SourceAlbum>` (`album-list.ts`), `import-size.ts` (preview/original choice in localStorage, assets that can be imported in original size) |
+| `src/app/features/connectors/` | Connector settings page ("Add connector" menu per type), connector dialog, one config form per type (`immich-config-form.ts`, `synology-config-form.ts`, `google-photos-config-form.ts`: client ID, client secret, read-only redirect URI of the current origin with copy button), `core/models/connector.ts` (`connectorTypeAvailable(type, desktop)`, `availableConnectorTypes(desktop)`: no Google Photos in the desktop mode, neither in "Add connector" nor in the editor import menu); the connector card shows the URL (Immich, Synology) or the client ID (Google Photos) |
 | `features/editor/export/` | Export dialog: PNG, JPG or Package. Package (no options, hint about the photo metadata): the editor first saves open changes and the thumbnail (`EditorStore.saveChanges`; not saved → error, no export), then `CollagePackageExport`. The editor page saves the image: server mode `downloadBlob` (`<a download>`); desktop mode `DesktopApi.saveFile` (native save dialog; cancel → the dialog closes without a message; error → error text in the export dialog) |
 | `src/app/features/collages/` | Collage list as a card grid (thumbnail or placeholder, name, last change, photo count, size, menu Rename / Duplicate / Export package / Delete; sort by title or last change), see [Collage thumbnails](#collage-thumbnails). `CollagePackageExport` (`collage-package-export.service.ts`, also used by the editor): browser = `HEAD` check, then direct download of the package URL (not held in memory); desktop mode = `DesktopApi.savePackage`. "Import" button (only here): file input `.collageomat`, size check (2 GiB), `importCollagePackage` (`collage-package-import.ts`: start, 6 parallel chunks, max. 3 attempts per chunk, finish; an error or leaving the page cancels the upload), progress = finished bytes, then "Processing…"; without warnings a message, else `collage-import-report-dialog.ts` (texts per warning key; "Close" or "Open collage") |
-| `src/app/features/admin/` | Admin page (tab nav): Users tab (table with avatar, flags, last activity date (`DatePipe 'mediumDate'`, `—` if none), counts, storage "used / max" (red when full, "(default)" without own limit), language (Browser default / English / Deutsch); create, edit and type-username delete dialogs; create and edit set an own storage limit or the server default (`storage-limit.ts`) and the language (`user-language.ts`)), Settings tab (server default storage limit in GB, 1 GB = 10⁹ bytes) |
+| `src/app/features/admin/` | Admin page (tab nav): Users tab (table with avatar, flags, last activity date (`DatePipe 'mediumDate'`, `—` if none), counts, storage "used / max" (red when full, "(default)" without own limit), language (Browser default / English / Deutsch); create, edit and type-username delete dialogs; create and edit set an own storage limit or the server default and the language (`user-fields.ts`)), Settings tab (server default storage limit in GB, 1 GB = 10⁹ bytes) |
 | `src/app/features/login/` | Login page, 2 steps: step 1 username + "Next" (no server call) or "Sign in with passkey" (usernameless); step 2 shows the username with "Change", password + "Sign in", "Use passkey" (passkey of the typed user). The passkey buttons are hidden if `isWebAuthnSupported()` is false. A cancel in the browser dialog shows no error. After success: full reload to the return URL. `/api/auth/passkey/finish` is in the ignore list of `auth.interceptor.ts` (a 401 there is a failed login, not a lost session) |
 | `src/app/features/profile/` | Profile page: info (username, Admin badge, member since, storage usage), avatar card (upload, remove), language card (`mat-select` Browser default / English / Deutsch; a change saves at once and reloads the page), Passkeys card (list with name, added, last used; "Add passkey" with a name dialog `passkey-name-dialog.ts` (default `Passkey <date>`); delete with confirm dialog, disabled with a tooltip for the last passkey in the passkey-only mode; toggle "Sign in only with a passkey" with `passkey-only-dialog.ts` (on: current password; off: new password + repeat), disabled at 0 passkeys; a hint instead of the actions if the browser has no passkey support), change password card (hidden in the passkey-only mode). Desktop mode (`AuthService.isDesktop()`, from `appMode` of the user): no Passkeys card (no `/api/profile/passkeys` request) and no change password card |
-| `src/app/shared/` | `ConfirmDialog`, `NotificationService`, `errorMessage(err)` + `error-texts.ts` (`localizeError`, see [Error responses](#error-responses)), `UserAvatar` (round avatar image or first letter of the username), `storage-size.ts` (GB conversion and formatting, 1 GB = 10⁹ bytes) |
+| `src/app/shared/` | `ConfirmDialog`, `NotificationService`, `errorMessage(err)` + `error-texts.ts` (`localizeError`, see [Error responses](#error-responses)), `UserAvatar` (round avatar image or first letter of the username), `storage-size.ts` (GB conversion and formatting, 1 GB = 10⁹ bytes), `validators.ts` (shared form validators), `local-storage.ts` (read and write without storage errors), `helpers.ts` (`newUuid`, `nextPaint`), `app-version.ts` (written by `make release`) |
 
 Rules: only `core/api` services use `HttpClient`. Page components load data and hold state; dialogs and
 presentational components use `input()`/`output()` and do no API calls. `HttpClient` uses the
@@ -670,7 +670,7 @@ the page.
 - **Side panel:** tabs "Settings" (accordion) and "Photos" (stash). "Settings" is active when the editor opens.
   Both contents stay in the DOM, each with its own scroll position. A handle at the right edge changes the
   width (drag or arrow keys; 320 to 640 px; double-click resets to 400 px). The width is stored in
-  localStorage (`collageomat.sidebarWidth`, `sidebar/sidebar-width.ts`). The first button of the editor toolbar
+  localStorage (`collageomat.sidebarWidth`, `sidebar/sidebar-layout.ts`). The first button of the editor toolbar
   hides and shows the panel; this state is not stored. A hidden panel stays in the DOM (`inert`, same size), so
   the forms and scroll positions stay.
 - **Stash** (`PhotoStash`, presentational): thumbs of all photos of the collage in import order. A placed photo
@@ -689,7 +689,7 @@ the page.
   it), with no undo step, and counts for the storage limit. So the same image can be on the canvas more than
   once ([Duplicate](#duplicate) does this with one action). If the original of a connector import is deleted and
   the copy stays, the import dialog does not mark the asset as "Imported".
-- <a id="duplicate"></a>**Duplicate** (selection toolbar and Ctrl/Cmd+D, `duplicate-shortcut.ts`): a copy of the
+- <a id="duplicate"></a>**Duplicate** (selection toolbar and Ctrl/Cmd+D, `shortcuts.ts`): a copy of the
   selected photo, text or shape in the same collage, with the same props, moved 20 screen px right and down
   (converted to mm with the current zoom, `EditorCanvas.screenToPageLength`), in front of all elements, and
   selected. One undo step.
@@ -709,7 +709,7 @@ the page.
   position (`nextBesidePageIndex`). The overflow of an arrangement starts at the page top.
 - **Drag from the stash** (CDK drag and drop): a drop on the canvas (`EditorCanvas.clientToPage`) places the
   photo centred at the pointer, ¼ of the page width, image ratio kept, in front, and selects it
-  (`arrange/place-at.ts`). A drop on another photo does not replace it; a drop outside the canvas and `Escape`
+  (`arrange/beside-page.ts`). A drop on another photo does not replace it; a drop outside the canvas and `Escape`
   change nothing. It is a manual layout change. Touch: a long press (300 ms) starts the drag.
 - **Re-arrange** uses the placed photos; with an empty canvas all photos. The arrangement dialog has the
   checkbox "All photos from stash": for this one time, off at each opening, not saved; with an empty canvas
@@ -756,7 +756,7 @@ or shape (mouse, handles, 2 fingers):
 Target: tablets. There is no global "is mobile" switch (an iPad identifies itself as a Mac by default); each part has its
 own check, so the desktop does not change:
 
-- **Side panel** (`sidebar/sidebar-overlay.ts`): with `pointer: coarse` below 1024 px width, it lies over the canvas and is
+- **Side panel** (`sidebar/sidebar-layout.ts`): with `pointer: coarse` below 1024 px width, it lies over the canvas and is
   closed at the start; else it is beside the canvas and open. A change of the layout (device turned) sets the start state
   again. Over the canvas, it is invisible during a drag from the photo stash.
 - **Selection toolbar:** with `pointer: coarse`, a short text below each icon (`@@editor.toolbar.short.*`), at most 7 buttons
@@ -944,9 +944,9 @@ only that).
   outline colour, also in the toolbar popover) and writes RGB + new alpha. Both emit `previewed`
   (input) and `committed` (change). The native `alpha` attribute of the colour input is not used
   (Safari 18.4+ only, CSS `color()` output).
-- **`fields/color-alpha.ts`:** pure helpers `colorRgb`, `colorOpacityPercent` (100 without alpha),
+- **`fill.ts`:** pure helpers `colorRgb`, `colorOpacityPercent` (100 without alpha),
   `joinColorAlpha` (100 % → `#rrggbb`).
-- **`fields/control-value.ts`:** `controlValue(control)` gives a signal with the current value of the
+- **`fields/form-signals.ts`:** `controlValue(control)` gives a signal with the current value of the
   control for the templates of `ColorField` and `OpacityField`. *Why:* Angular 22 components are OnPush
   by default, and `setValue` / `reset` of the owner form (undo, other photo, reset with `emitEvent:
   false`) do not mark these fields. The helper registers `FormControl.registerOnChange` (called for

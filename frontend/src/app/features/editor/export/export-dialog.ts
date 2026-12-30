@@ -8,11 +8,11 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSliderModule } from '@angular/material/slider';
 import { map } from 'rxjs';
 import { PageSettings } from '../../../core/models/collage';
-import { nextPaint } from '../../../shared/next-paint';
-import { limitValidators } from '../../../shared/number-limits';
+import { nextPaint } from '../../../shared/helpers';
+import { limitValidators } from '../../../shared/validators';
 import { NumberField } from '../fields/number-field';
-import { SETTINGS_LIMITS } from '../settings-panel/settings-limits';
-import { exportErrorMessage, SIDE_LIMIT_MESSAGE } from './export-error-message';
+import { SETTINGS_LIMITS } from '../limits';
+import { exportErrorMessage, SIDE_LIMIT_MESSAGE } from '../messages';
 import {
   ExportFormat,
   ExportOptions,

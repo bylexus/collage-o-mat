@@ -9,8 +9,8 @@ import {
   DuplicateCollageRequest,
   DuplicateCollageResponse,
   ImportCollageResponse,
+  SaveLayoutRequest,
 } from '../models/collage';
-import { SaveLayoutRequest } from '../models/layout';
 
 /** HTTP calls of `/api/collages`. Holds no state. */
 @Injectable({ providedIn: 'root' })

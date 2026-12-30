@@ -12,7 +12,7 @@ import {
   PASSWORD_MAX_BYTES,
   PASSWORD_MIN_CHARS,
   passwordRules,
-} from '../../shared/password-validators';
+} from '../../shared/validators';
 
 /** Input of the passkey-only dialog. */
 export interface PasskeyOnlyDialogData {

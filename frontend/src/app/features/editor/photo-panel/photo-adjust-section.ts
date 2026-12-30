@@ -15,8 +15,26 @@ import { MatSliderModule } from '@angular/material/slider';
 import { isPlaced, Photo, PhotoAdjust } from '../../../core/models/photo';
 import { isNeutralAdjust } from '../canvas/adjusted-image';
 import { ColorField } from '../fields/color-field';
-import { syncFromInput } from '../fields/sync-from-input';
-import { ADJUST_LIMITS, DEFAULT_ADJUST, PRESET_TINT_STRENGTH, TINT_PRESETS } from './adjust-limits';
+import { syncFromInput } from '../fields/form-signals';
+import { ADJUST_LIMITS } from '../limits';
+
+/** Tint colours of the preset buttons. */
+const TINT_PRESETS = {
+  sepia: '#a0784f',
+  /** Mid-grey: the tint formula gives an exact greyscale. */
+  greyscale: '#808080',
+} as const;
+
+/** Values shown for a photo without an adjustment (neutral; the tint colour is Sepia). */
+const DEFAULT_ADJUST: Readonly<PhotoAdjust> = {
+  brightness: 0,
+  contrast: 0,
+  tintColor: TINT_PRESETS.sepia,
+  tintStrength: 0,
+};
+
+/** Tint strength that a preset sets when the strength is 0 (else the strength stays). */
+const PRESET_TINT_STRENGTH = 100;
 
 /** Adjustment values shown in the section for one photo. */
 interface AdjustFormState {

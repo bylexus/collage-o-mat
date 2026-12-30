@@ -4,6 +4,7 @@ import type { PhotoProps } from '../../../core/models/photo';
 import { nonNegative } from '../geometry/numbers';
 import { fullFrame, MIN_FRAME_SIZE_MM, photoAspect } from './frame';
 import type { ArrangePhoto, FrameMap } from './types';
+import type { Point } from './frame';
 
 /** Horizontal distance between the right page edge and the photos beside the page. */
 const BESIDE_PAGE_OFFSET_MM = 10;
@@ -92,4 +93,14 @@ function besidePageLeft(page: PageSize): number {
 
 function isNear(valueMm: number, targetMm: number): boolean {
   return Math.abs(valueMm - targetMm) <= POSITION_TOLERANCE_MM;
+}
+
+/**
+ * Frame of a photo that is dropped on the canvas: centred on `centre` (page mm), same size as a photo
+ * beside the page (see `addedPhotoWidth`), image aspect kept, full crop.
+ */
+export function placeAt(photo: ArrangePhoto, page: PageSize, centre: Point, z: number): PhotoProps {
+  const width = addedPhotoWidth(page);
+  const height = width / photoAspect(photo);
+  return fullFrame({ x: centre.x - width / 2, y: centre.y - height / 2, width, height }, z);
 }

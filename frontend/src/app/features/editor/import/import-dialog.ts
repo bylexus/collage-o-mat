@@ -12,8 +12,7 @@ import { ImportRequest, ImportResult, ImportSize, Photo } from '../../../core/mo
 import { errorMessage } from '../../../shared/error-message';
 import { AlbumList } from './album-list';
 import { AssetGrid } from './asset-grid';
-import { readStoredSize, storeSize } from './import-size';
-import { supportsOriginalSize } from './original-size';
+import { readStoredSize, storeSize, supportsOriginalSize } from './import-size';
 
 /** Input of the import dialog. */
 export interface ImportDialogData {

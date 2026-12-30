@@ -13,14 +13,14 @@ import {
   FIXED_PAGE_PRESETS,
   PageSettings,
 } from '../../../core/models/collage';
-import { limitValidators } from '../../../shared/number-limits';
+import { limitValidators } from '../../../shared/validators';
 import { createPageSizeForm, PAGE_SIDE_LIMITS } from '../../../shared/page-size-form';
 import { LengthField } from '../fields/length-field';
 import { NumberField } from '../fields/number-field';
-import { syncFromInput } from '../fields/sync-from-input';
+import { syncFromInput } from '../fields/form-signals';
 import { LengthUnit } from '../geometry/length-unit';
 import { mmToPx } from '../../../core/models/units';
-import { SETTINGS_LIMITS } from './settings-limits';
+import { SETTINGS_LIMITS } from '../limits';
 
 /**
  * Page preset, orientation, custom size, display unit and DPI. Emits a new page on each valid

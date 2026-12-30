@@ -1,6 +1,6 @@
 // Gestures with 2 fingers on the editor stage. Plain class without Angular; owned by `CollageRenderer`.
 import type Konva from 'konva/lib/Core';
-import { pointInElement } from './pointer';
+import { pointInElement } from './viewport';
 import type { PressGestureTracker } from './press-gesture';
 import type { Point } from './viewport';
 

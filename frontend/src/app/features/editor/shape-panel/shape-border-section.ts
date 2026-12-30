@@ -4,17 +4,17 @@ import { NonNullableFormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { MatCheckboxModule } from '@angular/material/checkbox';
 import { defaultGradient, FillType } from '../../../core/models/collage';
 import { CollageShape, ShapeBorder, ShapeProps } from '../../../core/models/shape';
-import { limitValidators } from '../../../shared/number-limits';
-import { BACKDROP_BLUR_LIMITS, BackdropBlurField } from '../fields/backdrop-blur-field';
-import { BORDER_WIDTH_LIMITS } from '../fields/border-fields';
+import { limitValidators } from '../../../shared/validators';
+import { BackdropBlurField } from '../fields/backdrop-blur-field';
 import { ColorField } from '../fields/color-field';
 import { FillOption, fillOption, FillSelect } from '../fields/fill-select';
 import { GradientFields, gradientFormGroup } from '../fields/gradient-fields';
 import { LengthField } from '../fields/length-field';
 import { OpacityField } from '../fields/opacity-field';
-import { syncFromInput } from '../fields/sync-from-input';
+import { syncFromInput } from '../fields/form-signals';
 import { isFillTransparent, sameFill } from '../fill';
 import { LengthUnit } from '../geometry/length-unit';
+import { BACKDROP_BLUR_LIMITS, BORDER_WIDTH_LIMITS } from '../limits';
 
 /** Values of the border form. */
 interface BorderFormValue extends ShapeBorder {

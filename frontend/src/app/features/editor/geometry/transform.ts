@@ -2,7 +2,6 @@
 import { imageOrientation } from '../../../core/models/photo';
 import type { ImageOrientation, NormalizedRect, PhotoProps } from '../../../core/models/photo';
 import { cosSin, coverCrop, cropInsideImage, imageAspect } from './crop';
-import { frameSide } from './frame-size';
 import { clamp, finiteOr, isPositiveFinite } from './numbers';
 
 /** Position, size and rotation of a frame (mm, degrees). Centre coordinates like `PhotoProps`. */
@@ -228,4 +227,12 @@ function cropCentre(crop: NormalizedRect): NormalizedPoint {
 /** True if both crop sides are finite and greater than 0. */
 function hasValidSize(crop: NormalizedRect): boolean {
   return isPositiveFinite(crop.width) && isPositiveFinite(crop.height);
+}
+
+/** Smallest frame side in mm; protects against zero, negative or invalid sizes. */
+export const MIN_FRAME_SIZE_MM = 1;
+
+/** A frame side of at least `MIN_FRAME_SIZE_MM` (also for NaN and infinite values). */
+export function frameSide(sizeMm: number): number {
+  return Number.isFinite(sizeMm) ? Math.max(MIN_FRAME_SIZE_MM, sizeMm) : MIN_FRAME_SIZE_MM;
 }

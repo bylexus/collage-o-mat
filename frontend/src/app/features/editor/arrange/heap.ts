@@ -1,7 +1,7 @@
 // Heap arrangement: photos with random position, size and rotation, like prints thrown on a table.
 // Pure, no Angular.
 import type { HeapAspect, HeapSettings, PageSize } from '../../../core/models/collage';
-import { frameSide } from '../geometry/frame-size';
+import { frameSide } from '../geometry/transform';
 import { clamp } from '../geometry/numbers';
 import { contentRect } from '../geometry/rect';
 import type { Rect } from '../geometry/rect';

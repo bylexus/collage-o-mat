@@ -1,5 +1,5 @@
 import { Component, model, output } from '@angular/core';
-import { clampSidebarWidth, SIDEBAR_WIDTH } from './sidebar-width';
+import { clampSidebarWidth, SIDEBAR_WIDTH } from './sidebar-layout';
 
 /** Width change per arrow key press in px. */
 const KEY_STEP_PX = 10;

@@ -24,8 +24,7 @@ import { errorMessage } from '../../../shared/error-message';
 import { localizeError } from '../../../shared/error-texts';
 import { AssetGrid } from './asset-grid';
 import { ImportDialogData } from './import-dialog';
-import { readStoredSize, storeSize } from './import-size';
-import { withinOriginalPixelLimit } from './original-size';
+import { readStoredSize, storeSize, withinOriginalPixelLimit } from './import-size';
 
 /**
  * Phase of the dialog: `start` = nothing picked yet, `waiting` = a pick runs in the popup window,

@@ -84,6 +84,5 @@ Tick an item when it is fixed.
   - Notes: the card shows the overlay while its id is in `deletingIds`. `npx ng build` and `git diff --check` passed; the
     developer approved the result.
 
-- [ ] **Blur should not be affected by transparency**: If a gradient / color fill is semi-transparent, and blurred,
+- [ ] **Blur should not be affected by transparency**: If a gradient fill is semi-transparent, and blurred,
       then the blur is also semi-transparent. This should not be the case: The blur should also work in transparent areas.
-      This behaviour should be offered as a toggle wherever a blur is offered in combination with transparency.

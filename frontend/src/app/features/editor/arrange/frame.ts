@@ -1,12 +1,12 @@
 // Internal helpers that turn rectangles into photo frames (`PhotoProps`). Shared by all strategies.
 import type { NormalizedRect, PhotoProps } from '../../../core/models/photo';
 import { coverCrop, fullCrop, imageAspect } from '../geometry/crop';
-import { frameSide } from '../geometry/frame-size';
+import { frameSide } from '../geometry/transform';
 import type { Rect } from '../geometry/rect';
 import type { ArrangePhoto } from './types';
 
-/** Re-exported for the strategies; defined in `geometry/frame-size.ts` (shared with the editor transforms). */
-export { MIN_FRAME_SIZE_MM } from '../geometry/frame-size';
+/** Re-exported for the strategies; defined in `geometry/transform.ts` (shared with the editor transforms). */
+export { MIN_FRAME_SIZE_MM } from '../geometry/transform';
 
 /** Frames of `coverFrame` and `fullFrame` are not rotated. */
 const NO_ROTATION_DEG = 0;

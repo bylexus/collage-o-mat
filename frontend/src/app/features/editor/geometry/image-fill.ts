@@ -1,7 +1,7 @@
 // Visible part of the image of an image fill. Pure functions: no Angular, no DOM.
 import type { ImageFillSettings } from '../../../core/models/collage';
 import type { NormalizedRect } from '../../../core/models/photo';
-import type { NumberLimits } from '../../../shared/number-limits';
+import type { NumberLimits } from '../../../shared/validators';
 import { coverCrop } from './crop';
 import { clamp } from './numbers';
 

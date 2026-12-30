@@ -11,8 +11,8 @@ import {
   normalizeSettings,
   defaultImageFill,
   ElementFillSettings,
+  SaveLayoutRequest,
 } from '../../core/models/collage';
-import { SaveLayoutRequest } from '../../core/models/layout';
 import {
   imageOrientation,
   isPlaced,
@@ -26,7 +26,7 @@ import { CollageText, TextProps } from '../../core/models/text';
 import { ConfirmService } from '../../shared/confirm-dialog/confirm.service';
 import { errorMessage } from '../../shared/error-message';
 import { NotificationService } from '../../shared/notification.service';
-import { newUuid } from '../../shared/uuid';
+import { newUuid } from '../../shared/helpers';
 import {
   ArrangePhoto,
   arrangePhotos,
@@ -53,7 +53,7 @@ import {
 } from './layout-snapshot';
 import { isNeutralAdjust } from './canvas/adjusted-image';
 import { hasBorderOverride, ownBorder, sameOptionalBorder } from './photo-border';
-import { hasShadowOverride } from './photo-shadow';
+import { hasShadowOverride, sameOptionalShadow } from './shadow';
 import {
   EditorSelection,
   sameSelection,
@@ -63,10 +63,9 @@ import {
   selectedTextIdOf,
 } from './selection';
 import { swapFrames } from './swap-frames';
-import { sameShadow } from './shadow';
 import { newShapeProps, normalizeShape, sameShapeProps } from './shape-props';
 import { isBlankText, newTextProps, normalizeText, sameTextProps } from './text-props';
-import { UndoHistory } from './undo-history';
+import { UndoHistory } from './history';
 import { backZ, frontZ, nextFrontZ, shiftToFront } from './z-order';
 
 /** Identity of the edited collage. */
@@ -1406,11 +1405,6 @@ function sameOptionalAdjust(a: PhotoAdjust | null, b: PhotoAdjust | null): boole
     a.tintColor === b.tintColor &&
     a.tintStrength === b.tintStrength
   );
-}
-
-/** True if both are `null` or both are shadows with the same values. */
-function sameOptionalShadow(a: Shadow | null, b: Shadow | null): boolean {
-  return a === null || b === null ? a === b : sameShadow(a, b);
 }
 
 /**

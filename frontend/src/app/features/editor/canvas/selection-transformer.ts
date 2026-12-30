@@ -4,7 +4,7 @@ import { Transformer } from 'konva/lib/shapes/Transformer';
 import type { Box, TransformerConfig } from 'konva/lib/shapes/Transformer';
 import type { Vector2d } from 'konva/lib/types';
 import { normalizeRotationDeg } from '../geometry/transform';
-import { primaryModifierKey } from '../platform';
+import { primaryModifierKey } from '../shortcuts';
 import { HANDLE_FILL, SELECTION_COLOR, SELECTION_STROKE_PX } from './canvas-theme';
 import type { PressGestureTracker } from './press-gesture';
 import type { ViewLayer } from './view-layer';

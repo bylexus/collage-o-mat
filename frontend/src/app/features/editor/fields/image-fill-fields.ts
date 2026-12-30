@@ -6,7 +6,7 @@ import { MatSliderModule } from '@angular/material/slider';
 import type { ImageFillSettings } from '../../../core/models/collage';
 import { IMAGE_FILL_LIMITS } from '../geometry/image-fill';
 import { LengthUnit, toDisplayLength } from '../geometry/length-unit';
-import { controlValue } from './control-value';
+import { controlValue } from './form-signals';
 
 /** Form group of the image fill values without the photo (see `imageFillFormGroup`). */
 type ImageFillFormGroup = FormGroup<{

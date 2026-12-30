@@ -11,10 +11,9 @@ import {
   shadowFromFormValue,
   toShadowFormValue,
 } from '../fields/shadow-fields';
-import { syncFromInput } from '../fields/sync-from-input';
+import { syncFromInput } from '../fields/form-signals';
 import { LengthUnit } from '../geometry/length-unit';
-import { effectiveShadow, hasShadowOverride } from '../photo-shadow';
-import { sameShadow } from '../shadow';
+import { effectiveShadow, hasShadowOverride, sameShadow } from '../shadow';
 
 /** Shadow values shown in the form for one photo. */
 interface ShadowFormState {
@@ -62,10 +61,9 @@ export class PhotoShadowSection {
   });
 
   /** Changes only when the shown shadow values change (not when the photo is moved). */
-  private readonly formState = computed(
-    () => shadowFormState(this.photo(), this.defaultShadow()),
-    { equal: sameShadowFormState },
-  );
+  private readonly formState = computed(() => shadowFormState(this.photo(), this.defaultShadow()), {
+    equal: sameShadowFormState,
+  });
 
   constructor() {
     // Resets with events: the shadow fields follow the `enabled` control.

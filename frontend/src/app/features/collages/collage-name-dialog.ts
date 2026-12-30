@@ -5,7 +5,7 @@ import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/materia
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { COLLAGE_NAME_MAX_LENGTH } from '../../core/models/collage';
-import { collageNameValidators } from './collage-name';
+import { collageNameValidators } from '../../shared/validators';
 
 /** Input of the name dialog. */
 export interface CollageNameDialogData {
@@ -68,7 +68,7 @@ export class CollageNameDialog {
 
   protected readonly maxLength = COLLAGE_NAME_MAX_LENGTH;
   protected readonly form = inject(NonNullableFormBuilder).group({
-    name: [this.data.name, collageNameValidators],
+    name: [this.data.name, collageNameValidators(COLLAGE_NAME_MAX_LENGTH)],
   });
 
   protected submit(): void {

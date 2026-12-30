@@ -9,22 +9,12 @@ import {
 import { MatCheckboxModule } from '@angular/material/checkbox';
 import { startWith, switchMap } from 'rxjs';
 import type { Shadow } from '../../../core/models/shadow';
-import { limitValidators, NumberLimits } from '../../../shared/number-limits';
+import { limitValidators } from '../../../shared/validators';
 import { LengthUnit } from '../geometry/length-unit';
 import { ColorField } from './color-field';
 import { LengthField } from './length-field';
 import { NumberField } from './number-field';
-
-/** Limits of the numeric shadow fields (text shadow, collage default shadow, per-photo shadow). */
-const SHADOW_LIMITS = {
-  blurMm: { min: 0, max: 20, step: 0.5 },
-  /** Spread (photos only). */
-  spreadMm: { min: 0, max: 20, step: 0.1 },
-  /** Offset X and Y. */
-  offsetMm: { min: -20, max: 20, step: 0.5 },
-  /** Opacity in percent (stored as 0..1). */
-  opacityPercent: { min: 0, max: 100, step: 5 },
-} as const satisfies Record<string, NumberLimits>;
+import { SHADOW_LIMITS } from '../limits';
 
 /** Values of the shadow form: a `Shadow` with the opacity in percent. */
 export interface ShadowFormValue {

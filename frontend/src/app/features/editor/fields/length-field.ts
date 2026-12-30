@@ -9,7 +9,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl } from '@angular/forms';
-import { limitValidators, NumberLimits } from '../../../shared/number-limits';
+import { limitValidators, NumberLimits } from '../../../shared/validators';
 import {
   fromDisplayLength,
   lengthLabel,

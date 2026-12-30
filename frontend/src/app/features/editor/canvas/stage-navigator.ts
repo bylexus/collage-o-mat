@@ -1,12 +1,9 @@
 // Pan and zoom of the editor stage. Plain class without Angular; owned by `CollageRenderer`.
 import type Konva from 'konva/lib/Core';
 import type { KonvaEventObject } from 'konva/lib/Node';
-import { primaryModifierKey } from '../platform';
-import { pointInElement } from './pointer';
-import type { PressGestureTracker } from './press-gesture';
-import { viewOf } from './view-motion';
-import type { ViewMotion } from './view-motion';
+import { primaryModifierKey } from '../shortcuts';
 import {
+  pointInElement,
   centreOf,
   fitRect,
   keepCentre,
@@ -19,6 +16,9 @@ import {
   zoomBy,
   zoomOfScale,
 } from './viewport';
+import type { PressGestureTracker } from './press-gesture';
+import { viewOf } from './view-motion';
+import type { ViewMotion } from './view-motion';
 
 /** Konva event namespace of the navigator listeners. */
 const EVENT_NAMESPACE = '.navigator';

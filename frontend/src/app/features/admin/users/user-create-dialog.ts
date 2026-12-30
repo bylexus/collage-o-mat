@@ -18,15 +18,16 @@ import {
   PASSWORD_MIN_CHARS,
   passwordRules,
   USERNAME_MAX_CHARS,
-  usernameRules,
-} from '../../../shared/password-validators';
+  requiredText,
+  storageLimitRules,
+} from '../../../shared/validators';
 import {
   applyStorageDefault,
   storageLimitRequest,
-  storageLimitRules,
   storageLimitValues,
-} from './storage-limit';
-import { LANGUAGE_OPTIONS, userLanguageLabel } from './user-language';
+  LANGUAGE_OPTIONS,
+  userLanguageLabel,
+} from './user-fields';
 
 /** Input of the create user dialog. */
 export interface UserCreateDialogData {
@@ -182,7 +183,7 @@ export class UserCreateDialog {
   protected readonly error = signal<string | null>(null);
 
   protected readonly form = inject(NonNullableFormBuilder).group({
-    username: ['', usernameRules],
+    username: ['', requiredText(USERNAME_MAX_CHARS)],
     password: ['', [Validators.required, passwordRules]],
     repeatPassword: ['', [Validators.required, matchesPassword('password')]],
     isAdmin: [false],

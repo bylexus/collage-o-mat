@@ -31,9 +31,9 @@ import {
   TextFontFamily,
   TextProps,
 } from '../../../core/models/text';
-import { limitValidators } from '../../../shared/number-limits';
-import { BACKDROP_BLUR_LIMITS, BackdropBlurField } from '../fields/backdrop-blur-field';
-import { colorOpacityPercent } from '../fields/color-alpha';
+import { limitValidators } from '../../../shared/validators';
+import { BackdropBlurField } from '../fields/backdrop-blur-field';
+import { colorOpacityPercent, isElementFillTransparent, sameElementFill } from '../fill';
 import { ColorField } from '../fields/color-field';
 import { FillOption, fillOption, FillSelect } from '../fields/fill-select';
 import { GradientFields, positionedGradientFormGroup } from '../fields/gradient-fields';
@@ -44,13 +44,12 @@ import {
 } from '../fields/image-fill-fields';
 import { NumberField } from '../fields/number-field';
 import { OpacityField } from '../fields/opacity-field';
-import { syncFromInput } from '../fields/sync-from-input';
-import { isElementFillTransparent, sameElementFill } from '../fill';
+import { syncFromInput } from '../fields/form-signals';
 import { textFillAspect } from '../canvas/text-measure';
 import { imageAspect } from '../geometry/crop';
 import { canMoveImageFill } from '../geometry/image-fill';
 import { LengthUnit } from '../geometry/length-unit';
-import { TEXT_LIMITS } from './text-limits';
+import { TEXT_LIMITS, BACKDROP_BLUR_LIMITS } from '../limits';
 
 /** Font styles of the bold/italic toggle group. */
 type FontStyle = 'bold' | 'italic';

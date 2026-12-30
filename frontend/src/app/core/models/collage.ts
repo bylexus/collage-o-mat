@@ -4,7 +4,7 @@
  */
 
 import type { ErrorParams } from './api-error';
-import type { Photo } from './photo';
+import type { Photo, PhotoProps, UnplacedProps } from './photo';
 import type { Shadow } from './shadow';
 import type { CollageShape } from './shape';
 import type { CollageText } from './text';
@@ -1061,4 +1061,15 @@ function formatMm(value: number): string {
   return new Intl.NumberFormat($localize.locale ?? 'en', { maximumFractionDigits: 1 }).format(
     value,
   );
+}
+
+/** Body of `PUT /api/collages/{id}/layout`: the full editor layout, saved in one transaction. */
+export interface SaveLayoutRequest {
+  settings: CollageSettings;
+  /** Props of the listed photos are replaced; photos not listed keep their props. */
+  photos: { id: number; props: PhotoProps | UnplacedProps }[];
+  /** All texts of the collage: listed texts are created or replaced, texts not listed are deleted. */
+  texts: CollageText[];
+  /** All shapes of the collage, handled like `texts`. */
+  shapes: CollageShape[];
 }

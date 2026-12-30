@@ -3,13 +3,13 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NonNullableFormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { MatCheckboxModule } from '@angular/material/checkbox';
 import { CollageText, TextProps } from '../../../core/models/text';
-import { limitValidators } from '../../../shared/number-limits';
+import { limitValidators } from '../../../shared/validators';
 import { ColorField } from '../fields/color-field';
 import { LengthField } from '../fields/length-field';
 import { OpacityField } from '../fields/opacity-field';
-import { syncFromInput } from '../fields/sync-from-input';
+import { syncFromInput } from '../fields/form-signals';
 import { LengthUnit } from '../geometry/length-unit';
-import { TEXT_LIMITS } from './text-limits';
+import { TEXT_LIMITS } from '../limits';
 
 /** Values of the outline form. */
 interface OutlineFormValue {

@@ -1,6 +1,6 @@
 // Positions of the helper lines. Pure functions: no Angular, no Konva.
 import type { HelperLine, HelperLineOrientation, PageSize } from '../../../core/models/collage';
-import type { NumberLimits } from '../../../shared/number-limits';
+import type { NumberLimits } from '../../../shared/validators';
 import { clamp } from '../geometry/numbers';
 import { pageRect, Rect } from '../geometry/rect';
 import { nearestTargetMm } from '../geometry/snap-grid';

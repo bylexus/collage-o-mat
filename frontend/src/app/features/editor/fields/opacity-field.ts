@@ -1,8 +1,8 @@
 import { Component, computed, input, output } from '@angular/core';
 import { FormControl } from '@angular/forms';
 import { MatSliderModule } from '@angular/material/slider';
-import { colorOpacityPercent, colorRgb, joinColorAlpha } from './color-alpha';
-import { controlValue } from './control-value';
+import { colorOpacityPercent, colorRgb, joinColorAlpha } from '../fill';
+import { controlValue } from './form-signals';
 
 /**
  * Opacity slider (0–100 %) for the colour string in `control` (`#rrggbb` or `#rrggbbaa`). The slider

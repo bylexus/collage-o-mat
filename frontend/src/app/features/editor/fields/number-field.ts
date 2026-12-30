@@ -2,7 +2,7 @@ import { Component, input, output } from '@angular/core';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
-import { NumberLimits } from '../../../shared/number-limits';
+import { NumberLimits } from '../../../shared/validators';
 
 /**
  * Compact numeric form field with a range error. Emits `committed` on the native `change` event

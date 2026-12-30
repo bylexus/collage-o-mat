@@ -16,7 +16,7 @@ import {
   FIXED_PAGE_PRESETS,
 } from '../../core/models/collage';
 import { createPageSizeForm } from '../../shared/page-size-form';
-import { collageNameValidators } from './collage-name';
+import { collageNameValidators } from '../../shared/validators';
 
 /**
  * Asks for the name and page of a new collage. Closes with the create request (default settings
@@ -50,7 +50,7 @@ export class CollageCreateDialog {
   protected readonly isCustom = this.pageForm.isCustom;
 
   protected readonly form = inject(NonNullableFormBuilder).group({
-    name: ['', collageNameValidators],
+    name: ['', collageNameValidators(COLLAGE_NAME_MAX_LENGTH)],
     ...this.pageForm.controls,
   });
 

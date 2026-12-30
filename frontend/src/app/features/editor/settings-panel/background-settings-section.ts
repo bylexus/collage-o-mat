@@ -13,9 +13,9 @@ import {
 import { ColorField } from '../fields/color-field';
 import { FillOption, fillOption, FillSelect } from '../fields/fill-select';
 import { GradientFields, positionedGradientFormGroup } from '../fields/gradient-fields';
-import { syncFromInput } from '../fields/sync-from-input';
+import { syncFromInput } from '../fields/form-signals';
 import { LengthUnit, toDisplayLength } from '../geometry/length-unit';
-import { SETTINGS_LIMITS } from './settings-limits';
+import { SETTINGS_LIMITS } from '../limits';
 
 /**
  * Page background (type with its fields). Emits each valid change, and a preview while a colour is

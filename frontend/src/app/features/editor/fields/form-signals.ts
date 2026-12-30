@@ -1,5 +1,20 @@
-import { effect, linkedSignal, Signal, WritableSignal } from '@angular/core';
+// Connects signals and form controls.
+
+import { effect, Signal, untracked, linkedSignal, WritableSignal } from '@angular/core';
 import { FormControl } from '@angular/forms';
+
+/**
+ * Calls `apply` with the current value of `source` and again on every change (e.g. to show a new
+ * input value in a form). `apply` runs untracked, so the signals it reads are no dependencies.
+ *
+ * Must be called in an injection context (e.g. a field initializer of a component).
+ */
+export function syncFromInput<T>(source: Signal<T>, apply: (value: T) => void): void {
+  effect(() => {
+    const value = source();
+    untracked(() => apply(value));
+  });
+}
 
 /**
  * Signal with the current value of the `FormControl` in `control`. It follows every model change

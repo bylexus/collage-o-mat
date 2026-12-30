@@ -1,6 +1,6 @@
 // Conversion of stored lengths (mm) to the display unit of the editor and back. Pure, no Angular.
 import type { DisplayUnit } from '../../../core/models/collage';
-import type { NumberLimits } from '../../../shared/number-limits';
+import type { NumberLimits } from '../../../shared/validators';
 import { mmToPx, pxToMm } from '../../../core/models/units';
 
 /** Display unit of the editor lengths and the DPI for `px` (the collage DPI, `page.dpi`). */

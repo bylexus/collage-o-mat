@@ -11,8 +11,8 @@ import {
 } from '../../../core/models/collage';
 import { isPlaced, Photo, photoFileUrl } from '../../../core/models/photo';
 import { CollageShape, SHAPE_FORM_LIMITS, ShapeForm, ShapeProps } from '../../../core/models/shape';
-import { limitValidators, NumberLimits } from '../../../shared/number-limits';
-import { BACKDROP_BLUR_LIMITS, BackdropBlurField } from '../fields/backdrop-blur-field';
+import { limitValidators, NumberLimits } from '../../../shared/validators';
+import { BackdropBlurField } from '../fields/backdrop-blur-field';
 import { ColorField } from '../fields/color-field';
 import { FillOption, fillOption, FillSelect } from '../fields/fill-select';
 import { GradientFields, positionedGradientFormGroup } from '../fields/gradient-fields';
@@ -24,12 +24,13 @@ import {
 import { NumberField } from '../fields/number-field';
 import { OpacityField } from '../fields/opacity-field';
 import { RadiusFields, radiusFormGroup } from '../fields/radius-fields';
-import { syncFromInput } from '../fields/sync-from-input';
+import { syncFromInput } from '../fields/form-signals';
 import { isElementFillTransparent, isFillTransparent, sameElementFill } from '../fill';
 import { imageAspect } from '../geometry/crop';
 import { canMoveImageFill } from '../geometry/image-fill';
 import { LengthUnit } from '../geometry/length-unit';
 import { withShapeForm } from '../shape-props';
+import { BACKDROP_BLUR_LIMITS } from '../limits';
 
 /** Limits of the corner and spike fields. */
 const CORNER_LIMITS: NumberLimits = { ...SHAPE_FORM_LIMITS.corners, step: 1, integer: true };

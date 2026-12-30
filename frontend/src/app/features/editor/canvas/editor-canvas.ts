@@ -19,7 +19,7 @@ import { CollageSettings, PageSize } from '../../../core/models/collage';
 import type { Photo, PhotoProps } from '../../../core/models/photo';
 import type { CollageShape, ShapeProps } from '../../../core/models/shape';
 import type { CollageText, TextProps } from '../../../core/models/text';
-import { isApplePlatform } from '../platform';
+import { isApplePlatform } from '../shortcuts';
 import type { EditorSelection } from '../selection';
 import {
   CollageRenderer,

@@ -5,9 +5,13 @@ import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/materia
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { ConnectorConfigInput, ConnectorSummary, ConnectorType } from '../../core/models/connector';
+import {
+  ConnectorConfigInput,
+  ConnectorSummary,
+  ConnectorType,
+  connectorTypeLabel,
+} from '../../core/models/connector';
 import { errorMessage } from '../../shared/error-message';
-import { connectorTypeLabel } from './connector-types';
 import {
   createGooglePhotosConfigGroup,
   GooglePhotosConfigForm,

@@ -49,25 +49,25 @@ zoom; undo/redo; auto-save and thumbnail; all arrangement modes; old collage wit
 
 ### 2. Merge small modules
 
-- [ ] 2.1 `uuid`, `next-paint` → `shared/helpers.ts`
-- [ ] 2.2 `password-validators`, `number-limits`, `collage-name`, `passkeyNameRules`, `storageLimitRules` →
+- [x] 2.1 `uuid`, `next-paint` → `shared/helpers.ts`
+- [x] 2.2 `password-validators`, `number-limits`, `collage-name`, `passkeyNameRules`, `storageLimitRules` →
       `shared/validators.ts` (no import of `core/models/collage.ts`; the collage name keeps its own length rule)
-- [ ] 2.3 `undo-shortcut`, `delete-shortcut`, `duplicate-shortcut`, `platform` → `E/shortcuts.ts`
-- [ ] 2.4 `text-limits`, `settings-limits` and the limits in `E/fields/*` → `E/limits.ts`
-- [ ] 2.5 `adjust-limits` → `E/limits.ts` too
-- [ ] 2.6 `history`, `undo-history` → one class `UndoHistory` in `E/history.ts`
-- [ ] 2.7 `shadow`, `photo-shadow` → `E/shadow.ts`
-- [ ] 2.8 New `shared/local-storage.ts` (read and write, ignores storage errors), used by `collage-sort`, the sidebar
+- [x] 2.3 `undo-shortcut`, `delete-shortcut`, `duplicate-shortcut`, `platform` → `E/shortcuts.ts`
+- [x] 2.4 `text-limits`, `settings-limits` and the limits in `E/fields/*` → `E/limits.ts`
+- [x] 2.5 `adjust-limits` → `E/limits.ts` too
+- [x] 2.6 `history`, `undo-history` → one class `UndoHistory` in `E/history.ts`
+- [x] 2.7 `shadow`, `photo-shadow` → `E/shadow.ts`
+- [x] 2.8 New `shared/local-storage.ts` (read and write, ignores storage errors), used by `collage-sort`, the sidebar
       width and the import size; `original-size` → `E/import/import-size.ts`
-- [ ] 2.9 / 2.10 `import-result-message`, `upload-failure-message`, `export-error-message` → `E/messages.ts`
-- [ ] 2.11 `sidebar-overlay`, `sidebar-width` → `E/sidebar/sidebar-layout.ts`
-- [ ] 2.12 `sync-from-input`, `control-value` → `E/fields/form-signals.ts`
-- [ ] 2.13 `color-alpha` → `E/fill.ts`
-- [ ] 2.14 `user-language`, `storage-limit` → `features/admin/users/user-fields.ts`
-- [ ] 2.15 `arrangement-settings-dialog.service` → function in `arrangement-settings-dialog.ts`
-- [ ] 2.16 `frame-size` → `transform.ts`; `place-at` → `beside-page.ts`; `shuffle` → `lanes.ts`; `pointer` →
+- [x] 2.9 / 2.10 `import-result-message`, `upload-failure-message`, `export-error-message` → `E/messages.ts`
+- [x] 2.11 `sidebar-overlay`, `sidebar-width` → `E/sidebar/sidebar-layout.ts`
+- [x] 2.12 `sync-from-input`, `control-value` → `E/fields/form-signals.ts`
+- [x] 2.13 `color-alpha` → `E/fill.ts`
+- [x] 2.14 `user-language`, `storage-limit` → `features/admin/users/user-fields.ts`
+- [x] 2.15 `arrangement-settings-dialog.service` → function in `arrangement-settings-dialog.ts`
+- [x] 2.16 `frame-size` → `transform.ts`; `place-at` → `beside-page.ts`; `shuffle` → `lanes.ts`; `pointer` →
       `viewport.ts`
-- [ ] 2.17 `models/layout` → `models/collage.ts`; `connector-types` → `models/connector.ts`
+- [x] 2.17 `models/layout` → `models/collage.ts`; `connector-types` → `models/connector.ts`
 
 **Manual test:** all forms with validation (user, password, passkey, collage name, storage limit); keyboard shortcuts;
 sort order, sidebar width and import size after a page reload; import, upload and export messages.
