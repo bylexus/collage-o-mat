@@ -56,7 +56,7 @@ type CollageText struct {
 // TableName sets the table name.
 func (CollageText) TableName() string { return "collage_texts" }
 
-// CollageShape is one geometric shape (oval, polygon, star) of a collage.
+// CollageShape is one geometric shape (oval, polygon, star, heart) of a collage.
 // Like a CollageText, it has a UUID made by the frontend and one JSON props
 // document (form, fill, border, shadow, position, z, ...) owned by the
 // frontend; the backend only checks that it is a JSON object.

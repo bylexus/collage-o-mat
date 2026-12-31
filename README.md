@@ -36,7 +36,7 @@ A Photo collage web app inspired by CollageIt! Pro, in Go / Angular.
 * **Helper lines** (vertical, horizontal) as snap targets: drag them or set an exact position; they also snap to photos, texts and the page; photos snap with their border or, as an option, with the visible photo inside it
 * **Text elements** with 16 bundled fonts
 * **Photo-filled text**: the letters show a photo of the collage (text as a mask), with zoom, position, opacity and photo blur
-* **Geometric shapes**: ovals, polygons and stars, filled with a colour, a gradient or a photo, with border, shadow and background blur
+* **Geometric shapes**: ovals, polygons, stars and hearts, filled with a colour, a gradient or a photo, with border, shadow and background blur
 * **Touch gestures and tablet layout**: move and zoom the view and rotate elements with two fingers, side panel that you can hide
 * Undo/redo and auto-save
 * **Collage list with thumbnails**: card grid with a preview image per collage, updated automatically while you edit; sort by title or last change

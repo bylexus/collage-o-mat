@@ -16,6 +16,7 @@ interface ContourPoint {
 export interface ContourPath {
   moveTo(x: number, y: number): void;
   lineTo(x: number, y: number): void;
+  bezierCurveTo(cp1x: number, cp1y: number, cp2x: number, cp2y: number, x: number, y: number): void;
   arcTo(x1: number, y1: number, x2: number, y2: number, radius: number): void;
   ellipse(
     x: number,
@@ -29,8 +30,42 @@ export interface ContourPath {
   closePath(): void;
 }
 
-/** A form with corners (all but the oval). */
-type CornerForm = Exclude<ShapeForm, { kind: 'oval' }>;
+/** A form with straight sides: its corners can be rounded. */
+type CornerForm = Extract<ShapeForm, { kind: 'polygon' | 'star' }>;
+
+/** True if the form has straight sides, so that the corner radius applies (not oval and heart). */
+export function hasCorners(form: ShapeForm): form is CornerForm {
+  return form.kind === 'polygon' || form.kind === 'star';
+}
+
+/** Width / height of the regular heart. */
+const HEART_RATIO = 1.1;
+
+/** Notch between the two arcs of the heart, as part of the box (0..1). */
+const HEART_NOTCH: ContourPoint = { x: 0.5, y: 0.2 };
+
+/**
+ * Right half of the heart from the notch to the tip, as Bézier curves (two control points, end
+ * point) in parts of the box (0..1). The curves touch the top edge at their first and the right edge
+ * at their second end point, so the heart fills the box exactly. The left half is the mirror image.
+ */
+const HEART_RIGHT_HALF: readonly (readonly [ContourPoint, ContourPoint, ContourPoint])[] = [
+  [
+    { x: 0.54, y: 0.08 },
+    { x: 0.63, y: 0 },
+    { x: 0.74, y: 0 },
+  ],
+  [
+    { x: 0.885, y: 0 },
+    { x: 1, y: 0.12 },
+    { x: 1, y: 0.28 },
+  ],
+  [
+    { x: 1, y: 0.55 },
+    { x: 0.72, y: 0.75 },
+    { x: 0.5, y: 1 },
+  ],
+];
 
 /** A box position (0..1) closer than this to an edge is float noise of the trigonometry. */
 const EDGE_TOLERANCE = 1e-9;
@@ -56,11 +91,14 @@ function regularVertices(form: CornerForm): ContourPoint[] {
 
 /**
  * Width / height of the bounding box of the regular form, before it is stretched to the box of a
- * shape (oval and polygon with 4 corners: 1).
+ * shape (oval and polygon with 4 corners: 1, heart: `HEART_RATIO`).
  */
 export function regularRatio(form: ShapeForm): number {
   if (form.kind === 'oval') {
     return 1;
+  }
+  if (form.kind === 'heart') {
+    return HEART_RATIO;
   }
   const { width, height } = boundsOf(regularVertices(form));
   return Math.round((width / height) * 1e9) / 1e9;
@@ -76,14 +114,14 @@ function stretchedVertices(form: CornerForm, box: Rect): ContourPoint[] {
   }));
 }
 
-/** Corner radius of the shape in mm (ovals: 0). */
+/** Corner radius of the shape in mm (ovals and hearts: 0). */
 export function shapeRadiusMm({ form, radius, widthMm, heightMm }: ShapeProps): number {
-  return form.kind === 'oval' ? 0 : sizeInFrameMm(radius, widthMm, heightMm);
+  return hasCorners(form) ? sizeInFrameMm(radius, widthMm, heightMm) : 0;
 }
 
 /**
  * Adds the closed contour of the form in `box` to the current path (call `beginPath` before).
- * `radiusMm` rounds all corners; each arc uses at most half of its two sides, so two arcs never
+ * `radiusMm` rounds all corners (not of a heart); each arc uses at most half of its two sides, so two arcs never
  * overlap (a smaller radius at such a corner).
  */
 export function traceContour(
@@ -100,6 +138,10 @@ export function traceContour(
     path.moveTo(cx + rx, cy);
     path.ellipse(cx, cy, rx, ry, 0, 0, 2 * Math.PI);
     path.closePath();
+    return;
+  }
+  if (form.kind === 'heart') {
+    traceHeart(path, box);
     return;
   }
   const vertices = stretchedVertices(form, box);
@@ -119,6 +161,27 @@ export function traceContour(
     const radius = cornerRadius(vertices[(i + count - 1) % count], corner, next, radiusMm);
     path.arcTo(corner.x, corner.y, next.x, next.y, radius);
   });
+  path.closePath();
+}
+
+/** Adds the closed heart that fills `box`: clockwise from the notch, tip at the bottom centre. */
+function traceHeart(path: ContourPath, box: Rect): void {
+  const curveTo = (c1: ContourPoint, c2: ContourPoint, end: ContourPoint, mirrored: boolean) => {
+    const [a, b, c] = [c1, c2, end].map(({ x, y }) => ({
+      x: box.x + (mirrored ? 1 - x : x) * box.width,
+      y: box.y + y * box.height,
+    }));
+    path.bezierCurveTo(a.x, a.y, b.x, b.y, c.x, c.y);
+  };
+  path.moveTo(box.x + HEART_NOTCH.x * box.width, box.y + HEART_NOTCH.y * box.height);
+  for (const [c1, c2, end] of HEART_RIGHT_HALF) {
+    curveTo(c1, c2, end, false);
+  }
+  // The left half runs back from the tip to the notch: the same curves in the reverse direction.
+  for (let i = HEART_RIGHT_HALF.length - 1; i >= 0; i--) {
+    const [c1, c2] = HEART_RIGHT_HALF[i];
+    curveTo(c2, c1, i > 0 ? HEART_RIGHT_HALF[i - 1][2] : HEART_NOTCH, true);
+  }
   path.closePath();
 }
 

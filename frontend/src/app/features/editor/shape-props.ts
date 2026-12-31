@@ -35,8 +35,8 @@ const NEW_SHAPE_COLOR = '#9e9e9e';
 const FALLBACK_SIZE_MM = 50;
 
 /**
- * Props of a new shape: circle, square or five-pointed star (regular), grey, 30 % of the shorter
- * page side wide, centred on the page, not rotated; border and shadow off (with useful values for
+ * Props of a new shape: circle, square, five-pointed star or heart (regular), grey, 30 % of the
+ * shorter page side wide, centred on the page, not rotated; border and shadow off (with useful values for
  * when they are switched on).
  */
 export function newShapeProps(kind: ShapeKind, page: PageSize, z: number): ShapeProps {
@@ -71,6 +71,8 @@ function newShapeForm(kind: ShapeKind): ShapeForm {
       return { kind, corners: corners.initial };
     case 'star':
       return { kind, spikes: spikes.initial, depthPercent: depthPercent.initial };
+    case 'heart':
+      return { kind };
   }
 }
 
@@ -157,6 +159,8 @@ function normalizeForm(raw: unknown): ShapeForm {
         spikes: Math.round(limited(source['spikes'], spikes)),
         depthPercent: limited(source['depthPercent'], depthPercent),
       };
+    case 'heart':
+      return { kind: 'heart' };
   }
 }
 

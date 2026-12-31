@@ -9,12 +9,13 @@ import type { Shadow } from './shadow';
 export type ShapeForm =
   | { kind: 'oval' }
   | { kind: 'polygon'; corners: number }
-  | { kind: 'star'; spikes: number; depthPercent: number };
+  | { kind: 'star'; spikes: number; depthPercent: number }
+  | { kind: 'heart' };
 
 export type ShapeKind = ShapeForm['kind'];
 
 /** All shape types. */
-export const SHAPE_KINDS: readonly ShapeKind[] = ['oval', 'polygon', 'star'];
+export const SHAPE_KINDS: readonly ShapeKind[] = ['oval', 'polygon', 'star', 'heart'];
 
 /** Limits and start values of the form values (`depthPercent`: inner radius of a star). */
 export const SHAPE_FORM_LIMITS = {
@@ -32,7 +33,7 @@ export interface ShapeBorder extends FillSettings {
 /** The `props` JSON document of a shape. All lengths in mm, page origin top-left. */
 export interface ShapeProps extends ElementFillSettings {
   form: ShapeForm;
-  /** Corner radius of polygons and stars; not used by ovals. */
+  /** Corner radius of polygons and stars; not used by ovals and hearts. */
   radius: RadiusSettings;
   /** Box centre (rotation is around the centre). */
   cxMm: number;

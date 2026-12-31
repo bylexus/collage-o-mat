@@ -99,7 +99,19 @@ Tick an item when it is fixed.
   - Status: done (reviewed 2026-12-30).
   - Notes: photo borders, Polaroid cards, texts and shapes all use the constant blur. `npx ng build` and
     `git diff --check` passed; the developer approved the result.
-- [ ] **New geometric shape: Heart**: a new polygon forming a Heart as geometric shape
+- [x] **New geometric shape: Heart**: a new polygon forming a Heart as geometric shape
+  - Code: `traceHeart()` in `frontend/src/app/features/editor/geometry/shape-contour.ts`; new form `{ kind: 'heart' }` in
+    `frontend/src/app/core/models/shape.ts`; menu item in `editor.page.html`
+  - Decision (2026-12-31): the heart is an own shape type with a fixed form of
+    Bézier curves, not a polygon with many corners (smooth at every size). It has no form values and no corner radius, as
+    the oval. Regular ratio 1.1 (width / height). Fill, border, shadow, blur and resize work as for the other shapes.
+  - Package format: `packageFormatVersion` is 2 (an older app shows a heart as an oval).
+  - Testing: no automated tests (existing frontend strategy). Verify with `npx ng build` in `frontend/` and `make test`,
+    then manually check add, fill, border, shadow, resize with Cmd / Ctrl, save and reload, and the export.
+  - Landing page: changed `features.text.text` on `site`: en "16 fonts, ovals, polygons, stars, hearts, photo fill",
+    de "16 Schriften, Ovale, Polygone, Sterne, Herzen, Fotofüllung".
+  - Status: done (reviewed 2026-12-31).
+  - Notes: `npx ng build`, `make test` and `git diff --check` passed; the developer approved the result.
 - [x] **Export package name does not follow same rules as image export**: should follow the same rules.
   - Code: `PackageFileName()` in `backend/internal/collage/package.go`
   - Cause: the package download has a `Content-Disposition` header with the name from `PackageFileName()`. The browser

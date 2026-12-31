@@ -25,7 +25,7 @@ const (
 	// for each new setting or prop of a collage, a photo, a text or a shape
 	// (also if only the frontend knows it): the import then warns the user of
 	// an older app that parts of the collage can be missing.
-	packageFormatVersion = 1
+	packageFormatVersion = 2
 	// packageExt is the file extension of a collage package.
 	packageExt = ".collageomat"
 )

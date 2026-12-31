@@ -213,6 +213,7 @@
     "editor.shape.oval": "Oval",
     "editor.shape.polygon": "Polygon",
     "editor.shape.star": "Star",
+    "editor.shape.heart": "Heart",
     "editor.helperLines.addVertical": "Add vertical line",
     "editor.helperLines.addHorizontal": "Add horizontal line",
     "editor.helperLines.enabled": "Helper lines",

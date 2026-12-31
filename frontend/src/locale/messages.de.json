@@ -224,6 +224,7 @@
     "editor.shape.oval": "Oval",
     "editor.shape.polygon": "Polygon",
     "editor.shape.star": "Stern",
+    "editor.shape.heart": "Herz",
     "editor.importMenu.button": "Importieren",
     "editor.snapGrid.button": "Fangraster",
     "editor.helperLines.button": "Hilfslinien",

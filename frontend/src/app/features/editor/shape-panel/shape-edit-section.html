@@ -27,7 +27,7 @@
     (committed)="commit()"
   />
 }
-@if (kind() !== 'oval') {
+@if (cornered()) {
   <app-radius-fields
     [group]="form.controls.radius"
     [lengthUnit]="lengthUnit()"

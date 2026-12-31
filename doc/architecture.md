@@ -1079,14 +1079,15 @@ opaque (all colours in use of the border/card fill, or of the text fill and the 
      editor down.
   7. Not covered: blur behind photo corners, shapes, the page background overlay.
 
-Geometric shapes: ovals, polygons and stars (`ShapeProps` in `core/models/shape.ts`), built like texts: UUID from the
+Geometric shapes: ovals, polygons, stars and hearts (`ShapeProps` in `core/models/shape.ts`), built like texts: UUID from the
 frontend, saved as a full list with the layout, completed on load by `normalizeShape` (`shape-props.ts`). The type
 (`form.kind`) is fixed; polygons have `corners` (3-24), stars `spikes` (3-50) and `depthPercent` (5-95, inner radius in %
 of the outer radius). Border and shadow are own values of each shape; there are no collage defaults.
 
 - **Contour:** `geometry/shape-contour.ts` (`traceContour`) gives one outline for fill, border, shadow, glass and click
   area. The regular form (polygon: flat bottom edge; star: first spike up) is stretched to the box, so 4 corners give
-  the exact rectangle. The corner radius applies to all corners after the stretch and is limited per corner.
+  the exact rectangle. The heart has a fixed form of Bézier curves (regular ratio 1.1). The corner radius (polygons and
+  stars only) applies to all corners after the stretch and is limited per corner.
 - **Drawing:** `canvas/shape-view.ts`, for editor, export and thumbnail. The border is the inner half of a stroke of
   double width, in an isolated buffer: the fill is cut out below it, so it does not show through a transparent border.
   `canvas/contour-shadow.ts` draws the shadow (same technique as `rect-shadow.ts`; miter limit 10 for the spread).
@@ -1245,7 +1246,8 @@ Unknown `/api/...` paths always return a JSON 404 (`notFound`), never the SPA. A
 - **User handle:** `WebAuthnID()` of the user, stored in the passkey: the user ID as 8-byte big-endian.
 - **Passkey-only:** `users.password_login_disabled = true`: the user can sign in only with a passkey.
 - **Layout:** collage settings + all photo props + all texts + all shapes, saved together.
-- **Shape:** an oval, polygon or star on the canvas. **Regular:** all its sides are equal (circle, square, ...).
+- **Shape:** an oval, polygon, star or heart on the canvas. **Regular:** all its sides are equal (circle, square, ...);
+  a heart has its normal ratio.
 - **Drop shadow (photo):** drawn by `shadowCaster` under the clipped photo content (`canvas/photo-view.ts`).
   It is a custom Konva `Shape` without size that draws the frame shape (with its corner radius), enlarged by
   `spreadMm` on each side, fully outside the canvas, so only its shadow is visible (never the shape itself).

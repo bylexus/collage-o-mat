@@ -7,7 +7,7 @@ import type { ShapeProps } from '../../../core/models/shape';
 import { fillWithoutImage, isFillTransparent } from '../fill';
 import { clamp, nonNegative } from '../geometry/numbers';
 import { pageRect, Rect } from '../geometry/rect';
-import { ContourPath, shapeRadiusMm, traceContour } from '../geometry/shape-contour';
+import { ContourPath, hasCorners, shapeRadiusMm, traceContour } from '../geometry/shape-contour';
 import { BackdropBlur } from './backdrop-blur';
 import { ContourShadow, MITER_LIMIT } from './contour-shadow';
 import { FilledElementView } from './element-view';
@@ -179,10 +179,10 @@ export class ShapeView extends FilledElementView<ShapeProps> {
     }
   }
 
-  /** Round for ovals and rounded corners, else sharp corners. */
+  /** Round for ovals, hearts and rounded corners, else sharp corners. */
   private lineJoin(): 'round' | 'miter' {
     const props = this.props;
-    return props && props.form.kind !== 'oval' && !(shapeRadiusMm(props) > 0) ? 'miter' : 'round';
+    return props && hasCorners(props.form) && !(shapeRadiusMm(props) > 0) ? 'miter' : 'round';
   }
 
   /** Strokes the contour with twice the border width (see the class comment). */

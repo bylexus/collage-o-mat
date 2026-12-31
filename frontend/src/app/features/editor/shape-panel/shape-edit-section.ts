@@ -8,6 +8,7 @@ import { NumberField } from '../fields/number-field';
 import { RadiusFields, radiusFormGroup } from '../fields/radius-fields';
 import { isFillTransparent } from '../fill';
 import { LengthUnit } from '../geometry/length-unit';
+import { hasCorners } from '../geometry/shape-contour';
 import { withShapeForm } from '../shape-props';
 import { bindElementForm } from '../fields/element-form';
 import {
@@ -31,8 +32,8 @@ interface ShapeEditFormValue extends ElementFillFormValue {
 }
 
 /**
- * Corners (polygon) or spikes and depth (star), corner radius (not for ovals), fill (solid colour,
- * gradient or image) and the blur behind a transparent shape of the selected shape
+ * Corners (polygon) or spikes and depth (star), corner radius (not for ovals and
+ * hearts), fill (solid colour, gradient or image) and the blur behind a transparent shape of the selected shape
  * (presentational). The photo of an image fill is selected on the page or in the stash: `pickPhoto`
  * asks the owner for it, after the pending edits are committed. Preview, commit and form reset as in
  * `TextEditSection`. A box with the regular ratio stays regular when the form changes (see
@@ -88,6 +89,8 @@ export class ShapeEditSection {
   protected readonly commit = this.elementForm.commit;
 
   protected readonly kind = computed(() => this.shape().props.form.kind);
+  /** True if the corner radius applies to the shape. */
+  protected readonly cornered = computed(() => hasCorners(this.shape().props.form));
   protected readonly depth = computed(() => this.formValue().depthPercent);
 
   /** Width / height of the area that the fill covers. */
@@ -127,7 +130,7 @@ export class ShapeEditSection {
     if (
       (base.form.kind === 'polygon' && corners.invalid) ||
       (base.form.kind === 'star' && spikes.invalid) ||
-      (base.form.kind !== 'oval' && radius.controls[size].invalid) ||
+      (hasCorners(base.form) && radius.controls[size].invalid) ||
       [fillType, color, backdropBlurMm].some((control) => control.invalid) ||
       (linear && !angleValid)
     ) {
@@ -142,7 +145,7 @@ export class ShapeEditSection {
     };
     return {
       ...withShapeForm(base, formOf(base.form, value)),
-      radius: base.form.kind === 'oval' ? base.radius : shapeRadius,
+      radius: hasCorners(base.form) ? shapeRadius : base.radius,
       fillType: value.fillType,
       color: value.color,
       gradient: angleValid
@@ -158,6 +161,7 @@ export class ShapeEditSection {
 function formOf(form: ShapeForm, value: ShapeEditFormValue): ShapeForm {
   switch (form.kind) {
     case 'oval':
+    case 'heart':
       return form;
     case 'polygon':
       return { kind: 'polygon', corners: value.corners };
