@@ -62,7 +62,7 @@ import {
   selectedShapeIdOf,
   selectedTextIdOf,
 } from './selection';
-import { swapFrames } from './swap-frames';
+import { swapFrames, takeOverFrame } from './swap-frames';
 import { newShapeProps, normalizeShape } from './shape-props';
 import { isBlankText, newTextProps, normalizeText } from './text-props';
 import { UndoHistory } from './history';
@@ -891,15 +891,23 @@ export class EditorStore {
   }
 
   /**
-   * Swaps the places of two placed photos (see `swapFrames`); all other photos stay. If one of
-   * them is the centre photo (only photos on the canvas count), the other one becomes the centre
-   * photo. Unknown, not placed and equal photos change nothing. The selection stays. One undo step.
+   * Swaps the places of two photos. Both placed: they exchange their frames (see `swapFrames`) and
+   * the selection stays. `a` placed and `b` only in the stash: `b` takes over the frame of `a` (see
+   * `takeOverFrame`) and is selected, `a` is then only in the stash. All other photos stay. If one
+   * of them is the centre photo (only photos on the canvas count), the other one becomes the centre
+   * photo. All other cases (unknown or equal photos, `a` not placed) change nothing. One undo step.
    */
   swapPhotos(aId: number, bId: number): void {
     const settings = this.requireSettings();
     const centreId = resolveCentrePhotoId(this.placedPhotos(), settings.center.centerPhotoId);
-    if (aId === bId || !this.swapPlacedFrames(aId, bId)) {
+    if (aId === bId) {
       return;
+    }
+    if (!this.swapPlacedFrames(aId, bId)) {
+      if (!this.replaceWithStashPhoto(aId, bId)) {
+        return;
+      }
+      this.selectionSignal.set({ kind: 'photo', id: bId });
     }
     if (centreId === aId || centreId === bId) {
       const centerPhotoId = centreId === aId ? bId : aId;
@@ -1194,6 +1202,30 @@ export class EditorStore {
         [a.id, aProps],
         [b.id, bProps],
       ]),
+    );
+    return true;
+  }
+
+  /**
+   * Puts the stash photo `bId` in the place of the placed photo `aId`, which goes to the stash (not
+   * committed). Returns `false` and changes nothing if `aId` is not placed or `bId` is not a photo
+   * of the stash.
+   */
+  private replaceWithStashPhoto(aId: number, bId: number): boolean {
+    const photos = this.photosSignal();
+    const a = photos.find((p) => p.id === aId);
+    const b = photos.find((p) => p.id === bId);
+    if (!a || !b || !isPlaced(a.props) || isPlaced(b.props)) {
+      return false;
+    }
+    const bProps = takeOverFrame(a.props, b);
+    this.photosSignal.set(
+      photos.map((photo) => {
+        if (photo.id === aId) {
+          return { ...photo, props: {} };
+        }
+        return photo.id === bId ? { ...photo, props: bProps } : photo;
+      }),
     );
     return true;
   }

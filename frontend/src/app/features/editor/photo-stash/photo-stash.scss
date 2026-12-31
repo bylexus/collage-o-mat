@@ -5,6 +5,25 @@
   padding: 12px;
 }
 
+/* Selection mode: stays at the top while the stash scrolls; over the full width of the host. */
+.stash-selection-bar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: -12px -12px 12px;
+  padding: 8px 12px;
+  background-color: var(--mat-sys-secondary-container);
+  color: var(--mat-sys-on-secondary-container);
+}
+
+.stash-selection-hint {
+  flex: 1;
+  margin: 0;
+}
+
 .stash-empty {
   margin: 0;
   color: var(--mat-sys-on-surface-variant);
@@ -33,6 +52,28 @@
   &.selected {
     outline: 3px solid var(--mat-sys-primary);
   }
+}
+
+/* Selection mode: the photos that can be selected. */
+.stash-cell.target {
+  outline: 2px dashed var(--mat-sys-primary);
+  outline-offset: -2px;
+
+  &:hover {
+    outline-style: solid;
+    outline-width: 3px;
+    outline-offset: -3px;
+  }
+
+  /* Above the outline of the cell. */
+  .stash-select:focus-visible {
+    outline-offset: -7px;
+  }
+}
+
+/* Keyboard focus: the cell is not scrolled below the selection bar. */
+.stash-grid.selecting .stash-select {
+  scroll-margin-top: 80px;
 }
 
 .stash-drag {
@@ -83,6 +124,11 @@
 
   .on-canvas & {
     opacity: 0.4;
+  }
+
+  /* Selection mode: a placed photo can be selected too, so it does not look disabled. */
+  .on-canvas.target & {
+    opacity: 0.85;
   }
 }
 

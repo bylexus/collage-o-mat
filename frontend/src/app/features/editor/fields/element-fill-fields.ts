@@ -7,7 +7,7 @@ import {
   ElementFillType,
   ImageFillSettings,
 } from '../../../core/models/collage';
-import { isPlaced, Photo, photoFileUrl } from '../../../core/models/photo';
+import { Photo, photoFileUrl } from '../../../core/models/photo';
 import { limitValidators } from '../../../shared/validators';
 import { isElementFillTransparent } from '../fill';
 import { imageAspect } from '../geometry/crop';
@@ -54,8 +54,8 @@ export function elementFillControls(fb: NonNullableFormBuilder) {
 /**
  * Fill of a text or shape (solid colour, gradient or image) and the blur behind it (frosted glass;
  * the slider shows only while something shows through, its value is kept while hidden).
- * Presentational: the owner has the form. The photo of an image fill is selected on the page:
- * `pickPhoto` asks the owner for it.
+ * Presentational: the owner has the form. The photo of an image fill is selected on the page or in
+ * the stash: `pickPhoto` asks the owner for it.
  */
 @Component({
   selector: 'app-element-fill-fields',
@@ -133,7 +133,7 @@ export class ElementFillFields {
   readonly lengthUnit = input.required<LengthUnit>();
 
   readonly committed = output<void>();
-  /** "Select photo" / "Change photo": the fill photo is to be selected on the page. */
+  /** "Select photo" / "Change photo": the fill photo is to be selected. */
   readonly pickPhoto = output<void>();
 
   /** Option of the fill select: the solid colour, the kind of the gradient, or the image. */
@@ -152,10 +152,8 @@ export class ElementFillFields {
     return photo ? photoFileUrl(this.collageId(), photo.id) : null;
   });
 
-  /** A photo can be selected on the page only if one is placed. */
-  protected readonly canPickPhoto = computed(() =>
-    this.photos().some((photo) => isPlaced(photo.props)),
-  );
+  /** A photo can be selected only if the collage has one (on the canvas or only in the stash). */
+  protected readonly canPickPhoto = computed(() => this.photos().length > 0);
 
   /** The solid colour field is shown: for a colour fill, and for an image fill without a photo. */
   protected readonly showsColor = computed(() => {

@@ -13,6 +13,7 @@ import {
   inject,
   linkedSignal,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
@@ -85,6 +86,9 @@ const LEAVE_TIMEOUT_MS = 5000;
 
 /** A duplicate is moved by this many screen px right and down. */
 const DUPLICATE_OFFSET_PX = 20;
+
+/** What the pick mode selects a photo for. */
+type PickTarget = { kind: 'text' | 'shape'; id: string } | { kind: 'background' };
 
 /** Tab of the side panel. */
 type SidebarTab = 'settings' | 'photos';
@@ -160,6 +164,8 @@ export class EditorPage {
    * change of the layout sets it again.
    */
   protected readonly sidebarOpen = linkedSignal(() => !this.sidebarOverlay());
+  /** The side panel was closed and a photo selection has opened it (see `openStashForSelection`). */
+  private sidebarOpenedForSelection = false;
   /** A photo is dragged from the stash (the canvas is marked as the drop target). */
   protected readonly stashDragging = signal(false);
   /**
@@ -317,17 +323,17 @@ export class EditorPage {
     return sourceId !== null && photo?.id === sourceId && isPlaced(photo.props);
   });
 
-  /** Number of photos on the page. */
-  private readonly placedPhotoCount = computed(() => this.store.placedPhotos().length);
-
   private readonly selectedPhotoPlaced = computed(() => {
     const photo = this.store.selectedPhoto();
     return photo !== null && isPlaced(photo.props);
   });
 
-  /** The Swap button can start the mode: a placed photo is selected and a second one exists. */
+  /**
+   * The Swap button can start the mode: a placed photo is selected and the collage has a second
+   * photo (on the canvas or only in the stash).
+   */
   protected readonly canSwap = computed(
-    () => this.selectedPhotoPlaced() && this.placedPhotoCount() >= 2,
+    () => this.selectedPhotoPlaced() && this.store.photos().length >= 2,
   );
 
   /** Tooltip of the Swap button: explains the disabled states and the active mode. */
@@ -338,28 +344,64 @@ export class EditorPage {
     if (!this.selectedPhotoPlaced()) {
       return $localize`:@@editor.swapSelectFirst:Select a photo on the page first`;
     }
-    if (this.placedPhotoCount() < 2) {
+    if (this.store.photos().length < 2) {
       return $localize`:@@editor.swapTooFewPhotos:At least two photos are needed`;
     }
     return $localize`:@@editor.swapHint:Swap the selected photo with another photo`;
   });
 
   /**
-   * Text or shape of the pick mode (the selected element when the mode started), or `null`. Reset
-   * by the auto-end effect (see constructor), so the mode cannot come back. Swap and pick mode need
-   * a different selection (photo / text or shape), so they are never on together.
+   * Target of the pick mode: the text or shape that was selected when the mode started, or the page
+   * background; `null`: no pick mode. Reset by the auto-end effect (see constructor), so the mode
+   * cannot come back. The start of swap or pick mode ends the other one.
    */
-  private readonly pickElement = signal<{ kind: 'text' | 'shape'; id: string } | null>(null);
+  private readonly pickElement = signal<PickTarget | null>(null);
 
-  /** Pick mode (click on a photo sets the fill photo) is on: its element is still selected. */
+  /**
+   * Pick mode (click on a photo sets the fill or background photo) is on: its element is still
+   * selected; for the background, the type is still "Image" and nothing is selected.
+   */
   protected readonly picking = computed(() => {
     const element = this.pickElement();
     if (element === null) {
       return false;
     }
+    if (element.kind === 'background') {
+      return this.store.selection() === null && this.imageBackground();
+    }
     const selected =
       element.kind === 'text' ? this.store.selectedText() : this.store.selectedShape();
     return selected?.id === element.id;
+  });
+
+  /** The committed background type is "Image". */
+  private readonly imageBackground = computed(
+    () => this.store.settings()?.background.type === 'image',
+  );
+
+  /** The pick mode of the page background is on. */
+  protected readonly pickingBackground = computed(
+    () => this.picking() && this.pickElement()?.kind === 'background',
+  );
+
+  /**
+   * Hint of the stash while a mode accepts a photo of the stash as its target; `null`: no such mode.
+   */
+  protected readonly stashSelectionHint = computed(() => {
+    if (this.swapping()) {
+      return $localize`:@@editor.stash.swapHint:Click the photo to swap with`;
+    }
+    if (!this.picking()) {
+      return null;
+    }
+    switch (this.pickElement()?.kind) {
+      case 'background':
+        return $localize`:@@editor.stash.pickBackgroundHint:Click the photo for the page background`;
+      case 'shape':
+        return $localize`:@@editor.stash.pickShapeHint:Click the photo for the shape`;
+      default:
+        return $localize`:@@editor.stash.pickTextHint:Click the photo for the letters`;
+    }
   });
 
   constructor() {
@@ -384,10 +426,17 @@ export class EditorPage {
         this.swapSourceId.set(null);
       }
     });
-    // Auto-end of the pick mode: the element is no longer selected (e.g. "Add text", undo/redo).
+    // Auto-end of the pick mode: the element is no longer selected (e.g. "Add text", undo/redo);
+    // background: an element is selected or the type is no longer "Image".
     effect(() => {
       if (this.pickElement() !== null && !this.picking()) {
         this.pickElement.set(null);
+      }
+    });
+    // End of the photo selection, however the mode ended: the side panel is restored.
+    effect(() => {
+      if (this.stashSelectionHint() === null) {
+        untracked(() => this.restoreSidebarAfterSelection());
       }
     });
     // The thumbnail job draws the images that the canvas has loaded already.
@@ -657,12 +706,14 @@ export class EditorPage {
     }
   }
 
-  /** Starts the swap mode for the selected photo, or ends it. */
+  /** Starts the swap mode for the selected photo (and ends the pick mode), or ends it. */
   protected toggleSwap(): void {
     if (this.swapping()) {
       this.swapSourceId.set(null);
     } else if (this.canSwap()) {
+      this.pickElement.set(null);
       this.swapSourceId.set(this.store.selectedPhotoId());
+      this.openStashForSelection();
     }
   }
 
@@ -673,6 +724,15 @@ export class EditorPage {
       this.store.swapPhotos(sourceId, targetId);
     }
     this.swapSourceId.set(null);
+  }
+
+  /** A photo of the stash was clicked: it goes to the active mode. */
+  protected pickStashPhoto(photoId: number): void {
+    if (this.swapping()) {
+      this.swapWith(photoId);
+    } else {
+      this.pickFillPhoto(photoId);
+    }
   }
 
   /**
@@ -686,22 +746,50 @@ export class EditorPage {
     }
     const text = this.store.selectedText();
     const shape = this.store.selectedShape();
+    if (text || shape) {
+      this.swapSourceId.set(null);
+    }
     if (text) {
       this.pendingTextEdit.set(null);
       this.pickElement.set({ kind: 'text', id: text.id });
+      this.openStashForSelection();
     } else if (shape) {
       this.pendingShapeEdit.set(null);
       this.pickElement.set({ kind: 'shape', id: shape.id });
+      this.openStashForSelection();
     }
   }
 
-  /** Pick mode: a photo was clicked; it becomes the fill photo of the element and the mode ends. */
+  /**
+   * Starts the pick mode for the page background (the canvas selection is cleared), or ends it.
+   * Nothing if the committed type is not "Image" (the form can differ while it is invalid).
+   */
+  protected togglePickBackground(): void {
+    if (this.pickingBackground()) {
+      this.endPick();
+      return;
+    }
+    if (!this.imageBackground()) {
+      return;
+    }
+    this.store.select(null);
+    this.swapSourceId.set(null);
+    this.pickElement.set({ kind: 'background' });
+    this.openStashForSelection();
+  }
+
+  /**
+   * Pick mode: a photo was clicked; it becomes the background photo or the fill photo of the
+   * element and the mode ends.
+   */
   protected pickFillPhoto(photoId: number): void {
     const element = this.pickElement();
     if (element === null || !this.picking()) {
       return;
     }
-    if (element.kind === 'text') {
+    if (element.kind === 'background') {
+      this.store.useAsBackground(photoId);
+    } else if (element.kind === 'text') {
       this.store.setTextFillPhoto(element.id, photoId);
     } else {
       this.store.setShapeFillPhoto(element.id, photoId);
@@ -719,6 +807,11 @@ export class EditorPage {
       return;
     }
     event.preventDefault();
+    this.cancelMode();
+  }
+
+  /** Ends the swap or pick mode without a change. */
+  protected cancelMode(): void {
     if (this.picking()) {
       this.endPick();
     } else {
@@ -906,13 +999,39 @@ export class EditorPage {
     }
   }
 
-  /** Ends the pick mode and opens the edit popover again (text: without the focus in the text). */
+  /**
+   * Start of a mode that accepts a photo of the stash: opens the side panel with the tab "Photos".
+   * The end of the mode is handled in the constructor (see `restoreSidebarAfterSelection`).
+   */
+  private openStashForSelection(): void {
+    if (!this.sidebarOpen()) {
+      this.sidebarOpen.set(true);
+      this.sidebarOpenedForSelection = true;
+    }
+    this.sidebarTab.set('photos');
+  }
+
+  /**
+   * End of a photo selection: closes the side panel again if it lies over the canvas and the start
+   * of the selection has opened it. The tab stays.
+   */
+  private restoreSidebarAfterSelection(): void {
+    if (this.sidebarOpenedForSelection && this.sidebarOverlay()) {
+      this.sidebarOpen.set(false);
+    }
+    this.sidebarOpenedForSelection = false;
+  }
+
+  /**
+   * Ends the pick mode; for a text or shape it opens the edit popover again (text: without the
+   * focus in the text).
+   */
   private endPick(): void {
     const element = this.pickElement();
     this.pickElement.set(null);
     if (element?.kind === 'text') {
       this.pendingTextEdit.set({ id: element.id, focus: false });
-    } else if (element) {
+    } else if (element?.kind === 'shape') {
       this.pendingShapeEdit.set(element.id);
     }
   }

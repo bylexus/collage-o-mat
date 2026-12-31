@@ -376,7 +376,7 @@ export class CollageRenderer {
   }
 
   /**
-   * Pick mode on/off: no element can be moved, the selected element keeps its selection frame
+   * Pick mode on/off: no element can be moved, a selected element keeps its selection frame
    * without handles, texts and shapes do not listen (a photo below them gets the click), double-click does
    * nothing and only a click on a photo reports `onPickTarget`. Starting it ends a running crop
    * mode (pending change committed).

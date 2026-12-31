@@ -33,8 +33,8 @@ interface ShapeEditFormValue extends ElementFillFormValue {
 /**
  * Corners (polygon) or spikes and depth (star), corner radius (not for ovals), fill (solid colour,
  * gradient or image) and the blur behind a transparent shape of the selected shape
- * (presentational). The photo of an image fill is selected on the page: `pickPhoto` asks the owner
- * for it, after the pending edits are committed. Preview, commit and form reset as in
+ * (presentational). The photo of an image fill is selected on the page or in the stash: `pickPhoto`
+ * asks the owner for it, after the pending edits are committed. Preview, commit and form reset as in
  * `TextEditSection`. A box with the regular ratio stays regular when the form changes (see
  * `withShapeForm`).
  */
@@ -61,7 +61,7 @@ export class ShapeEditSection {
   /** Props while the shape is edited (not committed). */
   readonly preview = output<ShapeProps>();
   readonly propsChange = output<ShapeProps>();
-  /** "Select photo" / "Change photo": the fill photo is to be selected on the page. */
+  /** "Select photo" / "Change photo": the fill photo is to be selected. */
   readonly pickPhoto = output<void>();
 
   protected readonly cornerLimits = CORNER_LIMITS;

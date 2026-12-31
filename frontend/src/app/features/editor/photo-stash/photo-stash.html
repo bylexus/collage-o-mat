@@ -1,3 +1,14 @@
+@let selecting = selectionHint() !== null;
+
+@if (selecting) {
+  <div class="stash-selection-bar">
+    <p class="stash-selection-hint" role="status">{{ selectionHint() }}</p>
+    <button matButton="outlined" type="button" (click)="cancelSelection.emit()">
+      <span i18n="@@editor.stash.cancelSelection">Cancel</span>
+    </button>
+  </div>
+}
+
 @if (items().length === 0) {
   <p class="stash-empty" i18n="@@editor.stash.empty">
     This collage has no photos yet. Upload or import photos with the buttons in the toolbar.
@@ -9,14 +20,17 @@
     cdkDropListSortingDisabled
     cdkDropListAutoScrollDisabled
     class="stash-grid"
+    [class.selecting]="selecting"
     role="list"
     i18n-aria-label="@@editor.stash.ariaLabel"
     aria-label="Photos of the collage"
   >
     @for (item of items(); track item.id) {
       @let selected = item.id === selectedPhotoId();
+      @let target = selecting && item.id !== excludedPhotoId();
       <li
         class="stash-cell"
+        [class.target]="target"
         [class.on-canvas]="item.onCanvas"
         [class.selected]="selected"
         [attr.data-photo-id]="item.id"
@@ -25,7 +39,7 @@
         <div
           class="stash-drag"
           cdkDrag
-          [cdkDragDisabled]="item.onCanvas"
+          [cdkDragDisabled]="selecting || item.onCanvas"
           [cdkDragStartDelay]="dragStartDelay"
           (cdkDragStarted)="startDrag()"
           (cdkDragEnded)="endDrag(item.id, $event)"
@@ -42,8 +56,15 @@
             <img class="stash-preview-image" [src]="item.thumbUrl" alt="" />
           </div>
         </div>
-        @if (item.onCanvas) {
-          <!-- Covers the cell; a sibling of the menu button (no nested buttons). -->
+        <!-- Covers the cell; a sibling of the menu button (no nested buttons). -->
+        @if (target) {
+          <button
+            type="button"
+            class="stash-select"
+            [attr.aria-label]="item.pickLabel"
+            (click)="pickPhoto.emit(item.id)"
+          ></button>
+        } @else if (!selecting && item.onCanvas) {
           <button
             type="button"
             class="stash-select"
@@ -51,6 +72,8 @@
             [attr.aria-pressed]="selected"
             (click)="selectPhoto.emit(item.id)"
           ></button>
+        }
+        @if (item.onCanvas) {
           <span class="stash-badge">
             @if (selected) {
               <mat-icon class="stash-badge-icon" aria-hidden="true">check</mat-icon>
@@ -58,18 +81,20 @@
             <span i18n="@@editor.stash.onCanvas">On canvas</span>
           </span>
         }
-        <!-- After .stash-select, so that it is above it; no child of .stash-drag: starts no drag. -->
-        <button
-          matIconButton
-          type="button"
-          class="stash-action"
-          [attr.aria-label]="item.menuLabel"
-          [matTooltip]="menuTooltip"
-          [matMenuTriggerFor]="photoMenu"
-          [matMenuTriggerData]="{ item }"
-        >
-          <mat-icon>more_vert</mat-icon>
-        </button>
+        @if (!selecting) {
+          <!-- After .stash-select, so that it is above it; no child of .stash-drag: starts no drag. -->
+          <button
+            matIconButton
+            type="button"
+            class="stash-action"
+            [attr.aria-label]="item.menuLabel"
+            [matTooltip]="menuTooltip"
+            [matMenuTriggerFor]="photoMenu"
+            [matMenuTriggerData]="{ item }"
+          >
+            <mat-icon>more_vert</mat-icon>
+          </button>
+        }
       </li>
     }
   </ul>

@@ -296,6 +296,8 @@
               [lengthUnit]="lengthUnit()"
               [photoCount]="store.photos().length"
               [backgroundImageUrl]="backgroundImageUrl()"
+              [pickingBackground]="pickingBackground()"
+              (pickBackground)="togglePickBackground()"
               [hasBorderOverrides]="store.hasBorderOverrides()"
               [hasShadowOverrides]="store.hasShadowOverrides()"
               [hasPlacedPhotos]="store.hasPlacedPhotos()"
@@ -321,6 +323,10 @@
               (deletePhoto)="store.deletePhoto($event)"
               (dragActive)="stashDragging.set($event)"
               (dropPhoto)="dropStashPhoto($event)"
+              [selectionHint]="stashSelectionHint()"
+              [excludedPhotoId]="swapping() ? store.selectedPhotoId() : null"
+              (pickPhoto)="pickStashPhoto($event)"
+              (cancelSelection)="cancelMode()"
             />
           </div>
         </mat-tab-nav-panel>

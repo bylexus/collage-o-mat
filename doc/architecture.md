@@ -634,7 +634,7 @@ Angular i18n (`i18n="@@<feature>.<key>"`, `$localize`). One bundle; the translat
 | `src/app/features/editor/` | Editor page and store (`editor.store.ts`), undo history, auto save, thumbnail job (`thumbnail-updater.ts`), keyboard shortcuts (`shortcuts.ts`), field limits (`limits.ts`), result and error texts (`messages.ts`) and leave guard (`editor-leave.guard.ts`) |
 | `features/editor/canvas/` | Konva rendering, transformers, crop mode, viewport, touch gestures (see [Touch devices](#touch-devices)), export renderer, adjusted/blurred image copies, `backdrop-blur.ts` (frosted glass, see [Backdrop blur](#data-model)) |
 | `features/editor/arrange/` | Pure arrangement functions (grid, center with its layouts blocks / masonry / grid, random heap, masonry, blocks, lanes, justified lines) |
-| `features/editor/toolbar/` | `SelectionToolbar`: floating toolbar below the selected photo, text or shape (anchor from `CollageRenderer`, hidden during gestures, crop mode and a drag from the photo stash, only the Swap button in swap mode); actions and movable CDK overlay popovers; the popover buttons of each element kind come from one list (`POPOVER_BUTTONS`); the text and shape popovers start the photo pick mode (see Image fill) |
+| `features/editor/toolbar/` | `SelectionToolbar`: floating toolbar below the selected photo, text or shape (anchor from `CollageRenderer`, hidden during gestures, crop mode and a drag from the photo stash, only the Swap button in swap mode); actions and movable CDK overlay popovers; the popover buttons of each element kind come from one list (`POPOVER_BUTTONS`); the text and shape popovers start the photo pick mode (see [Photo selection](#photo-selection-pick-and-swap-mode)) |
 | `features/editor/photo-panel/`, `text-panel/`, `shape-panel/` | Popover sections of the selection toolbar (photo: border, shadow, adjustments, frame ratio; text: edit, outline; shape: edit, border; the shadow of texts and shapes is `ElementShadowSection` in `fields/`) |
 | `features/editor/settings-panel/` | Collage settings in the left panel, grouped in an accordion (tab "Settings" of the side panel) |
 | `features/editor/sidebar/` | Resize handle, width and layout (beside or over the canvas) of the side panel (see [Photo stash and canvas](#photo-stash-and-canvas), [Touch devices](#touch-devices)) |
@@ -673,10 +673,11 @@ the page.
   width (drag or arrow keys; 320 to 640 px; double-click resets to 400 px). The width is stored in
   localStorage (`collageomat.sidebarWidth`, `sidebar/sidebar-layout.ts`). The first button of the editor toolbar
   hides and shows the panel; this state is not stored. A hidden panel stays in the DOM (`inert`, same size), so
-  the forms and scroll positions stay.
+  the forms and scroll positions stay. A [photo selection](#photo-selection-pick-and-swap-mode) opens the panel.
 - **Stash** (`PhotoStash`, presentational): thumbs of all photos of the collage in import order. A placed photo
   is dimmed and marked; a click selects it on the canvas. Other photos can be dragged. Each photo has one menu
-  button with "Add to canvas" (only if the photo is not placed), "Copy photo" and "Delete photo".
+  button with "Add to canvas" (only if the photo is not placed), "Copy photo" and "Delete photo". This changes
+  during a [photo selection](#photo-selection-pick-and-swap-mode).
 - **Import and upload:** new photos go to the stash only (`EditorStore.addToStash`), and the "Photos" tab opens. The
   canvas does not change, and there is no undo step. The user places the photos (drag, "Add to canvas", or
   re-arrange with "All photos from stash"). A connector import of the same photo again is skipped as already in
@@ -718,6 +719,33 @@ the page.
   fit in the layout go beside the page.
 - **Centre photo** (`center` mode, set as centre, swap): only placed photos count. The setting stays when the
   photo is removed; until it is placed again, the first placed photo (smallest id) is the centre.
+
+### Photo selection (pick and swap mode)
+
+Four functions need a second click on a photo: the photo of the page background, the image fill of a text or of a
+shape (pick mode) and "Swap" (swap mode). The click target is a photo on the canvas or in the stash.
+The mode state is in `editor.page.ts`; the start of one mode ends the other one.
+
+- **Side panel:** the start opens the panel and the tab "Photos". The tab stays at the end. If the start has opened
+  a panel that lies over the canvas (see [Touch devices](#touch-devices)), the end closes it again. The user can
+  close the panel or change the tab; the mode continues.
+- **Stash in the mode:** a bar at the top names the function and has "Cancel". Each photo is one button, also a
+  placed one; drag and photo menus are off. In swap mode the source photo is no target.
+- **Canvas in the mode:** no edits; only a click on a photo counts. In pick mode, texts and shapes do not block the
+  click.
+- **Cancel:** Esc, "Cancel" or a second click on the active button. The mode also ends if the selection changes
+  (e.g. "Add text").
+- **Page background:** "Select photo" (without a background photo) or "Change photo" (beside "Remove image") in the
+  background settings. The start clears the canvas selection. The mode also ends if the background type is no longer
+  "Image" (e.g. undo). "Use as background" in the photo toolbar sets the same photo without a mode.
+- **Image fill:** "Select photo" or "Change photo" in the edit popover of the text or shape; after the selection or
+  cancel, the popover opens again.
+- **Swap:** needs a selected placed photo and a second photo in the collage. With a placed target, the two photos
+  exchange their frames and the source stays selected. With a target from the stash, it takes over the frame, own
+  border and own shadow of the source, with a centred cover crop, and is selected; adjustments, rotation in the
+  frame and mirror are not copied. The source goes to the stash (`props = {}`). If the source is the centre photo,
+  the target becomes the centre photo. One undo step (`EditorStore.swapPhotos`, `swap-frames.ts`).
+- **Availability:** background and image fill need a photo in the collage, placed or not.
 
 ### Pan and zoom
 
@@ -770,7 +798,9 @@ own check, so the desktop does not change:
 
 - **Side panel** (`sidebar/sidebar-layout.ts`): with `pointer: coarse` below 1024 px width, it lies over the canvas and is
   closed at the start; else it is beside the canvas and open. A change of the layout (device turned) sets the start state
-  again. Over the canvas, it is invisible during a drag from the photo stash.
+  again. Over the canvas, it is invisible during a drag from the photo stash. A
+  [photo selection](#photo-selection-pick-and-swap-mode) opens it for the time of the mode; to tap a photo on the
+  canvas, the user may have to close it.
 - **Selection toolbar:** with `pointer: coarse`, a short text below each icon (`@@editor.toolbar.short.*`), at most 7 buttons
   in a row. The `aria-label` keeps the full text.
 - **Gestures with 2 fingers** (`canvas/touch-gestures.ts`, `TouchGestures`; only touch pointers):
@@ -880,7 +910,8 @@ Fills (solid colour or gradient): the colour border, the Polaroid card and the t
 (`GradientSettings`: `kind` `linear`/`radial`, `from`, `to`, `angleDeg` as in CSS). The values that are not
 in use are kept. Missing values = solid colour and the default gradient (linear, white to black, 180°), set
 by `normalizeFill` (from `normalizeBorder` and `normalizeText`): no migration, no backend
-change. The page background has the same `gradient`, but its own `type` (`color`/`gradient`/`image`).
+change. The page background has the same `gradient`, but its own `type` (`color`/`gradient`/`image`; for the
+photo of `image` see [Photo selection](#photo-selection-pick-and-swap-mode)).
 The gradient of the page background, texts and shapes (not of borders) also has a position
 (`PositionedGradientSettings`): `startPercent` and `endPercent` (along the gradient line or the radius, shared
 by both kinds, start at most end) and `xPercent` and `yPercent` (radial, the centre in the area), all 0..100. Missing values = 0,
@@ -934,9 +965,8 @@ Image fill (text letters or a shape as a mask; described here for texts, for sha
 - **No image** (none selected, deleted, still loading): the letters show the solid `color`; `fillType`
   stays `image`.
 - **Image cache:** one `ImageCache` (`canvas/image-cache.ts`) for photo views, page background and texts.
-- **Photo selection:** "Select photo" in the text edit popover starts a pick mode (structure as the swap
-  mode): a click on a photo sets it and opens the popover again; texts do not block the click. Esc or the
-  active toolbar button cancels. A new photo resets zoom and position (opacity and photo blur stay).
+- **Photo selection:** on the canvas or in the stash (see [Photo selection](#photo-selection-pick-and-swap-mode)).
+  A new photo resets zoom and position (opacity and photo blur stay).
 - **Export:** uses the images that the canvas has loaded and loads the missing ones; a fill image that cannot load stops the export (`imageLoad` error).
 - **Delete photo:** `imageFill.photoId` of the texts that use it becomes `null` (no undo step), as for the
   page background.

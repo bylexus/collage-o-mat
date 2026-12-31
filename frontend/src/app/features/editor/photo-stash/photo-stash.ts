@@ -36,6 +36,8 @@ interface StashItem {
   /** Text alternative; the photos have no names, so the position in the stash. */
   label: string;
   selectLabel: string;
+  /** Selection mode: the photo is the one that is to be selected. */
+  pickLabel: string;
   menuLabel: string;
 }
 
@@ -45,6 +47,10 @@ interface StashItem {
  * photos can be dragged out of the stash: the thumb stays in the grid, the owner decides what the
  * drop does. Escape cancels the drag. Each photo has a menu: "Add to canvas" (only if it is not on
  * the canvas), "Copy photo" and "Delete photo". The order never changes.
+ *
+ * Selection mode (`selectionHint` is set): the owner needs a photo. A bar at the top shows the hint
+ * and "Cancel". Each photo, except the excluded one, is one button that emits `pickPhoto`; there
+ * are no menus and no drag.
  */
 @Component({
   selector: 'app-photo-stash',
@@ -68,6 +74,10 @@ export class PhotoStash {
   readonly selectedPhotoId = input<number | null>(null);
   /** A photo is being copied: "Copy photo" is disabled. */
   readonly copying = input(false);
+  /** Text of the selection mode (what the photo is selected for); `null`: no selection mode. */
+  readonly selectionHint = input<string | null>(null);
+  /** Selection mode: this photo cannot be selected; `null` if all can. */
+  readonly excludedPhotoId = input<number | null>(null);
 
   /** Click on a photo that is on the canvas: select it there. */
   readonly selectPhoto = output<number>();
@@ -81,6 +91,10 @@ export class PhotoStash {
   readonly copyPhoto = output<number>();
   /** "Delete photo": delete the photo permanently (the owner asks for confirmation). */
   readonly deletePhoto = output<number>();
+  /** Selection mode: a photo was selected. */
+  readonly pickPhoto = output<number>();
+  /** Selection mode: "Cancel". */
+  readonly cancelSelection = output<void>();
 
   protected readonly dragStartDelay = { touch: TOUCH_DRAG_DELAY_MS, mouse: 0 };
   /**
@@ -103,6 +117,7 @@ export class PhotoStash {
         onCanvas: isPlaced(photo.props),
         label: $localize`:@@editor.stash.photoLabel:Photo ${number}:number:`,
         selectLabel: $localize`:@@editor.stash.selectLabel:Select photo ${number}:number: on the canvas`,
+        pickLabel: $localize`:@@editor.stash.pickLabel:Use photo ${number}:number:`,
         menuLabel: $localize`:@@editor.stash.menuLabel:Actions for photo ${number}:number:`,
       };
     }),

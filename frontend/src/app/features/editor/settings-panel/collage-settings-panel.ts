@@ -38,6 +38,8 @@ export class CollageSettingsPanel {
   readonly photoCount = input<number>(0);
   /** File URL of the bg photo (Background thumbnail); `null` without a bg photo. */
   readonly backgroundImageUrl = input<string | null>(null);
+  /** The background photo is being selected ("Select photo" / "Change photo" is active). */
+  readonly pickingBackground = input(false);
   /** True if at least one photo has an own border (enables "Apply to all photos"). */
   readonly hasBorderOverrides = input(false);
   /** True if at least one photo has an own shadow (enables the shadow "Apply to all photos"). */
@@ -46,6 +48,8 @@ export class CollageSettingsPanel {
   readonly hasPlacedPhotos = input(false);
 
   readonly settingsChange = output<CollageSettings>();
+  /** "Select photo" / "Change photo" of the background: start or cancel the selection. */
+  readonly pickBackground = output<void>();
   /** Settings while a colour is changed in a picker (not committed). */
   readonly settingsPreview = output<CollageSettings>();
   /** "Re-arrange…": open the arrangement settings dialog for this mode. */

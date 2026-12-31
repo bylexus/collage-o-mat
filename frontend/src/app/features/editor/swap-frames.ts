@@ -1,4 +1,4 @@
-// Swap of the frames of two photos. Pure function: no Angular, no DOM.
+// Swap of the frames of two photos, or of a placed photo with one from the stash. Pure functions: no Angular, no DOM.
 import { imageOrientation } from '../../core/models/photo';
 import type { NormalizedRect, PhotoProps } from '../../core/models/photo';
 import { coverCrop, imageAspect } from './geometry/crop';
@@ -19,6 +19,32 @@ interface FramedPhoto {
  */
 export function swapFrames(a: FramedPhoto, b: FramedPhoto): [PhotoProps, PhotoProps] {
   return [inFrameOf(a, b.props), inFrameOf(b, a.props)];
+}
+
+/**
+ * Props of a photo from the stash that replaces the placed photo with the props `placed`: its frame
+ * (centre, size, rotation, z), its own border and shadow (missing or `null` stays so = collage
+ * default), and a maximal cover crop centred on the image. The other values of `placed` belong to
+ * its image (adjustments, image rotation, mirror) and are not copied.
+ */
+export function takeOverFrame(placed: PhotoProps, image: ImageSize): PhotoProps {
+  const { cxMm, cyMm, widthMm, heightMm, rotationDeg, z, border, shadow } = placed;
+  return {
+    cxMm,
+    cyMm,
+    widthMm,
+    heightMm,
+    rotationDeg,
+    z,
+    crop: coverCrop(
+      imageAspect(image.widthPx, image.heightPx),
+      widthMm / heightMm,
+      { x: 0.5, y: 0.5 },
+      0,
+    ),
+    ...(border !== undefined && { border }),
+    ...(shadow !== undefined && { shadow }),
+  };
 }
 
 /**

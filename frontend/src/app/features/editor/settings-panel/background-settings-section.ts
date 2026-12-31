@@ -19,7 +19,8 @@ import { SliderField } from '../fields/slider-field';
 
 /**
  * Page background (type with its fields). Emits each valid change, and a preview while a colour is
- * changed in a picker or a slider moves.
+ * changed in a picker or a slider moves. The bg photo is selected on the page or in the stash:
+ * `pickPhoto` asks the owner for it.
  */
 @Component({
   selector: 'app-background-settings-section',
@@ -63,15 +64,44 @@ import { SliderField } from '../fields/slider-field';
         @if (backgroundImageUrl(); as url) {
           <div class="background-image-row">
             <img class="background-thumbnail" [src]="url" alt="" />
-            <button matButton="outlined" type="button" (click)="removeImage()">
-              <mat-icon>hide_image</mat-icon>
-              <span i18n="@@editor.settings.backgroundImageRemove">Remove image</span>
-            </button>
+            <div class="background-image-actions">
+              <button
+                [matButton]="picking() ? 'tonal' : 'outlined'"
+                type="button"
+                [attr.aria-pressed]="picking()"
+                (click)="pickPhoto.emit()"
+              >
+                <mat-icon>image</mat-icon>
+                <span i18n="@@editor.imageFill.change">Change photo</span>
+              </button>
+              <button matButton="outlined" type="button" (click)="removeImage()">
+                <mat-icon>hide_image</mat-icon>
+                <span i18n="@@editor.settings.backgroundImageRemove">Remove image</span>
+              </button>
+            </div>
           </div>
         } @else {
-          <p class="settings-note" i18n="@@editor.settings.backgroundImageHint">
-            Select a photo on the page and click "Use as background".
-          </p>
+          @if (canPickPhoto()) {
+            <p class="settings-note" i18n="@@editor.settings.backgroundImagePickHint">
+              Click "Select photo", or select a photo on the page and click "Use as background".
+            </p>
+          }
+          <button
+            [matButton]="picking() ? 'tonal' : 'outlined'"
+            type="button"
+            class="background-select-button"
+            [disabled]="!canPickPhoto()"
+            [attr.aria-pressed]="picking()"
+            (click)="pickPhoto.emit()"
+          >
+            <mat-icon>image</mat-icon>
+            <span i18n="@@editor.imageFill.select">Select photo</span>
+          </button>
+          @if (!canPickPhoto()) {
+            <p class="settings-note" i18n="@@editor.imageFill.noCollagePhoto">
+              To select a photo, the collage must have at least one photo.
+            </p>
+          }
         }
         <app-color-field
           [control]="bg.overlayColor"
@@ -117,12 +147,30 @@ import { SliderField } from '../fields/slider-field';
       object-fit: cover;
       border-radius: var(--mat-sys-corner-small);
     }
+
+    /* Below each other: fits beside the thumbnail also in a narrow side panel. */
+    .background-image-actions {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 8px;
+    }
+
+    .background-select-button {
+      align-self: flex-start;
+    }
   `,
 })
 export class BackgroundSettingsSection {
   readonly background = input.required<BackgroundSettings>();
   /** Display unit of the lengths with the collage DPI. */
   readonly lengthUnit = input.required<LengthUnit>();
+  /** A photo can be selected (else "Select photo" is disabled with a hint). */
+  readonly canPickPhoto = input(false);
+  /** The photo is being selected: "Select photo" / "Change photo" is active. */
+  readonly picking = input(false);
+  /** "Select photo" / "Change photo": start the selection of the bg photo, or cancel it. */
+  readonly pickPhoto = output<void>();
   /** File URL of the bg photo (thumbnail); `null` without a bg photo (the hint is shown). */
   readonly backgroundImageUrl = input<string | null>(null);
   /** The whole background with the changed values (values of other types stay). */
@@ -181,10 +229,14 @@ export class BackgroundSettingsSection {
     });
   }
 
-  /** Emits the background of the form; an invalid angle is marked and nothing is emitted. */
+  /**
+   * Emits the background of the form. Linear gradient with an invalid angle: the angle is marked and
+   * nothing is emitted; the other fills do not show the angle and keep the one of the input.
+   */
   protected commitBackground(change: Partial<BackgroundSettings> = {}): void {
-    const { angleDeg } = this.form.controls.gradient.controls;
-    if (angleDeg.invalid) {
+    const { type, gradient } = this.form.controls;
+    const { kind, angleDeg } = gradient.controls;
+    if (type.value === 'gradient' && kind.value === 'linear' && angleDeg.invalid) {
       angleDeg.markAsTouched();
       return;
     }

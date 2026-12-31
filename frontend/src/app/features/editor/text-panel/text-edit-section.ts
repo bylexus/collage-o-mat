@@ -44,7 +44,8 @@ interface TextEditFormValue extends ElementFillFormValue {
  * Text, font, size, fill (solid colour, gradient or image), bold/italic, alignment and the blur
  * behind the transparent text (frosted glass; the slider shows only while the fill or the outline
  * colour is not opaque) of the selected text (presentational). The photo of an image fill is
- * selected on the page: `pickPhoto` asks the owner for it, after the pending edits are committed.
+ * selected on the page or in the stash: `pickPhoto` asks the owner for it, after the pending edits
+ * are committed.
  * Every edit emits `preview` with the full new props (only if all values are valid); a committed
  * edit (field loses focus, picker closes, select/toggle changes, Escape) emits `propsChange`. The
  * props are built from the committed `text` input, so the other text sections keep their values.
@@ -84,7 +85,7 @@ export class TextEditSection {
   /** Props while the text is edited (not committed). */
   readonly preview = output<TextProps>();
   readonly propsChange = output<TextProps>();
-  /** "Select photo" / "Change photo": the fill photo is to be selected on the page. */
+  /** "Select photo" / "Change photo": the fill photo is to be selected. */
   readonly pickPhoto = output<void>();
 
   protected readonly limits = TEXT_LIMITS;

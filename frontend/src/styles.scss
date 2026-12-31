@@ -36,3 +36,15 @@ body {
   margin: 0;
   height: 100%;
 }
+
+// WebKit of macOS 27.3 (desktop app, Safari) gives a grid row of `0fr` the height of its content, so a
+// closed expansion panel of Angular Material (22.2) keeps its empty space. An explicit minimum of 0
+// corrects this; both states need it, else the row height is not animated. The print rules of
+// Material stay valid (they use `height`).
+.mat-accordion .mat-expansion-panel > .mat-expansion-panel-content-wrapper {
+  grid-template-rows: minmax(0, 0fr);
+}
+
+.mat-accordion .mat-expansion-panel.mat-expanded > .mat-expansion-panel-content-wrapper {
+  grid-template-rows: minmax(0, 1fr);
+}
