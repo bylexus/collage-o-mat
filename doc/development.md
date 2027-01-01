@@ -154,6 +154,9 @@ After a change of desktop code (`backend/cmd/collageomat-desktop`), also run the
 
 Then give the developer concrete manual test steps (URLs, clicks, expected results).
 
+GitHub Actions runs `make install` and `make test` on each push to a branch (`.github/workflows/test.yml`, Ubuntu VM).
+Keep its Node version equal to `docker/Dockerfile.dev`; the Go version comes from `backend/go.mod`.
+
 ### Backend tests
 
 `make test-backend` runs `go test -race ./...` in `backend/`, in the dev container or on a host with Go and a C compiler
