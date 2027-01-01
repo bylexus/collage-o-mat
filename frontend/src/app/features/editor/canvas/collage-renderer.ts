@@ -6,7 +6,10 @@ import type { PhotoProps } from '../../../core/models/photo';
 import type { ShapeProps } from '../../../core/models/shape';
 import type { TextProps } from '../../../core/models/text';
 import { photoArea } from '../border-geometry';
-import { snapRectDelta } from '../geometry/snap-grid';
+import { boxEdges, joinEdges, rectEdges } from '../geometry/object-edges';
+import type { ObjectEdges } from '../geometry/object-edges';
+import { snapRectDelta, withObjectEdges } from '../geometry/snap-grid';
+import type { SnapTargets } from '../geometry/snap-grid';
 import { applyFrameBox, FrameBox } from '../geometry/transform';
 import { draggedHelperLinePositionMm, helperLineTargetsMm } from '../helper-lines/helper-lines';
 import { effectiveBorder } from '../photo-border';
@@ -55,6 +58,7 @@ import { TextView } from './text-view';
 import { ElementGesture, TouchGestures } from './touch-gestures';
 import { ViewLayer } from './view-layer';
 import { ViewMotion } from './view-motion';
+import { pageRect } from '../geometry/rect';
 import type { Point, Rect } from '../geometry/rect';
 import { areaBounds, boxContains, frameBounds, unionRects } from './viewport';
 import { sameData } from '../../../shared/helpers';
@@ -125,14 +129,17 @@ interface RendererCallbacks {
  *   or shape rotates it around its centre (snaps as the rotation handle; not in crop, swap and pick
  *   mode).
  * - `PhotoTransformer`: handles on the selected photo (rotate, resize; a resize snaps to the
- *   scene's snap grid and helper lines near them; with `snapToPhoto` the helper lines take the
- *   edges of the photo area).
+ *   scene's snap grid and helper lines and, with `snapToObjects`, to the edges of the other elements
+ *   and the page near them; with `snapToPhoto` the helper lines and with `objectsSnapToPhoto` the
+ *   object edges take the edges of the photo area).
  * - `TextTransformer`: handles on the selected text (rotate, box width).
  * - `ShapeTransformer`: handles on the selected shape (rotate, resize; as for photos).
  * - `PhotoView` / `TextView` / `ShapeView` drag events: move (an unselected element is selected first); a
- *   bounding-box edge or centre near a helper line, or else an edge near a line of the snap grid,
- *   snaps to it at each step (Alt/Option held: free move). With `Scene.snapToPhoto` the helper
- *   lines take the bounding box of a photo's area inside the border; the grid takes the frame.
+ *   bounding-box edge or centre near a helper line or (with `Scene.snapToObjects`) an edge near an
+ *   edge of another element or the page, or else an edge near a line of the snap grid, snaps to it
+ *   at each step (Alt/Option held: free move). With `Scene.snapToPhoto` the helper lines and
+ *   with `Scene.objectsSnapToPhoto` the object edges take a photo's area inside the border; the grid
+ *   takes the frame.
  * - `CropMode`: double-click a photo to pan/zoom the image inside its frame (also with 2 fingers).
  * - Double-click a text: `onTextEditRequest`; a shape: `onShapeEditRequest`.
  * - Helper lines (`HelperLinesView`): above all elements, below the handles; they follow
@@ -204,6 +211,11 @@ export class CollageRenderer {
   private pickMode = false;
   /** A drag, rotate or resize of the selected element runs (the toolbar is hidden). */
   private elementGesture = false;
+  /**
+   * Edges of the page and of all elements but the active one, from the start of a drag or transform
+   * to its end; `null` without a gesture or if the scene does not snap to objects.
+   */
+  private objectEdges: ObjectEdges | null = null;
   /** Last reported toolbar anchor. */
   private toolbarAnchor: SelectionToolbarAnchor | null = null;
   /** Last reported anchor of the selected helper line. */
@@ -249,7 +261,10 @@ export class CollageRenderer {
     });
     // Rotation and resize with the handles (the same for all kinds).
     const transforms: TransformCallbacks = {
-      onTransformStart: (view) => this.elementMotion.begin(view),
+      onTransformStart: (view) => {
+        this.elementMotion.begin(view);
+        this.setObjectEdges(this.objectEdgesFor(view));
+      },
       onTransform: (view, box, keepAspect) => {
         this.startElementGesture();
         this.previewBox(view, box, keepAspect);
@@ -304,9 +319,8 @@ export class CollageRenderer {
   /** Updates all that shows the scene. The changes of the page are reported to the layer. */
   private syncScene(scene: Scene, previousPhotoId: number | null): void {
     this.syncBackground(scene);
-    this.transformer.setSnapTargets(scene.snapTargets);
-    this.transformer.setSnapToPhoto(scene.snapToPhoto);
-    this.shapeTransformer.setSnapTargets(scene.snapTargets);
+    this.updateSnapTargets();
+    this.transformer.setSnapToPhoto(scene.snapToPhoto, scene.objectsSnapToPhoto);
     this.syncPhotos(scene);
     this.syncTexts(scene);
     this.syncShapes(scene);
@@ -505,6 +519,48 @@ export class CollageRenderer {
       ...this.texts.views.map((view) => frameBounds(view.frameBox())),
       ...scene.shapes.map((shape) => frameBounds(shape.props)),
     ];
+  }
+
+  /** What a moved or resized element snaps to now; `null`: nothing. */
+  private get snapTargets(): SnapTargets | null {
+    const targets = this.scene?.snapTargets ?? null;
+    return this.objectEdges ? withObjectEdges(targets, this.objectEdges) : targets;
+  }
+
+  /** Gives the current snap targets to the resize handles (also in a gesture). */
+  private updateSnapTargets(): void {
+    const targets = this.snapTargets;
+    this.transformer.setSnapTargets(targets);
+    this.shapeTransformer.setSnapTargets(targets);
+  }
+
+  private setObjectEdges(edges: ObjectEdges | null): void {
+    this.objectEdges = edges;
+    this.updateSnapTargets();
+  }
+
+  /**
+   * The edges the active element can snap to: of the page and of all other elements, or `null` if the
+   * scene does not snap to objects.
+   */
+  private objectEdgesFor(active: ElementView): ObjectEdges | null {
+    const scene = this.scene;
+    if (!scene?.snapToObjects) {
+      return null;
+    }
+    const others = this.allSets.flatMap((set) => set.views).filter((view) => view !== active);
+    return joinEdges([
+      rectEdges(pageRect(scene.page)),
+      ...others.map((view) => this.edgesOf(view, scene)),
+    ]);
+  }
+
+  /** The edges of an element as it is drawn; with `Scene.objectsSnapToPhoto` those of a photo's area. */
+  private edgesOf(view: ElementView, scene: Scene): ObjectEdges {
+    const box = view.frameBox();
+    return scene.objectsSnapToPhoto && view instanceof PhotoView
+      ? boxEdges(box, view.photoArea(box.widthMm, box.heightMm))
+      : boxEdges(box);
   }
 
   /** The snap distance (mm) at the current zoom. */
@@ -840,10 +896,11 @@ export class CollageRenderer {
 
   /**
    * The drag, rotate or resize has ended (the element shows its new geometry): draws all and shows
-   * the toolbar again.
+   * the toolbar again. The object edges are no snap targets any more.
    */
   private endElementGesture(): void {
     this.elementMotion.end();
+    this.setObjectEdges(null);
     this.elementGesture = false;
     this.updateToolbarAnchor();
   }
@@ -1058,22 +1115,24 @@ export class CollageRenderer {
   private onDragStart(view: ElementView): void {
     view.beginGesture();
     this.elementMotion.begin(view);
+    this.setObjectEdges(this.objectEdgesFor(view));
     this.startElementGesture();
     this.select(view.selection);
   }
 
   /**
    * One step of an element move: shifts the group so that per axis the nearest bounding-box
-   * edge or centre lies on a helper line, or else the nearer edge on the snap grid, if that line is
-   * within `SNAP_DISTANCE_PX` (at the current zoom). Free move on an axis without such a line, or
-   * when Alt/Option is held. The grid takes the frame bounds; with `Scene.snapToPhoto` the helper
-   * lines take the bounds of a photo's area inside the border.
+   * edge or centre lies on a helper line or the nearest edge (rotated: corner) on an object edge, or
+   * else the nearer edge on the snap grid, if that target is within `SNAP_DISTANCE_PX` (at the
+   * current zoom). Free move on an axis without such a target, or when Alt/Option is held. The grid
+   * takes the frame bounds; with `Scene.snapToPhoto` the helper lines and with
+   * `Scene.objectsSnapToPhoto` the object edges take a photo's area inside the border.
    * Konva sets the drag position again from the pointer at the next step, so the shift does not add
    * up; the position of the last step is the one `dragend` commits.
    */
   private snapMove(view: ElementView, event: Event | undefined): void {
     const scene = this.scene;
-    const targets = scene?.snapTargets ?? null;
+    const targets = this.snapTargets;
     if (!scene || !targets || isAltPressed(event)) {
       return;
     }
@@ -1083,7 +1142,13 @@ export class CollageRenderer {
       scene.snapToPhoto && view instanceof PhotoView
         ? areaBounds(box, view.photoArea(box.widthMm, box.heightMm))
         : gridRect;
-    const { dx, dy } = snapRectDelta(lineRect, gridRect, targets, this.snapToleranceMm());
+    const { dx, dy } = snapRectDelta(
+      lineRect,
+      gridRect,
+      this.edgesOf(view, scene),
+      targets,
+      this.snapToleranceMm(),
+    );
     if (dx !== 0 || dy !== 0) {
       view.group.move({ x: dx, y: dy });
     }

@@ -157,7 +157,7 @@
       type="button"
       cdkOverlayOrigin
       #snapGridOrigin="cdkOverlayOrigin"
-      [class.toolbar-active]="snapGridEnabled()"
+      [class.toolbar-active]="snappingEnabled()"
       aria-haspopup="dialog"
       [attr.aria-expanded]="snapGridOpen()"
       (click)="toggleSnapGrid()"

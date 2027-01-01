@@ -640,7 +640,7 @@ Angular i18n (`i18n="@@<feature>.<key>"`, `$localize`). One bundle; the translat
 | `features/editor/sidebar/` | Resize handle, width and layout (beside or over the canvas) of the side panel (see [Photo stash and canvas](#photo-stash-and-canvas), [Touch devices](#touch-devices)) |
 | `features/editor/photo-stash/` | `PhotoStash` (tab "Photos" of the side panel), see [Photo stash and canvas](#photo-stash-and-canvas) |
 | `features/editor/fields/` | Shared form fields (colour, opacity, `FillSelect`, `GradientFields`, backdrop blur (`BackdropBlurField`), `SliderField` (label + slider), number, `BorderFields` + `borderFormGroup`, `ShadowFields`) and the parts that the text and shape sections share: `bindElementForm` (`element-form.ts`: preview, commit and reset of a section form), `ElementFillFields`, `ElementShadowSection`; limits of the numeric fields: `limits.ts` |
-| `features/editor/geometry/` | Pure math: crop, units (mm/pt/px), gradients, snap grid, frame ratio |
+| `features/editor/geometry/` | Pure math: crop, units (mm/pt/px), gradients, snapping (grid, helper lines, object edges), frame ratio |
 | `features/editor/import/`, `upload/` | Connector import dialogs, local file upload. The editor toolbar "Import" button opens a `mat-menu` that lists the user's connectors (name + type; loaded with `ConnectorApi.list()` each time the menu opens; "Add a connector" links to the connector settings if there is none). An entry opens the dialog of the connector's type with that connector (`ImportDialogData.connector`): Immich (`import-dialog.*`: albums) or Synology (`synology-import-dialog.*`: tabs "Albums" / "Folders" / "Shared with me" / "Shared Space"; "Shared Space" is shown only if `SynologyApi.sharedSpace` returns `available: true` (checked when the dialog opens; on an error the tab is shown); folder navigation with breadcrumb, one trail per space (Personal Space, Shared Space)) or Google Photos (`google-photos-import-dialog.*`:
 phases `start` ("Open Google Photos"), `waiting` (spinner, Cancel; popup opened synchronously on the
 click, polls the pick with `pollIntervalMs` until `done`/`error`/Cancel; the popup is not touched after its
@@ -887,9 +887,28 @@ and for own borders. `borderLayout` calculates two radii:
   rectangular. A click on a cut-off corner goes to the element below.
 - **Resize gesture:** the corners stretch during the drag and are correct after the release.
 
-Helper lines and the photo border: `settings.helperLines.snapToPhoto` (default `false`, checkbox in the helper
+Snapping: a move or resize by hand snaps to the snap grid (`settings.snapGrid.enabled`, cell `sizeMm`), to the
+helper lines and, with `settings.snapGrid.snapToObjects`, to other objects. Both switches are in the
+"Snapping" menu of the toolbar, are independent of each other and are `false` by default (also for collages saved
+without them). The toolbar button is highlighted if one of them is on; its icon shows the grid only. The snap
+distance is 8 screen px; `Alt` / `Option` = no snap.
+
+- **Object targets:** the edges of all other placed photos, texts and shapes and the 4 page edges. Only edges snap
+  to edges (the centre of a moved element snaps to helper lines only). For shapes and masks that are not
+  rectangular, the edges of the frame (selection box) count.
+- **Reach:** the real edge only, not an infinite line: two edges snap if their positions are within the snap
+  distance and their lengths overlap or are at most the snap distance apart. So elements side by side with a gap
+  do not align. There is no guide line.
+- **Rotated elements** (not a multiple of 90°): their 4 corners snap, as moved element and as target; no resize
+  snap. Grid and helper lines use their bounding box.
+- **Priority** (per axis): the nearest of helper line and object edge; the grid only if there is neither.
+
+Snapping and the photo border: `settings.helperLines.snapToPhoto` (default `false`, checkbox in the helper
 lines menu) makes photos snap to helper lines with the edge of the visible photo inside the border instead of
-the outer border edge (move, resize and drag of a line to a photo). The snap grid always uses the outer border.
+the outer border edge (move, resize and drag of a line to a photo). `settings.snapGrid.objectsSnapToPhoto`
+(default `false`, toggle below "Snap to objects" in the "Snapping" menu) does the same for object snapping, for the
+moved or resized photo and for the target photos. The two settings are independent. The snap grid always uses the
+outer border.
 
 Frame ratio: the user can give the frame of one photo (popover of the selection toolbar) or of all placed
 photos (settings panel, "Apply to all photos") a ratio: Original, a preset (1:1, 2:3, 3:4, 4:5, 16:9,

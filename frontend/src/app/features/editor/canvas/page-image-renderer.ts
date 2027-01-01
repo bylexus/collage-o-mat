@@ -148,6 +148,8 @@ function exportScene(content: ExportContent): Scene {
     shapes: sceneShapes(content.shapes, content.photos, content.collageId),
     selection: null,
     snapTargets: null,
+    snapToObjects: false,
+    objectsSnapToPhoto: false,
     snapToPhoto: false,
     helperLines: [],
   };

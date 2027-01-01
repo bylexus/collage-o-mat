@@ -235,7 +235,7 @@ export class EditorPage {
   protected readonly addTextLabel = $localize`:@@editor.text.addButton:Add text`;
   protected readonly addShapeLabel = $localize`:@@editor.shape.addButton:Add shape`;
   protected readonly importLabel = $localize`:@@editor.importMenu.button:Import`;
-  protected readonly snapGridLabel = $localize`:@@editor.snapGrid.button:Snap grid`;
+  protected readonly snapGridLabel = $localize`:@@editor.snapGrid.button:Snapping`;
   protected readonly helperLinesLabel = $localize`:@@editor.helperLines.button:Helper lines`;
   protected readonly uploadLabel = $localize`:@@editor.uploadButton:Upload from computer`;
   /** `accept` of the hidden file input. */
@@ -259,11 +259,15 @@ export class EditorPage {
     return $localize`:@@editor.upload.progress:Uploading ${done}:done: / ${total}:total:`;
   });
 
-  /** The snap grid popover is open. */
+  /** The snapping popover is open. */
   protected readonly snapGridOpen = signal(false);
-  /** The committed snap grid is on (the toolbar button is highlighted). */
+  /** The committed snap grid is on (icon of the snapping button). */
   protected readonly snapGridEnabled = computed(
     () => this.store.settings()?.snapGrid.enabled ?? false,
+  );
+  /** The snap grid or object snapping is on (the snapping button is highlighted). */
+  protected readonly snappingEnabled = computed(
+    () => this.snapGridEnabled() || (this.store.settings()?.snapGrid.snapToObjects ?? false),
   );
   /** Below the button, left-aligned to it; right-aligned or above it if there is no space. */
   protected readonly snapGridPositions: ConnectedPosition[] = [
@@ -691,7 +695,7 @@ export class EditorPage {
     this.snapGridOpen.set(false);
   }
 
-  /** Saves a snap grid change of the popover (one undo step). */
+  /** Saves a change of the snapping popover (one undo step). */
   protected updateSnapGrid(snapGrid: SnapGridSettings): void {
     const settings = this.store.settings();
     if (settings) {

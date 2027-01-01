@@ -2,13 +2,13 @@
 import type Konva from 'konva/lib/Core';
 import type { Box } from 'konva/lib/shapes/Transformer';
 import {
-  FrameArea,
   isEdgeAnchor,
   isResizeAnchor,
   minSizeBox,
-  ratioFrameArea,
+  FULL_FRAME,
   ratioResizeBox,
   restoreSideBox,
+  SnapAreas,
   snapResizeBox,
 } from '../geometry/resize-box';
 import type { SnapTargets } from '../geometry/snap-grid';
@@ -28,12 +28,13 @@ import { SelectionTransformer } from './selection-transformer';
  * (see `ratioResizeBox`). A change of the keys has an effect at the next pointer move; without the
  * key again, the gesture continues as if it had not been held.
  *
- * With snap targets (`setSnapTargets`: snap grid, helper lines) a resize snaps for frames rotated by
- * a multiple of 90°, only for a moved edge within `SNAP_DISTANCE_PX` of a line (at the current zoom);
- * a helper line wins over a grid line. A corner handle snaps both moved edges, each to its own line;
- * with a fixed aspect only one of them (see `snapResizeRect`), the other side follows. The opposite
- * edge or corner stays. A subclass can give an area inside the frame that snaps to the helper lines
- * in place of the frame (`lineSnapArea`); the grid always takes the frame edge.
+ * With snap targets (`setSnapTargets`: snap grid, helper lines, object edges) a resize snaps for
+ * frames rotated by a multiple of 90°, only for a moved edge within `SNAP_DISTANCE_PX` of a target (at
+ * the current zoom); the nearest helper line or object edge wins over a grid line. A corner handle
+ * snaps both moved edges, each to its own target; with a fixed aspect only one of them (see
+ * `snapResizeRect`), the other side follows. The opposite edge or corner stays. A subclass can give
+ * areas inside the frame that snap to the helper lines or the object edges in place of the frame
+ * (`snapAreas`); the grid always takes the frame edge.
  */
 export abstract class FrameTransformer<V extends ElementView> extends SelectionTransformer<V> {
   /** The frame before the running transform (mm). */
@@ -55,9 +56,12 @@ export abstract class FrameTransformer<V extends ElementView> extends SelectionT
   /** Width / height of the regular form of the element. */
   protected abstract regularRatio(view: V): number;
 
-  /** Hook: the area of the frame that snaps to the helper lines; `null` (default): the full frame. */
-  protected lineSnapArea(_view: V): FrameArea | null {
-    return null;
+  /**
+   * Hook: the areas of the frame that snap to the helper lines and to the object edges (default: the
+   * full frame).
+   */
+  protected snapAreas(_view: V): SnapAreas {
+    return FULL_FRAME;
   }
 
   protected override transformStarted(view: V): void {
@@ -107,15 +111,14 @@ export abstract class FrameTransformer<V extends ElementView> extends SelectionT
     }
     const scale = layer.getAbsoluteScale().x;
     const origin = layer.getAbsoluteTransform().point({ x: 0, y: 0 });
-    const area = this.view ? this.lineSnapArea(this.view) : null;
     return snapResizeBox(
       box,
       anchor,
-      ratio !== null,
+      ratio,
       this.snapTargets,
       SNAP_DISTANCE_PX / scale,
       { scale, x: origin.x, y: origin.y },
-      area && ratio !== null && isEdgeAnchor(anchor) ? ratioFrameArea(area, anchor, ratio) : area,
+      this.view ? this.snapAreas(this.view) : FULL_FRAME,
     );
   }
 

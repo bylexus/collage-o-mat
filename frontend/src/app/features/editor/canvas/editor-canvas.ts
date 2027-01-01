@@ -299,6 +299,8 @@ export class EditorCanvas {
       shapes: sceneShapes(this.shapes(), this.photos(), collageId),
       selection: this.selection(),
       snapTargets: snapTargetsOf(settings),
+      snapToObjects: settings.snapGrid.snapToObjects,
+      objectsSnapToPhoto: settings.snapGrid.objectsSnapToPhoto,
       snapToPhoto: settings.helperLines.snapToPhoto,
       helperLines: settings.helperLines.enabled ? settings.helperLines.lines : [],
     };

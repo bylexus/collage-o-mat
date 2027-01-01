@@ -236,13 +236,23 @@ export interface BlocksSettings {
 }
 
 /**
- * Invisible snap grid for moving and resizing elements by hand (not related to the "grid"
- * arrangement mode). Lines start at the margin of the active arrangement mode.
+ * Snapping for moving and resizing elements by hand: an invisible snap grid (not related to the
+ * "grid" arrangement mode; lines start at the margin of the active arrangement mode) and, on its
+ * own, object snapping.
  */
 export interface SnapGridSettings {
+  /** The grid is on. */
   enabled: boolean;
   /** Side of a square grid cell. */
   sizeMm: number;
+  /** Elements snap to the edges of the other elements and of the page. */
+  snapToObjects: boolean;
+  /**
+   * Object snapping takes the edge of the visible photo inside the border (true) or the outer border
+   * edge (false), for the moved photo and the target photos. Independent of
+   * `HelperLinesSettings.snapToPhoto`.
+   */
+  objectsSnapToPhoto: boolean;
 }
 
 export type HelperLineOrientation = 'vertical' | 'horizontal';
@@ -621,8 +631,8 @@ export function defaultImageFill(): ImageFillSettings {
  * grid and center mode in import order (random order off), center mode with the blocks layout
  * (grid layout: one line per area), heap mode with the whole image,
  * 120 % coverage, ±20 % size, ±15° rotation, masonry mode in rows with an automatic line count
- * (random order off), blocks mode with all photos (random order off), snap grid off (5 mm), no
- * helper lines (switch off), lengths shown in mm.
+ * (random order off), blocks mode with all photos (random order off), snap grid off (5 mm),
+ * object snapping off, no helper lines (switch off), lengths shown in mm.
  */
 export function defaultCollageSettings(): CollageSettings {
   return {
@@ -687,7 +697,7 @@ export function defaultCollageSettings(): CollageSettings {
     },
     masonry: { direction: 'rows', count: null, gapMm: 5, marginMm: 10, randomOrder: false },
     blocks: { count: null, gapMm: 5, marginMm: 10, randomOrder: false },
-    snapGrid: { enabled: false, sizeMm: 5 },
+    snapGrid: { enabled: false, sizeMm: 5, snapToObjects: false, objectsSnapToPhoto: false },
     helperLines: { enabled: false, lines: [], snapToPhoto: false },
     displayUnit: 'mm',
   };
@@ -955,6 +965,8 @@ function normalizeSnapGrid(raw: unknown, defaults: SnapGridSettings): SnapGridSe
   return {
     enabled: booleanOr(source['enabled'], defaults.enabled),
     sizeMm: numberOr(source['sizeMm'], defaults.sizeMm),
+    snapToObjects: booleanOr(source['snapToObjects'], defaults.snapToObjects),
+    objectsSnapToPhoto: booleanOr(source['objectsSnapToPhoto'], defaults.objectsSnapToPhoto),
   };
 }
 

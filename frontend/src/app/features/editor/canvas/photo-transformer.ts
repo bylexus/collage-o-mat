@@ -1,5 +1,5 @@
 // Selection handles (rotate, resize) of the selected photo. Plain class without Angular.
-import type { FrameArea } from '../geometry/resize-box';
+import type { FrameArea, SnapAreas } from '../geometry/resize-box';
 import { FrameTransformer } from './frame-transformer';
 import type { PhotoView } from './photo-view';
 import type { PressGestureTracker } from './press-gesture';
@@ -14,27 +14,33 @@ const ASPECT_TOLERANCE = 1e-6;
 
 /**
  * Handles on the selected photo (see `FrameTransformer`): all eight resize handles; the regular form
- * is a square frame. Resizing snaps to the snap targets: the frame edge or, for the helper lines with
- * `setSnapToPhoto`, the edge of the photo inside the border.
+ * is a square frame. Resizing snaps to the snap targets: the frame edge or, for the helper lines or
+ * the object edges with `setSnapToPhoto`, the edge of the photo inside the border.
  */
 export class PhotoTransformer extends FrameTransformer<PhotoView> {
-  private snapToPhoto = false;
+  private linesSnapToPhoto = false;
+  private objectsSnapToPhoto = false;
 
   constructor(layer: ViewLayer, gestures: PressGestureTracker, callbacks: TransformCallbacks) {
     super(layer, gestures, callbacks, { minSizeMm: MIN_FRAME_SIZE_MM });
   }
 
-  /** True: the photo inside the border snaps to the helper lines; false: the frame. */
-  setSnapToPhoto(on: boolean): void {
-    this.snapToPhoto = on;
+  /** What snaps to the helper lines and to the object edges: true = the photo inside the border, false = the frame. */
+  setSnapToPhoto(lines: boolean, objects: boolean): void {
+    this.linesSnapToPhoto = lines;
+    this.objectsSnapToPhoto = objects;
   }
 
   protected override regularRatio(): number {
     return 1;
   }
 
-  protected override lineSnapArea(view: PhotoView): FrameArea | null {
-    return this.snapToPhoto ? (widthMm, heightMm) => view.photoArea(widthMm, heightMm) : null;
+  protected override snapAreas(view: PhotoView): SnapAreas {
+    const photo: FrameArea = (widthMm, heightMm) => view.photoArea(widthMm, heightMm);
+    return {
+      lines: this.linesSnapToPhoto ? photo : null,
+      objects: this.objectsSnapToPhoto ? photo : null,
+    };
   }
 
   protected override keepsAspect(view: PhotoView): boolean {

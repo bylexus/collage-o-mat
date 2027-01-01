@@ -70,10 +70,20 @@ export interface Scene {
   shapes: readonly SceneShape[];
   selection: EditorSelection;
   /**
-   * Snap grid and helper lines for moving and resizing elements by hand; `null` = free (both off or
-   * no lines, or a static scene).
+   * Snap grid and helper lines for moving and resizing elements by hand; `null` = none (both off or
+   * no lines, or a static scene). The renderer adds the object edges in a gesture.
    */
   snapTargets: SnapTargets | null;
+  /**
+   * Moved and resized elements snap to the edges of the other elements and of the page. False for a
+   * static scene.
+   */
+  snapToObjects: boolean;
+  /**
+   * Object snapping uses the photo area (inside the border), not the frame: for a moved or resized
+   * photo and for the photos that are targets. False for a static scene.
+   */
+  objectsSnapToPhoto: boolean;
   /**
    * Helper lines snap photos with the edges and the centre of the photo area (inside the border),
    * not of the frame. The snap grid always uses the frame. False for a static scene.
