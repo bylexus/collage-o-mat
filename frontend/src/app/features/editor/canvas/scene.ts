@@ -71,12 +71,13 @@ export interface Scene {
   selection: EditorSelection;
   /**
    * Snap grid and helper lines for moving and resizing elements by hand; `null` = none (both off or
-   * no lines, or a static scene). The renderer adds the object edges in a gesture.
+   * no lines, or a static scene). The renderer adds the edges and centres of the
+   * objects in a gesture.
    */
   snapTargets: SnapTargets | null;
   /**
-   * Moved and resized elements snap to the edges of the other elements and of the page. False for a
-   * static scene.
+   * Moved and resized elements snap to the edges of the other elements and of the page, the centre
+   * of a moved one to their edges and centres. False for a static scene.
    */
   snapToObjects: boolean;
   /**

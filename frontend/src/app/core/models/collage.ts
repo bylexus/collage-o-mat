@@ -245,7 +245,7 @@ export interface SnapGridSettings {
   enabled: boolean;
   /** Side of a square grid cell. */
   sizeMm: number;
-  /** Elements snap to the edges of the other elements and of the page. */
+  /** Elements snap to the edges and, in a move, to the centres of the other elements and of the page. */
   snapToObjects: boolean;
   /**
    * Object snapping takes the edge of the visible photo inside the border (true) or the outer border

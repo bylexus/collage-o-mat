@@ -328,6 +328,11 @@ export class EditorCanvas {
     return this.element.contains(target) ? (this.renderer()?.clientToPage(client) ?? null) : null;
   }
 
+  /** Page position (mm) of the centre of the visible canvas area; `null` if there is no view yet. */
+  viewCentre(): Point | null {
+    return this.renderer()?.viewCentre() ?? null;
+  }
+
   /**
    * Length in page mm of a length in screen px at the current zoom; `null` before the renderer
    * exists.

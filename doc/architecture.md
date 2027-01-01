@@ -893,15 +893,19 @@ helper lines and, with `settings.snapGrid.snapToObjects`, to other objects. Both
 without them). The toolbar button is highlighted if one of them is on; its icon shows the grid only. The snap
 distance is 8 screen px; `Alt` / `Option` = no snap.
 
-- **Object targets:** the edges of all other placed photos, texts and shapes and the 4 page edges. Only edges snap
-  to edges (the centre of a moved element snaps to helper lines only). For shapes and masks that are not
-  rectangular, the edges of the frame (selection box) count.
+- **Object targets:** the edges of all other placed photos, texts and shapes and the 4 page edges; in
+  a move also their centres and the page centre. Edges snap to edges only, and the centre of a moved element to
+  edges and centres (per axis; it also snaps to helper lines). A resize does not snap to centres. For shapes and
+  masks that are not rectangular, the edges and the centre of the frame (selection box) count.
 - **Reach:** the real edge only, not an infinite line: two edges snap if their positions are within the snap
-  distance and their lengths overlap or are at most the snap distance apart. So elements side by side with a gap
+  distance and their lengths overlap or are at most the snap distance apart. The same applies to
+  two centres, with the extents of the objects on the other axis as lengths. So elements side by side with a gap
   do not align. There is no guide line.
 - **Rotated elements** (not a multiple of 90°): their 4 corners snap, as moved element and as target; no resize
-  snap. Grid and helper lines use their bounding box.
-- **Priority** (per axis): the nearest of helper line and object edge; the grid only if there is neither.
+  snap. Their centre is the centre of the bounding box, which is also its extent. Grid and
+  helper lines use their bounding box.
+- **Priority** (per axis): the nearest of helper line, object edge and object centre (a tie: in this order); the
+  grid only if there is none of them.
 
 Snapping and the photo border: `settings.helperLines.snapToPhoto` (default `false`, checkbox in the helper
 lines menu) makes photos snap to helper lines with the edge of the visible photo inside the border instead of

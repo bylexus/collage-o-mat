@@ -2,7 +2,7 @@
 import type { HelperLine, HelperLineOrientation, PageSize } from '../../../core/models/collage';
 import type { NumberLimits } from '../../../shared/validators';
 import { clamp } from '../geometry/numbers';
-import { pageRect, Rect } from '../geometry/rect';
+import { pageRect, Point, Rect } from '../geometry/rect';
 import { nearestTargetMm } from '../geometry/snap-grid';
 
 /** Distance of a new line from a line that is in its place already. */
@@ -11,26 +11,39 @@ const OCCUPIED_OFFSET_MM = 5;
 const SAME_POSITION_MM = 0.01;
 
 /**
- * Position of a new line: the page centre on the axis of the orientation (x of a vertical line, y of
- * a horizontal one), shifted by `OCCUPIED_OFFSET_MM` as long as a line of the same orientation is
- * there.
+ * Position of a new line: the centre of the visible canvas area on the axis of the orientation (x of a
+ * vertical line, y of a horizontal one), rounded to 2 decimals and inside `helperLineLimits`.
+ * `viewCentre` is in page mm; `null` = no view yet, then it is the page centre. As long as a line of the
+ * same orientation is there, the position is shifted by `OCCUPIED_OFFSET_MM`: to the right / down, or
+ * to the left / up if there is no free position up to the limit.
  */
 export function newHelperLinePositionMm(
   lines: readonly HelperLine[],
   orientation: HelperLineOrientation,
   page: PageSize,
+  viewCentre: Point | null,
 ): number {
-  let positionMm = pageSideMm(orientation, page) / 2;
-  const isOccupied = () =>
-    lines.some(
+  const { min, max } = helperLineLimits(orientation, page);
+  const startMm = viewCentre
+    ? clamp(roundPosition(orientation === 'vertical' ? viewCentre.x : viewCentre.y), min, max)
+    : pageSideMm(orientation, page) / 2;
+  const isFree = (positionMm: number) =>
+    !lines.some(
       (line) =>
         line.orientation === orientation &&
         Math.abs(line.positionMm - positionMm) < SAME_POSITION_MM,
     );
-  while (isOccupied()) {
-    positionMm += OCCUPIED_OFFSET_MM;
+  for (let positionMm = startMm; positionMm <= max; positionMm += OCCUPIED_OFFSET_MM) {
+    if (isFree(positionMm)) {
+      return positionMm;
+    }
   }
-  return positionMm;
+  for (let positionMm = startMm; positionMm >= min; positionMm -= OCCUPIED_OFFSET_MM) {
+    if (isFree(positionMm)) {
+      return positionMm;
+    }
+  }
+  return startMm;
 }
 
 /** Limits (mm) of the position: from minus one page side to two page sides of the line's axis. */
@@ -74,8 +87,8 @@ export function draggedHelperLinePositionMm(
   if (target !== null) {
     return target;
   }
-  const rounded = roundDragged(positionMm);
-  if (rounded === roundDragged(line.positionMm)) {
+  const rounded = roundPosition(positionMm);
+  if (rounded === roundPosition(line.positionMm)) {
     return line.positionMm;
   }
   const { min, max } = helperLineLimits(line.orientation, page);
@@ -87,6 +100,6 @@ function pageSideMm(orientation: HelperLineOrientation, page: PageSize): number 
   return orientation === 'vertical' ? page.widthMm : page.heightMm;
 }
 
-function roundDragged(positionMm: number): number {
+function roundPosition(positionMm: number): number {
   return Math.round(positionMm * 100) / 100;
 }

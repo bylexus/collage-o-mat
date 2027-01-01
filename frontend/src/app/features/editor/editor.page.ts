@@ -33,6 +33,7 @@ import { AuthService } from '../../core/auth.service';
 import {
   ArrangementMode,
   DEFAULT_DPI,
+  HelperLineOrientation,
   pageLabel,
   SnapGridSettings,
 } from '../../core/models/collage';
@@ -701,6 +702,11 @@ export class EditorPage {
     if (settings) {
       this.store.updateSettings({ ...settings, snapGrid });
     }
+  }
+
+  /** Adds a helper line at the centre of the visible canvas area. */
+  protected addHelperLine(orientation: HelperLineOrientation): void {
+    this.store.addHelperLine(orientation, this.canvas()?.viewCentre() ?? null);
   }
 
   protected setSelectedAsCentre(): void {

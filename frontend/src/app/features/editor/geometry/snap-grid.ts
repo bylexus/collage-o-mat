@@ -1,5 +1,5 @@
 // Snap math for moving and resizing elements by hand: targets are the lines of the snap grid, the
-// helper lines and the edges of other objects (elements, page). Pure, no Angular, no Konva.
+// helper lines and the edges and centres of other objects (elements, page). Pure, no Angular, no Konva.
 // Snapping is magnetic: an edge snaps only if its distance to a target is at most the tolerance.
 import type {
   ArrangementMode,
@@ -8,7 +8,7 @@ import type {
 } from '../../../core/models/collage';
 import { isPositiveFinite, nonNegative } from './numbers';
 import { objectEdgeDelta } from './object-edges';
-import type { ObjectEdge, ObjectEdges } from './object-edges';
+import type { ObjectEdge, ObjectSnapLines } from './object-edges';
 import type { Rect } from './rect';
 
 /**
@@ -22,8 +22,8 @@ interface GridAxis {
 }
 
 /**
- * Snap targets of one axis. Within the tolerance the nearest helper line or object edge wins over
- * every grid line.
+ * Snap targets of one axis. Within the tolerance the nearest helper line, object edge or object centre
+ * wins over every grid line.
  */
 interface SnapAxis {
   /** The snap grid, or `null` when it is off. */
@@ -32,6 +32,8 @@ interface SnapAxis {
   linesMm: readonly number[];
   /** Edges of the other elements and the page; empty when object snapping is off. */
   objectEdges: readonly ObjectEdge[];
+  /** Their centres: only for the centre of a moved element, never for a resize. Empty like the edges. */
+  objectCentres: readonly ObjectEdge[];
 }
 
 /** The snap targets of the page per axis: vertical lines are on x, horizontal lines on y. */
@@ -58,7 +60,8 @@ interface SnapDelta {
 /**
  * The grid and the helper lines of the collage settings as snap targets, or `null` when there are
  * none: the grid is off (or has an invalid cell size) and there is no helper line (or they are
- * switched off). The object edges are empty; they are known only in a gesture (see `withObjectEdges`).
+ * switched off). The object edges and centres are empty; they are known only in a gesture (see
+ * `withObjects`).
  */
 export function snapTargetsOf(settings: CollageSettings): SnapTargets | null {
   const { enabled, lines } = settings.helperLines;
@@ -71,21 +74,24 @@ export function snapTargetsOf(settings: CollageSettings): SnapTargets | null {
     grid: gridAxisOf(settings, widthMm),
     linesMm: linesMm('vertical'),
     objectEdges: [],
+    objectCentres: [],
   };
   const y: SnapAxis = {
     grid: gridAxisOf(settings, heightMm),
     linesMm: linesMm('horizontal'),
     objectEdges: [],
+    objectCentres: [],
   };
   return [x, y].some((axis) => axis.grid || axis.linesMm.length > 0) ? { x, y } : null;
 }
 
-/** The targets (`null`: no grid and no helper lines) with these object edges. */
-export function withObjectEdges(targets: SnapTargets | null, edges: ObjectEdges): SnapTargets {
+/** The targets (`null`: no grid and no helper lines) with the edges and centres of these objects. */
+export function withObjects(targets: SnapTargets | null, objects: ObjectSnapLines): SnapTargets {
+  const { edges, centres } = objects;
   const none = { grid: null, linesMm: [] };
   return {
-    x: { ...(targets?.x ?? none), objectEdges: edges.x },
-    y: { ...(targets?.y ?? none), objectEdges: edges.y },
+    x: { ...(targets?.x ?? none), objectEdges: edges.x, objectCentres: centres.x },
+    y: { ...(targets?.y ?? none), objectEdges: edges.y, objectCentres: centres.y },
   };
 }
 
@@ -160,9 +166,9 @@ function gridDelta(valueMm: number, axis: SnapAxis, toleranceMm: number): number
 
 /**
  * Shift along one axis for a moved box, or `null` if nothing is within the tolerance:
- * - Helper lines and object edges, whichever is nearest: the start edge (left/top), the end edge or
- *   the centre of `lineSpan` lands on its nearest line, or one of `edges` on its nearest object edge
- *   (a tie: in this order).
+ * - Helper lines, object edges and object centres, whichever is nearest: the start edge (left/top), the
+ *   end edge or the centre of `lineSpan` lands on its nearest line, one of `edges` on its nearest
+ *   object edge, or one of `centres` on its nearest object edge or centre (a tie: in this order).
  * - Without such a target, the grid: the nearer edge of `gridSpan` lands on its nearest grid line (a
  *   tie: the start edge); the centre does not snap to the grid.
  */
@@ -170,13 +176,21 @@ function snapSpanDelta(
   lineSpan: Span,
   gridSpan: Span,
   edges: readonly ObjectEdge[],
+  centres: readonly ObjectEdge[],
   axis: SnapAxis,
   toleranceMm: number,
 ): number | null {
   const toLine = [lineSpan.start, lineSpan.end, (lineSpan.start + lineSpan.end) / 2].map(
     (valueMm) => lineDelta(valueMm, axis, toleranceMm),
   );
-  const toObject = edges.map((edge) => objectEdgeDelta(edge, axis.objectEdges, toleranceMm));
+  const toObject = [
+    ...edges.map((edge) => objectEdgeDelta(edge, axis.objectEdges, toleranceMm)),
+    ...centres.flatMap((centre) =>
+      [axis.objectEdges, axis.objectCentres].map((lines) =>
+        objectEdgeDelta(centre, lines, toleranceMm),
+      ),
+    ),
+  ];
   const toGrid = [gridSpan.start, gridSpan.end].map((valueMm) =>
     gridDelta(valueMm, axis, toleranceMm),
   );
@@ -185,21 +199,23 @@ function snapSpanDelta(
 
 /**
  * Shift that snaps a moved element: per axis to the nearest helper line (edges and centre of
- * `lineRect`) or object edge (`edges`), or else to the grid (edges of `gridRect`), if one is within
- * the tolerance; otherwise the axis is not shifted. Both rectangles are axis-aligned (e.g. the
- * bounding box of a rotated element) and move together with the edges; they differ if the helper
- * lines use the photo inside its border.
+ * `lineRect`), object edge or object centre (edges and centre of `element`), or else to the grid (edges
+ * of `gridRect`), if one is within the tolerance; otherwise the axis is not shifted. Both rectangles
+ * are axis-aligned (e.g. the bounding box of a rotated element) and move together with `element`; they
+ * differ if the helper lines use the photo inside its border.
  */
 export function snapRectDelta(
   lineRect: Rect,
   gridRect: Rect,
-  edges: ObjectEdges,
+  element: ObjectSnapLines,
   targets: SnapTargets,
   toleranceMm: number,
 ): SnapDelta {
+  const { edges, centres } = element;
+  const { x, y } = targets;
   return {
-    dx: snapSpanDelta(spanX(lineRect), spanX(gridRect), edges.x, targets.x, toleranceMm) ?? 0,
-    dy: snapSpanDelta(spanY(lineRect), spanY(gridRect), edges.y, targets.y, toleranceMm) ?? 0,
+    dx: snapSpanDelta(spanX(lineRect), spanX(gridRect), edges.x, centres.x, x, toleranceMm) ?? 0,
+    dy: snapSpanDelta(spanY(lineRect), spanY(gridRect), edges.y, centres.y, y, toleranceMm) ?? 0,
   };
 }
 
@@ -263,9 +279,10 @@ const MAX_SHIFT_TOLERANCES = 2;
 /**
  * Snaps an axis-aligned box (mm) that a resize handle changes; the edges that do not move stay.
  * A moving edge snaps only to a target within `toleranceMm`: the nearest of its helper lines and the
- * object edges in its reach or, without one, its nearest grid line. The grid takes the edge of the
- * box, a helper line the edge that is `lineInsetsOf` inside the box and an object edge the one that is
- * `objectInsetsOf` inside it (default: the edge of the box, too). The length of that edge in `rect`, before the snap, decides which object edges are in its reach.
+ * object edges in its reach or, without one, its nearest grid line; never an object centre. The grid
+ * takes the edge of the box, a helper line the edge that is `lineInsetsOf` inside the box and an object
+ * edge the one that is `objectInsetsOf` inside it (default: the edge of the box, too). The length of
+ * that edge in `rect`, before the snap, decides which object edges are in its reach.
  * - One moving edge: it lands on that target.
  * - A moving edge on both axes with `keepAspect`: only one edge lands on its target, the other side
  *   follows from the aspect of `rect`, so the opposite corner stays. A snap to a helper line or an

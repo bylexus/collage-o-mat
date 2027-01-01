@@ -405,13 +405,14 @@ export class EditorStore {
 
   /**
    * Adds a helper line (see `newHelperLinePositionMm`), switches the helper lines on and selects
-   * the line. One undo step. Returns the id of the line.
+   * the line. One undo step. `viewCentre` is the centre of the visible canvas area in page mm (`null`:
+   * no view yet). Returns the id of the line.
    */
-  addHelperLine(orientation: HelperLineOrientation): string {
+  addHelperLine(orientation: HelperLineOrientation, viewCentre: Point | null): string {
     const settings = this.requireSettings();
     const { lines } = settings.helperLines;
     const id = newUuid();
-    const positionMm = newHelperLinePositionMm(lines, orientation, settings.page);
+    const positionMm = newHelperLinePositionMm(lines, orientation, settings.page, viewCentre);
     this.settingsSignal.set({
       ...settings,
       helperLines: {

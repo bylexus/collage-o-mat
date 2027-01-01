@@ -120,3 +120,24 @@ Tick an item when it is fixed.
   - Testing: `TestPackageFileName` (extended), then a manual package export.
   - Landing page: no change (only the file name changes).
   - Status: done (reviewed 2026-12-30).
+- [x] **New helper lines: in the center of the actual viewport**: Now, if adding a helper line, it is added in the center of the collage page.
+    This is unfortunate if the user is zoomed-in and off-center. So new lines should be added to the actual viewport's center.
+  - Code: `newHelperLinePositionMm()` in `frontend/src/app/features/editor/helper-lines/helper-lines.ts`; `viewCentre()` in
+    `canvas/stage-navigator.ts`, passed by `editor.page.ts` to `addHelperLine()` in `editor.store.ts`
+  - Decision (2027-01-01, replaces the decision of `done/014-helper-lines.md`): a new line starts at the centre of the
+    visible canvas area, limited to the permitted helper line positions. More lines in the same view move by 5 mm each.
+    Without a view: the page centre.
+  - Testing: no automated tests (existing frontend strategy). Verify with `npx ng build` in `frontend/` and manually.
+  - Landing page: no change (no new feature).
+  - Status: done (reviewed 2027-01-01).
+- [x] **Object snapping: also snap on center of objects**: An earlier decision excluded center snapping for objects - but it seems to be a useful
+    and consistent way of snapping, also for objects.
+  - Code: `geometry/object-edges.ts`, `geometry/snap-grid.ts` and `canvas/collage-renderer.ts` in
+    `frontend/src/app/features/editor/`
+  - Decision (2027-01-01, replaces the decision of `done/029-object-snapping.md`): in a move, the centre of the element
+    snaps to the edges and centres of other objects and of the page (edges do not snap to centres). Same toggle and same reach as for the
+    edges, not in a resize. Priority: the nearest of helper line, object edge and object centre, then the grid.
+  - Testing: no automated tests (existing frontend strategy). The math was checked with a temporary script. Verify with
+    `npx ng build` in `frontend/` and manually.
+  - Landing page: no change (the snapping text stays correct).
+  - Status: done (reviewed 2027-01-01).

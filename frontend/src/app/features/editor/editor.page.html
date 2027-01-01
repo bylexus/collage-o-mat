@@ -200,11 +200,11 @@
       <mat-icon>grid_guides</mat-icon>
     </button>
     <mat-menu #helperLinesMenu="matMenu">
-      <button mat-menu-item type="button" (click)="store.addHelperLine('vertical')">
+      <button mat-menu-item type="button" (click)="addHelperLine('vertical')">
         <mat-icon>border_vertical</mat-icon>
         <span i18n="@@editor.helperLines.addVertical">Add vertical line</span>
       </button>
-      <button mat-menu-item type="button" (click)="store.addHelperLine('horizontal')">
+      <button mat-menu-item type="button" (click)="addHelperLine('horizontal')">
         <mat-icon>border_horizontal</mat-icon>
         <span i18n="@@editor.helperLines.addHorizontal">Add horizontal line</span>
       </button>

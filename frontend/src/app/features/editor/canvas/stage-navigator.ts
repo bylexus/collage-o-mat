@@ -156,6 +156,17 @@ export class StageNavigator {
     this.zoomAroundCentre(1 / ZOOM_BUTTON_STEP);
   }
 
+  /** World point (mm) at the view centre; `null` while the stage has no size (no view yet). */
+  viewCentre(): Point | null {
+    const size = this.stage.size();
+    if (size.width === 0 || size.height === 0) {
+      return null;
+    }
+    const centre = centreOf(size);
+    const { scale, x, y } = this.view();
+    return { x: (centre.x - x) / scale, y: (centre.y - y) / scale };
+  }
+
   /** Sets the stage size in px; see the class doc for how the view follows. */
   resize(size: Size): void {
     const previous = this.stage.size();

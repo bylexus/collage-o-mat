@@ -35,7 +35,6 @@ import { SETTINGS_LIMITS } from '../limits';
       <span i18n="@@editor.snapGrid.snapToObjects">Snap to objects</span>
     </mat-slide-toggle>
     <mat-slide-toggle
-      class="sub-option"
       [formControl]="form.controls.objectsSnapToPhoto"
       (change)="commitObjectsSnapToPhoto()"
     >
@@ -60,11 +59,6 @@ import { SETTINGS_LIMITS } from '../limits';
       margin: 0;
       font: var(--mat-sys-title-small);
       color: var(--mat-sys-on-surface-variant);
-    }
-
-    /* Belongs to the toggle above it. */
-    .sub-option {
-      margin-left: 16px;
     }
   `,
   host: {
