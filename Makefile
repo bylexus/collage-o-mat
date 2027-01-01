@@ -3,7 +3,7 @@
 # desktop-run, desktop-spa, desktop-dist, desktop-dist-darwin, desktop-dist-windows, desktop-dist-linux.
 # Release flow: `make release VERSION=x.y.z` (commit + tag), then `make publish` (image, desktop dists,
 # git push + tag, GitHub draft release).
-# All other targets run inside the dev container (/workspace).
+# All other targets run inside the dev container (/workspace). The test targets also work on the host.
 # Note: macOS has GNU Make 3.81 (/usr/bin/make); keep this file compatible with it.
 
 .DEFAULT_GOAL := help
@@ -72,7 +72,7 @@ DIST_DMG     := Collage-o-mat-$(DIST_VERSION)-macos-universal.dmg
 DIST_WIN     := $(foreach a,amd64 arm64,Collage-o-mat-$(DIST_VERSION)-windows-$(a).zip)
 DIST_LINUX   := $(foreach a,amd64 arm64,Collage-o-mat-$(DIST_VERSION)-linux-$(a).tar.gz)
 
-.PHONY: help dev-up dev-shell dev-down image publish publish-check registry-login-check publish-image publish-github release desktop-run desktop-spa desktop-dist desktop-dist-darwin desktop-dist-windows desktop-dist-linux desktop-version-check install backend-run frontend-serve build test user-add user-passwd
+.PHONY: help dev-up dev-shell dev-down image publish publish-check registry-login-check publish-image publish-github release desktop-run desktop-spa desktop-dist desktop-dist-darwin desktop-dist-windows desktop-dist-linux desktop-version-check install backend-run frontend-serve build test test-backend test-frontend user-add user-passwd
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  %-22s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -262,8 +262,13 @@ build: ## Build the SPA, embed it and build bin/collageomat
 	@$(COPY_SPA)
 	cd backend && CGO_ENABLED=0 go build -o ../bin/collageomat ./cmd/collageomat
 
-test: ## Run the backend tests with the race detector (needs gcc or clang; also works on a host with Go)
+test: test-backend test-frontend ## Run all tests (backend and frontend; also works on a host with Go, a C compiler and Node)
+
+test-backend: ## Run the backend tests with the race detector (needs Go and gcc or clang)
 	cd backend && go test -race ./...
+
+test-frontend: ## Run the frontend unit tests once, without a browser (needs Node and the npm packages)
+	cd frontend && npx ng test --watch=false
 
 user-add: ## Create a user: make user-add USERNAME=alex [ADMIN=1]
 	@test -n "$(USERNAME)" || { echo "usage: make user-add USERNAME=<name> [ADMIN=1]" >&2; exit 1; }

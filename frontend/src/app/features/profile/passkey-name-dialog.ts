@@ -30,14 +30,7 @@ import { requiredText } from '../../shared/validators';
         </p>
         <mat-form-field class="name-field">
           <mat-label i18n="@@profile.passkeys.nameDialog.label">Name</mat-label>
-          <input
-            matInput
-            formControlName="name"
-            autocomplete="off"
-            [attr.maxlength]="maxLength"
-            cdkFocusInitial
-            required
-          />
+          <input matInput formControlName="name" autocomplete="off" cdkFocusInitial required />
           @if (form.controls.name.hasError('required')) {
             <mat-error i18n="@@profile.passkeys.nameDialog.required">Name is required</mat-error>
           } @else if (form.controls.name.hasError('tooLong')) {

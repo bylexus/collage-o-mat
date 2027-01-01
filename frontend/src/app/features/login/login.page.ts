@@ -21,6 +21,7 @@ import { AuthService } from '../../core/auth.service';
 import { isWebAuthnSupported } from '../../core/webauthn';
 import { CopyrightNotice } from '../../shared/copyright-notice';
 import { errorMessage } from '../../shared/error-message';
+import { safeReturnUrl } from './return-url';
 
 /** Login backdrop images in `public/`, each as `<name>.avif` and `<name>.webp`. */
 const BACKDROP_IMAGES = [
@@ -194,20 +195,11 @@ export class LoginPage {
 
   /** Full page reload: the new page load applies the UI language of the user. */
   private reloadToReturnUrl(): void {
-    location.assign(this.returnUrl());
+    location.assign(safeReturnUrl(this.route.snapshot.queryParamMap.get('returnUrl')));
   }
 
   /** Focuses the input after the next render (the input of a step is rendered on the switch). */
   private focus(input: () => ElementRef<HTMLInputElement> | undefined): void {
     afterNextRender(() => input()?.nativeElement.focus(), { injector: this.injector });
-  }
-
-  /** Only app-internal paths are accepted as return target. */
-  private returnUrl(): string {
-    const url = this.route.snapshot.queryParamMap.get('returnUrl');
-    if (!url || !url.startsWith('/') || url.startsWith('//') || url.startsWith('/login')) {
-      return '/';
-    }
-    return url;
   }
 }

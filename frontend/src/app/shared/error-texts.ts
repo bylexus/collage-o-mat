@@ -78,7 +78,7 @@ type ErrorText = (p: ErrorParamReader) => string;
  * must be here (list: backend `apperr` call sites); a missing key shows the English message of the
  * backend. Generic keys (technical errors that the UI never causes) have one generic text each.
  */
-const ERROR_TEXTS: Readonly<Record<string, ErrorText>> = {
+export const ERROR_TEXTS: Readonly<Record<string, ErrorText>> = {
   // Generic keys.
   'request.invalid': () => $localize`:@@error.request.invalid:The request is invalid.`,
   'request.invalidJson': () =>

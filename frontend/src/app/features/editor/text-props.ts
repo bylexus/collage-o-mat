@@ -1,15 +1,31 @@
 // Overlay text props: defaults of a new text and completion of loaded ones. Pure functions: no Angular, no DOM.
 import {
+  asRecord,
+  booleanOr,
   defaultImageFill,
   defaultPositionedGradient,
   normalizeElementFill,
+  normalizeShadow,
   numberOr,
+  oneOf,
   PageSize,
+  stringOr,
 } from '../../core/models/collage';
-import type { CollageText, TextProps } from '../../core/models/text';
+import type { Shadow } from '../../core/models/shadow';
+import {
+  CollageText,
+  TEXT_FONT_FAMILIES,
+  TextFontFamily,
+  TextOutline,
+  TextProps,
+} from '../../core/models/text';
 
 /** Width of the text box of a new text as part of the page width. */
 const NEW_TEXT_WIDTH_RATIO = 0.5;
+const DEFAULT_FONT_FAMILY: TextFontFamily = 'Inter';
+const DEFAULT_FONT_SIZE_PT = 24;
+/** Box width of a loaded text without a valid width. */
+const FALLBACK_WIDTH_MM = 50;
 
 /**
  * Props of a new text: the given text in Inter 24 pt, black, centred; the box is half the page
@@ -19,8 +35,8 @@ const NEW_TEXT_WIDTH_RATIO = 0.5;
 export function newTextProps(text: string, page: PageSize, z: number): TextProps {
   return {
     text,
-    fontFamily: 'Inter',
-    fontSizePt: 24,
+    fontFamily: DEFAULT_FONT_FAMILY,
+    fontSizePt: DEFAULT_FONT_SIZE_PT,
     fillType: 'color',
     color: '#000000',
     gradient: defaultPositionedGradient(),
@@ -33,36 +49,62 @@ export function newTextProps(text: string, page: PageSize, z: number): TextProps
     widthMm: page.widthMm * NEW_TEXT_WIDTH_RATIO,
     rotationDeg: 0,
     z,
-    shadow: {
-      enabled: false,
-      color: '#000000',
-      blurMm: 1,
-      offsetXMm: 0.5,
-      offsetYMm: 0.5,
-      opacity: 0.5,
-    },
-    outline: { enabled: false, color: '#ffffff', widthMm: 0.3 },
+    shadow: defaultTextShadow(),
+    outline: defaultTextOutline(),
     backdropBlurMm: 0,
   };
 }
 
+function defaultTextShadow(): Shadow {
+  return {
+    enabled: false,
+    color: '#000000',
+    blurMm: 1,
+    offsetXMm: 0.5,
+    offsetYMm: 0.5,
+    opacity: 0.5,
+  };
+}
+
+function defaultTextOutline(): TextOutline {
+  return { enabled: false, color: '#ffffff', widthMm: 0.3 };
+}
+
 /**
- * The text as loaded, with the values that older saved texts do not have: a missing or invalid
- * `backdropBlurMm` is 0 (no blur), a missing or invalid fill value gives a solid black fill or the
- * default gradient or image fill value.
+ * The text as loaded, with every missing or invalid value replaced by a default (the stored JSON is
+ * not checked field by field, and older saved texts do not have all values).
  */
 export function normalizeText(text: CollageText): CollageText {
-  const { props } = text;
-  const fill = normalizeElementFill(props, {
-    fillType: 'color',
-    color: '#000000',
-    gradient: defaultPositionedGradient(),
-    imageFill: defaultImageFill(),
-  });
-  return {
-    ...text,
-    props: { ...props, ...fill, backdropBlurMm: numberOr(props.backdropBlurMm, 0) },
+  const source = asRecord(text.props);
+  const outline = asRecord(source['outline']);
+  const fallbackOutline = defaultTextOutline();
+  const props: TextProps = {
+    ...normalizeElementFill(source, {
+      fillType: 'color',
+      color: '#000000',
+      gradient: defaultPositionedGradient(),
+      imageFill: defaultImageFill(),
+    }),
+    text: stringOr(source['text'], ''),
+    fontFamily: oneOf(source['fontFamily'], TEXT_FONT_FAMILIES, DEFAULT_FONT_FAMILY),
+    fontSizePt: numberOr(source['fontSizePt'], DEFAULT_FONT_SIZE_PT),
+    bold: booleanOr(source['bold'], false),
+    italic: booleanOr(source['italic'], false),
+    align: oneOf(source['align'], ['left', 'center', 'right'], 'center'),
+    cxMm: numberOr(source['cxMm'], 0),
+    cyMm: numberOr(source['cyMm'], 0),
+    widthMm: numberOr(source['widthMm'], FALLBACK_WIDTH_MM),
+    rotationDeg: numberOr(source['rotationDeg'], 0),
+    z: numberOr(source['z'], 0),
+    shadow: normalizeShadow(source['shadow'], defaultTextShadow()),
+    outline: {
+      enabled: booleanOr(outline['enabled'], fallbackOutline.enabled),
+      color: stringOr(outline['color'], fallbackOutline.color),
+      widthMm: numberOr(outline['widthMm'], fallbackOutline.widthMm),
+    },
+    backdropBlurMm: numberOr(source['backdropBlurMm'], 0),
   };
+  return { id: text.id, props };
 }
 
 /** True if the text has no visible characters (such a text is deleted on commit). */

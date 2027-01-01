@@ -31,7 +31,9 @@ make publish     # full release of the tag at HEAD: image, desktop dists, GitHub
 | `make backend-run` | `go run ./cmd/collageomat serve` on `:8080` |
 | `make frontend-serve` | `ng serve --host :: --proxy-config proxy.conf.json` on `:4200` (IPv4 + IPv6, so `localhost` works also when it resolves to `::1`; WebAuthn does not accept `127.0.0.1`), `/api` proxied to `:8080` |
 | `make build` | `ng build`, copy `frontend/dist/*/browser` to `backend/internal/web/dist/`, `CGO_ENABLED=0 go build -o bin/collageomat` |
-| `make test` | `go test -race ./...` in `backend/` (also on a host with Go), see [Backend tests](#backend-tests) |
+| `make test` | All tests: `make test-backend` and `make test-frontend` (also on a host with Go, a C compiler and Node) |
+| `make test-backend` | `go test -race ./...` in `backend/`, see [Backend tests](#backend-tests) |
+| `make test-frontend` | `ng test --watch=false` in `frontend/`, see [Frontend tests](#frontend-tests) |
 | `make user-add USERNAME=<name> [ADMIN=1]` | Create a user (asks for the password) |
 | `make user-passwd USERNAME=<name>` | Set a new password (logs the user out) |
 
@@ -138,8 +140,8 @@ Local data:
 
 ## Verification
 
-The backend has automated tests (see [Backend tests](#backend-tests)), the frontend has none. Before handing over a
-change:
+The backend and the logic of the frontend have automated tests (see [Backend tests](#backend-tests) and
+[Frontend tests](#frontend-tests)). Before handing over a change:
 
 ```sh
 make test
@@ -154,12 +156,12 @@ Then give the developer concrete manual test steps (URLs, clicks, expected resul
 
 ### Backend tests
 
-`make test` runs `go test -race ./...` in `backend/`, in the dev container or on a host with Go and a C compiler (the
-race detector needs CGO). The desktop code (build tag `desktop`) and the frontend have no tests. History, decisions and
-known gaps of the first tests: [027-backend-tests.md](agent-plans/done/027-backend-tests.md).
+`make test-backend` runs `go test -race ./...` in `backend/`, in the dev container or on a host with Go and a C compiler
+(the race detector needs CGO). The desktop code (build tag `desktop`) has no tests. History, decisions and known gaps of
+the first tests: [027-backend-tests.md](agent-plans/done/027-backend-tests.md).
 
 ```sh
-make test                                                        # all tests
+make test-backend                                                # all tests
 cd backend && go test -race -run <TestName> ./internal/<package>/  # single tests
 cd backend && go test -race -count=3 ./internal/<package>/         # look for unstable tests
 cd backend && go test -cover ./internal/<package>/                 # hint for gaps, there is no target value
@@ -179,13 +181,13 @@ Not each code path needs a test. Decide it in the plan of the feature:
 | Other business rules in a service (validation, calculation, copy and remap of data) | Yes, if an error damages data or is not visible at once |
 | Bug fix in one of these areas | Yes: a test that fails without the fix |
 | Simple handlers, DTO mapping, sort order, getters, exact message texts, libraries | No |
-| Frontend | No (planned for later) |
+| Frontend | See [Frontend tests](#frontend-tests) |
 
 #### Tests in a plan
 
-Each plan with backend changes has a section "Testing strategy":
+Each plan with changes of the backend or of frontend logic has a section "Testing strategy":
 
-- **Test tasks:** a table with package, function and what must be proven (standard case, edge cases, destructive values).
+- **Test tasks:** a table with package or file, function and what must be proven (standard case, edge cases, destructive values).
   Each task belongs to the implementation step of its code, not to a test step at the end.
 - **Not tested:** what has no test on purpose, and why. "No tests" with the reason is a valid answer.
 - **Manual tests:** what only the developer can check (UI, real NAS, Google sign-in).
@@ -243,6 +245,82 @@ a session, 403 on `/api/admin/` for a normal user, 404 for the data of another u
 - A new route with `{id}`: if it needs a request body, add a valid one to `bodies` in `TestUserCannotReachDataOfOtherUser`
   (`app/app_test.go`). A new kind of object also needs an entry in the id map there and an object in `addData`.
 
+### Frontend tests
+
+`make test-frontend` runs all frontend tests once, in the dev container or on a host with Node. They are logic tests:
+Vitest with jsdom in Node.js (Angular builder `@angular/build:unit-test`), no browser and no backend. History, decisions
+and known gaps: [032-frontend-tests.md](agent-plans/done/032-frontend-tests.md).
+
+```sh
+make test-frontend                                                     # all tests
+cd frontend && npx ng test                                             # watch mode: again after each change
+cd frontend && npx ng test --watch=false --include='**/crop.spec.ts'   # single files
+cd frontend && npx ng test --watch=false --filter='<test name>'        # single tests (regular expression)
+```
+
+A new dependency in `package.json` needs `make install` first (the container has its own `node_modules`).
+
+#### When a frontend test is necessary
+
+Decide it in the plan of the feature (see [Tests in a plan](#tests-in-a-plan)):
+
+| Change in the frontend | Test |
+|---|---|
+| Sign-in, guards, interceptor, return URL, links to foreign addresses | Yes: also with destructive values |
+| Load, save, undo and redo, questions before work is lost | Yes |
+| Stored or foreign data: `normalize*` functions, new fields, old collages | Yes: also missing and wrong values |
+| Upload, import, retry, cancel, parallel requests | Yes |
+| Arrangement and geometry (crop, snap, resize, units) | Yes |
+| Limits that must be equal to the server (length, size, range) | Yes |
+| Other logic, if an error damages data or is not visible at once | Yes |
+| Bug fix in one of these areas | Yes: a test that fails without the fix |
+| Templates, clicks, dialogs, focus, layout, drag gestures, Konva drawing | No: manual test |
+| One-line API calls, label lists, DTO types, exact UI texts, libraries | No |
+
+New texts need no own test: `src/locale/messages.spec.ts` checks all translations.
+
+#### Rules for frontend tests
+
+The rules 1, 2, 3, 4, 6 and 10 of the [backend tests](#rules-for-tests) apply too. Also:
+
+1. The expected value comes from the documentation or from an own calculation (write it in a comment), never from the
+   output of the present code. No snapshot tests.
+2. Edge cases of numbers: 0, negative, `NaN`, infinite, limit and limit + 1.
+3. Geometry and random results: test what must always be true (inside the image, aspect kept, no overlap, area filled),
+   plus a few examples calculated by hand. Use a tolerance (`toBeCloseTo`) and a fixed random source.
+4. Inputs must stay unchanged: `deepFreeze` makes a change throw an error.
+5. HTTP: check method, URL, body and number of the requests, and the state after an error.
+6. No real time and no real waiting: `vi.useFakeTimers()`. No internet, no real backend.
+7. No exact UI texts, except where the text is the result (e.g. the order of the error messages).
+8. A test that shows a bug in existing code keeps the correct expectation and is skipped with
+   `it.skip('BUG: <short text>')`. Report the bug to the developer.
+
+#### Structure of frontend tests
+
+- `<file>.spec.ts` is next to the tested file. `describe`, `it`, `expect` and `vi` are global (no import).
+- **Pure functions:** call them directly, without `TestBed`. Similar cases: `it.each`.
+- Logic in a component: move it to a pure function in an own file and test this function.
+- **Services, guards, interceptor:** `TestBed` with `provideHttpClient()`, `provideHttpClientTesting()` and
+  `HttpTestingController`; `verify()` after each test.
+- **Classes without Angular** (`AutoSaver`, `ThumbnailUpdater`): give fakes to the constructor.
+- **Browser API:** `vi.stubGlobal` or `vi.spyOn`. `src/testing/setup.ts` restores these, the timers and `localStorage`
+  after each test. All test files share one environment, so clean up other changes in the test (e.g. the DOM).
+- Helpers are in `src/testing/` (not in the app build). Look there first:
+
+| File | Content |
+|---|---|
+| `setup.ts` | Runs before each test file: empty canvas class (jsdom cannot draw), cleanup |
+| `builders.ts` | Small valid objects: `user`, `placedPhoto`, `collageText`, `collageShape`, `collage`, ... |
+| `editor-store.ts` | `loadedStore()`: `EditorStore` with a loaded collage, fake backend, and checks as `expectOneUndoStep` |
+| `helpers.ts` | `seededRandom`, `randomSequence`, `deepFreeze`, `deferred`, `settle` |
+| `arrangement.ts` | Checks of arranged frames: one frame per photo, no distortion, area filled without overlap |
+| `crops.ts` | Model of a rotated and mirrored crop: image point at a frame point, no empty corner |
+| `webauthn.ts` | Fake of the passkey API of the browser |
+
+Examples to copy: `shared/validators.spec.ts` (tables, destructive values), `core/auth.interceptor.spec.ts` (HTTP),
+`editor/auto-saver.spec.ts` (timers, fakes), `editor/editor.store.photos.spec.ts` (store, undo steps),
+`editor/geometry/transform.spec.ts` (geometry), `editor/arrange/masonry.spec.ts` (properties of a layout).
+
 ### Synology connector
 
 Manual tests need a NAS with Synology Photos (DSM 7 or newer) and an account without 2FA. The developer
@@ -290,8 +368,9 @@ UI languages: English (source locale `en`) and German (`de`). Concept: [architec
 
 3. Add the new IDs with their German text to `src/locale/messages.de.json` (same JSON format,
    `"locale": "de"`). Swiss spelling (`ss`, never `ß`), "du" form, keep all placeholders (`{$...}`, ICU
-   parts) and leading/trailing spaces exactly. Remove IDs that no longer exist. No check script exists: a
-   missing ID shows the English text (console warning only).
+   parts) and leading/trailing spaces exactly. Remove IDs that no longer exist. `make test-frontend` finds
+   missing and old IDs, different placeholders and `ß` (`src/locale/messages.spec.ts`). It does not find a
+   text that was not extracted (step 2).
 4. A new backend error key (see [architecture.md](architecture.md#error-responses)) needs a text in
    `frontend/src/app/shared/error-texts.ts` (`@@error.<errorKey>`) and its German translation (steps 2–3).
    Without it, the UI shows the English `msg`.

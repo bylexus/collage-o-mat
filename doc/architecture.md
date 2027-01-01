@@ -661,6 +661,19 @@ presentational components use `input()`/`output()` and do no API calls. `HttpCli
 default fetch backend, which cannot report upload progress (`reportUploadProgress` throws an error); large uploads
 use chunks (see [Collage package](#collage-package)).
 
+### Frontend tests
+
+Logic tests with Vitest and jsdom in Node.js (target `test` in `angular.json`, builder `@angular/build:unit-test`): no
+browser, no backend, no UI behaviour. When and how to write one: [development.md](development.md#frontend-tests).
+
+- `<file>.spec.ts` is next to the tested file. `src/testing/` has the setup file, test data and shared checks. Both are
+  excluded in `tsconfig.app.json`, so they are not in the app build; the types are in `tsconfig.spec.json`.
+- The HTTP layer is replaced with `HttpTestingController` (services, store) or a fake `CollageApi` (package import).
+- jsdom cannot draw. `src/testing/setup.ts` defines an empty `CanvasRenderingContext2D`, because `EditorStore` imports
+  the canvas code. In the store tests, the thumbnail job is replaced.
+- Logic that needs a test is in pure functions or in classes without Angular (`features/editor/geometry/`, `arrange/`,
+  `AutoSaver`, `ThumbnailUpdater`, `login/return-url.ts`), not in the components.
+
 ### Photo stash and canvas
 
 A photo of a collage is **placed** (on the canvas: on the page or beside it) or it is only in the **photo

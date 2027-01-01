@@ -66,11 +66,13 @@ export class ThumbnailUpdater {
     if (this.running) {
       await this.running;
     }
-    if (!this.changed) {
-      return;
+    // Another caller can have started an update while this one waited: then wait for it (the flag
+    // is off already).
+    if (this.running) {
+      await this.running;
+    } else if (this.changed) {
+      await this.start(options.keepalive ?? false);
     }
-    // Another caller can have started an update while this one waited.
-    await (this.running ?? this.start(options.keepalive ?? false));
   }
 
   /** Stops the timer; no new throttled update starts. A running upload is not cancelled. */

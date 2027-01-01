@@ -1027,7 +1027,7 @@ export function booleanOr(value: unknown, fallback: boolean): boolean {
 }
 
 /** The value if it is a string, else `fallback`. */
-function stringOr(value: unknown, fallback: string): string {
+export function stringOr(value: unknown, fallback: string): string {
   return typeof value === 'string' ? value : fallback;
 }
 
@@ -1038,8 +1038,8 @@ export function oneOf<T extends string>(value: unknown, allowed: readonly T[], f
 
 /**
  * Short display text of a page: "A4 landscape" for a fixed preset, "30 × 30 cm" for a square
- * preset, "300 × 200 mm" for a custom size (with `unit` `px`: "3543 × 2362 px", whole pixels at
- * the page DPI).
+ * preset, "300 × 200 mm" for a custom size (with `unit` `px`: "3,543 × 2,362 px", whole pixels
+ * at the page DPI). Numbers are formatted in the current locale.
  */
 export function pageLabel(page: PageSettings, unit: DisplayUnit = 'mm'): string {
   const preset = findFixedPreset(page.preset);

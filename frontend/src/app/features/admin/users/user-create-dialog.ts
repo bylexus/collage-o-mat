@@ -56,14 +56,7 @@ export interface UserCreateDialogData {
       <mat-dialog-content class="dialog-fields">
         <mat-form-field>
           <mat-label i18n="@@admin.create.username">Username</mat-label>
-          <input
-            matInput
-            formControlName="username"
-            autocomplete="off"
-            [attr.maxlength]="usernameMaxChars"
-            cdkFocusInitial
-            required
-          />
+          <input matInput formControlName="username" autocomplete="off" cdkFocusInitial required />
           @if (form.controls.username.hasError('required')) {
             <mat-error i18n="@@admin.create.usernameRequired">Username is required</mat-error>
           } @else if (form.controls.username.hasError('tooLong')) {

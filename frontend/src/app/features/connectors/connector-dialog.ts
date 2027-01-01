@@ -1,5 +1,5 @@
 import { Component, inject } from '@angular/core';
-import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { NonNullableFormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -23,6 +23,7 @@ import {
   SynologyConfigGroup,
 } from './synology-config-form';
 import { DialogSave } from '../../shared/dialog-save';
+import { requiredText } from '../../shared/validators';
 
 /** Config form group of any connector type. */
 type ConfigGroup = ImmichConfigGroup | SynologyConfigGroup | GooglePhotosConfigGroup;
@@ -81,15 +82,13 @@ export interface ConnectorDialogData {
 
         <mat-form-field>
           <mat-label i18n="@@connectors.dialog.name">Name</mat-label>
-          <input
-            matInput
-            formControlName="name"
-            [maxlength]="maxNameLength"
-            required
-            cdkFocusInitial
-          />
+          <input matInput formControlName="name" required cdkFocusInitial />
           @if (form.controls.name.hasError('required')) {
             <mat-error i18n="@@connectors.dialog.nameRequired">Name is required</mat-error>
+          } @else if (form.controls.name.hasError('tooLong')) {
+            <mat-error i18n="@@connectors.dialog.nameTooLong"
+              >The name must have at most {{ maxNameLength }} characters</mat-error
+            >
           }
         </mat-form-field>
 
@@ -204,7 +203,7 @@ export class ConnectorDialog {
     this.googlePhotosConfig)!;
 
   protected readonly form = this.fb.group({
-    name: [this.connector?.name ?? '', Validators.required],
+    name: [this.connector?.name ?? '', requiredText(MAX_NAME_LENGTH)],
     config: this.config,
   });
 

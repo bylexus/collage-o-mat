@@ -79,13 +79,12 @@ export function requiredText(maxChars: number): ValidatorFn {
   };
 }
 
-/** Like `Validators.required`, but a text with only spaces is also missing (error key `required`). */
-const notBlank: ValidatorFn = (control: AbstractControl<string>): ValidationErrors | null =>
-  control.value.trim() === '' ? { required: true } : null;
-
-/** Validators of the collage name field (create and rename dialog). */
+/**
+ * Validators of the collage name field (create and rename dialog). The length counts characters
+ * (code points) of the trimmed name, like the server.
+ */
 export function collageNameValidators(maxLength: number): ValidatorFn[] {
-  return [notBlank, Validators.maxLength(maxLength)];
+  return [requiredText(maxLength)];
 }
 
 /** Required http or https URL: a rough check, the backend validates the URL fully. */

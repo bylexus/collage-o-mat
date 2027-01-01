@@ -36,15 +36,13 @@ export interface CollageNameDialogData {
       <mat-dialog-content>
         <mat-form-field class="name-field">
           <mat-label i18n="@@collages.name.label">Name</mat-label>
-          <input
-            matInput
-            formControlName="name"
-            [attr.maxlength]="maxLength"
-            cdkFocusInitial
-            required
-          />
+          <input matInput formControlName="name" cdkFocusInitial required />
           @if (form.controls.name.hasError('required')) {
             <mat-error i18n="@@collages.name.required">Name is required</mat-error>
+          } @else if (form.controls.name.hasError('tooLong')) {
+            <mat-error i18n="@@collages.name.tooLong"
+              >The name must have at most {{ maxLength }} characters</mat-error
+            >
           }
         </mat-form-field>
       </mat-dialog-content>
